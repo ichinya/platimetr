@@ -15,7 +15,7 @@ final class BolotoStore implements LocalParser, MerchantParser
 {
     public const string KEY = 'boloto.catalog';
 
-    private const string VERIFIED_ON = '2026-12-20';
+    private const string VERIFIED_ON = '2026-12-21';
 
     private const array BUTTONS = [
         'ChatGPT' => [
@@ -35,8 +35,8 @@ final class BolotoStore implements LocalParser, MerchantParser
             'Suno Platinum • 12500 ₽ • 10 шт',
         ],
         'Gemini' => [
-            'Gemini Pro • 1990 ₽ • 1 шт',
-            'Gemini Pro 3 мес • нет в наличии',
+            'Gemini Pro • 1990 ₽ • нет в наличии',
+            'Gemini Pro 3 мес • 399 ₽ • нет в наличии',
             'Gemini Plus 6 мес • нет в наличии',
         ],
         'Claude' => [

@@ -64,7 +64,7 @@ class IntermediaryPageTest extends TestCase
         $this->seed(ExampleCatalogSeeder::class);
         $page = $this->page(self::PRO)->assertOk()
             ->assertSeeText('ChatGPT Pro 200/X20')->assertSeeText('на вашем аккаунте')
-            ->assertSeeText('20.12.2026')->assertSeeText('В наличии 4 шт.')
+            ->assertSeeText('21.12.2026')->assertSeeText('В наличии 4 шт.')
             ->assertSeeText('15 700 ₽')->assertSeeText('Комиссия 6% +942 ₽')->assertSeeText('16 642 ₽')
             ->assertSeeText('По чеку')->assertSeeText('≈ 16 799 ₽')->assertSeeText('≈ 15 229 ₽')
             ->assertSee('/find/chatgpt/pro-200')->assertSee('https://t.me/BolotoStore_bot');
@@ -83,12 +83,15 @@ class IntermediaryPageTest extends TestCase
     #[Test]
     public function test_checkout_and_estimates_come_from_the_same_snapshot(): void
     {
+        $parser = new BolotoStore;
+        $buttons = str_replace('1990 ₽ • нет в наличии', '1990 ₽ • 1 шт', $parser->editableSnapshot());
+        Assert::same(app(ParserRunner::class)->check($parser, 'admin', $buttons)['status'], 'baseline');
         $gemini = $this->page(self::STORE.'/gemini-pro')->assertOk()
             ->assertSeeText('2 109,40 ₽')->assertSeeText('2 129,30 ₽')->assertSeeText('По счёту')->item();
         Assert::true($gemini['own']);
-        Assert::same($gemini['quote'], [
-            'sbpFee' => 11_940, 'cardFee' => 13_930, 'receipt' => false, 'checkout' => true,
-            'sbp' => 210_940, 'card' => 212_930, 'crypto' => 193_030,
+        Assert::same(collect($gemini['quote'])->sortKeys()->all(), [
+            'card' => 212_930, 'cardFee' => 13_930, 'checkout' => true, 'crypto' => 193_030,
+            'receipt' => false, 'sbp' => 210_940, 'sbpFee' => 11_940,
         ]);
         $this->page(self::STORE.'/suno-pro')->assertOk()
             ->assertSeeText('≈ 1 325 ₽')->assertSeeText('≈ 1 337,50 ₽')->assertDontSeeText('на вашем аккаунте');
@@ -97,19 +100,45 @@ class IntermediaryPageTest extends TestCase
     #[Test]
     public function test_gemini_pro_only_offers_available_terms_even_for_a_sold_out_bookmark(): void
     {
-        $store = $this->page(self::STORE)->assertOk()->assertSeeTextInOrder([
-            'Gemini Pro', '1 мес.', '2 109,40 ₽',
-        ])->assertDontSee('gemini-pro-3-mes')->assertDontSeeText('Нет в наличии');
-        Assert::same(substr_count($store->html(), 'Gemini Pro'), 1);
+        $this->page(self::STORE)->assertOk()->assertDontSee('gemini-pro')->assertDontSeeText('Gemini Pro');
+        $month = $this->page(self::STORE.'/gemini-pro')->assertOk()->assertSeeText('Нет в наличии')
+            ->assertSeeText('Последняя цена до комиссии — 1 990 ₽')->assertDontSee('data-packages')
+            ->assertDontSeeText('CDK-код')->assertDontSeeText('2 109,40 ₽')->assertDontSee('t.me/');
+        Assert::blank($month->terms());
 
         $page = $this->page(self::STORE.'/gemini-pro-3-mes?months=12')->assertOk()
-            ->assertSee('<h1>Gemini Pro</h1>', false)->assertSee('data-months="3"', false);
-        $terms = $page->terms();
-        Assert::same($terms->pluck('months')->all(), [1]);
-        Assert::same($terms->pluck('plan')->unique()->all(), ['Pro']);
-        Assert::same($terms->firstOrFail()['quote']['sbp'], 210_940);
-        Assert::same($this->page(self::STORE.'/gemini-pro')->terms()->all(), $terms->all());
+            ->assertSee('<h1>Gemini Pro</h1>', false)->assertDontSee('data-packages')
+            ->assertSeeText('Нет в наличии')->assertSeeText('Последняя цена до комиссии — 399 ₽')
+            ->assertSeeText('CDK-код')->assertSeeText('2FA')->assertSeeText('только на активацию')
+            ->assertDontSeeText('Сколько к оплате')->assertDontSee('t.me/');
+        Assert::null($page->item()['quote']);
+        Assert::blank($page->terms());
         Assert::blank($this->page(self::STORE.'/gemini-plus-6-mes')->terms());
+    }
+
+    #[Test]
+    public function test_a_sold_out_code_keeps_its_price_without_an_active_quote_until_restocked(): void
+    {
+        $store = app(BolotoStore::class);
+        $runner = app(ParserRunner::class);
+        $buttons = $store->editableSnapshot();
+        $label = 'Gemini Pro 3 мес • 399 ₽ • нет в наличии';
+        Assert::string($buttons)->contains($label);
+        Assert::same($runner->check($store, 'admin', $buttons)['status'], 'baseline');
+        $path = self::STORE.'/gemini-pro-3-mes';
+        $this->page($path)->assertOk()->assertSeeText('Нет в наличии')->assertSeeText('399 ₽');
+        Assert::false(MerchantCatalog::availableOffers()->where('slug', 'gemini-pro-3-mes')->exists());
+        $this->assertDatabaseMissing('merchant_offer_prices', ['amount_minor' => 39_900, 'closed_at' => null]);
+
+        $restocked = str_replace($label, 'Gemini Pro 3 мес • 420 ₽ • 2 шт', $store->editableSnapshot());
+        Assert::same($runner->check($store, 'admin', $restocked)['status'], 'changed');
+        $this->page($path)->assertOk()->assertSeeText('В наличии 2 шт.')->assertSeeText('CDK-код')
+            ->assertSeeText('445,20 ₽')->assertDontSeeText('Последняя цена');
+        Assert::same($this->page($path)->terms()->pluck('months')->all(), [3]);
+        $this->page(self::STORE.'/gemini-pro')->assertDontSee('data-packages')->assertDontSeeText('445,20 ₽');
+        Assert::same($runner->check($store, 'admin', $buttons)['status'], 'changed');
+        $this->assertDatabaseMissing('merchant_offer_prices', ['amount_minor' => 42_000, 'closed_at' => null]);
+        $this->page(self::STORE)->assertDontSee('gemini-pro-3-mes');
     }
 
     #[Test]

@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\Product;
 use App\Models\ProductPlan;
+use App\Parsers\Merchants\BolotoStore;
 use App\Parsers\ParserRegistry;
 use App\Parsers\ParserRunner;
 use App\Parsers\Services\GeminiPricing;
@@ -99,10 +100,10 @@ class ServicePricingTest extends TestCase
         Assert::false(app(ParserRunner::class)->check(new KimiPricing, 'schedule')['sync']['error'] ?? null);
 
         $this->page('/find/kimi')->assertOk()->assertSeeTextInOrder([
-            'На месяц', 'Plus', 'Kimi MODERATO', '$19', 'Pro', 'Kimi ALLEGRETTO', '$39',
-            'Max', 'Kimi ALLEGRO', '$99', 'Ultra', 'Kimi VIVACE', '$199',
-            'На год', 'Plus', 'Kimi MODERATO', '$180', 'Pro', 'Kimi ALLEGRETTO', '$372',
-            'Max', 'Kimi ALLEGRO', '$948', 'Ultra', 'Kimi VIVACE', '$1 908',
+            'Plus', 'Kimi MODERATO', 'На месяц', '$19', 'Скидка 21,1% · $48', 'На год', '$180',
+            'Pro', 'Kimi ALLEGRETTO', '$39', 'Скидка 20,5% · $96', '$372',
+            'Max', 'Kimi ALLEGRO', '$99', 'Скидка 20,2% · $240', '$948',
+            'Ultra', 'Kimi VIVACE', '$199', 'Скидка 20,1% · $480', '$1 908',
         ])->assertSeeText('недельный лимит Kimi Code');
         $catalog = $this->page('/find/kimi/plus')->assertOk()->products()->keyBy('slug');
         $plans = $catalog['kimi']['plans']->keyBy('path');
@@ -161,6 +162,14 @@ class ServicePricingTest extends TestCase
         $this->post($check)->assertRedirect();
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'gemini.pricing', 'status' => 'failed']);
         Assert::same($plan->refresh()->price_cents, 2305);
+        $page = $this->page('/find/gemini/pro-1y')->assertOk();
+        Assert::false(isset($page->merchants()['boloto']));
+        Assert::false(isset($this->page('/find/gemini/pro')->assertOk()->merchants()['boloto']));
+        $terms = $page->products()->firstOrFail('slug', 'gemini')['plans']->whereStrict('planId', $plan->plan_id);
+        Assert::same($terms->pluck('months')->sort()->values()->all(), [1, 12]);
+        $store = app(BolotoStore::class);
+        $buttons = str_replace('1990 ₽ • нет в наличии', '1990 ₽ • 1 шт', $store->editableSnapshot());
+        app(ParserRunner::class)->check($store, 'admin', $buttons);
         $offers = $this->page('/find/gemini/pro')->assertOk()->merchants()['boloto'];
         Assert::same(array_column($offers['items'], 'path'), ['/shops/boloto/gemini-pro']);
         Assert::same(array_column($offers['renewals'][$plan->id], 'months'), [1]);

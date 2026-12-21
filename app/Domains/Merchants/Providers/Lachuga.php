@@ -25,6 +25,22 @@ final class Lachuga extends MerchantProvider
         return $genitive ? 'Лачуги' : 'Лачуга';
     }
 
+    public function metadata(): array
+    {
+        return ['fees' => [
+            'sbp' => LachugaOffers::CASHERA_MARKUP_PERCENT,
+            'card' => LachugaOffers::CASHERA_MARKUP_PERCENT,
+        ]];
+    }
+
+    public function prices(array $item): array
+    {
+        return array_filter([
+            'base' => $item['priceKop'],
+            'crypto' => $item['quote']['crypto'] ?? null,
+        ], is_int(...));
+    }
+
     /** @return array{date: ?string, items: list<Offer>, source: string} */
     public function snapshot(): array
     {

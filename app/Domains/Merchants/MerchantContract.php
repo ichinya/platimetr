@@ -23,11 +23,11 @@ interface MerchantContract
      * Read local data only. Remote requests belong in a MerchantParser with the same slug.
      * A null quote marks an unavailable offer. All prices are in kopecks.
      *
-     * @return array{date:?string,source:string,items:list<Offer>,fees?:array<string,int>}
+     * @return array{date:?string,source:string,items:list<Offer>,fees?:array<string,int|float>}
      */
     public function snapshot(): array;
 
-    /** @return array{fees?:array<string,int>,receipt?:array<string,string|int>} */
+    /** @return array{fees?:array<string,int|float>,receipt?:array<string,string|int>} */
     public function metadata(): array;
 
     /**

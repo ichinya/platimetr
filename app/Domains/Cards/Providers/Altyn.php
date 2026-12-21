@@ -68,8 +68,6 @@ final class Altyn extends CardProvider
                     'country' => 'Сингапур',
                     'color' => '#e4b323',
                     'network' => null,
-                    'promoIssueRub' => 2093,
-                    'promoCode' => 'MILLIARDOM',
                     'walletSupport' => true,
                     'sourceDate' => '2026-12-03',
                     'dateLabel' => '03.12.2026 · личный кабинет',
@@ -77,7 +75,6 @@ final class Altyn extends CardProvider
                     'sourceLabel' => 'Скриншот кабинета',
                     'notes' => [
                         'Курс 85,91 ₽/$ из предоставленного скриншота 03.12.2026; это не текущая котировка.',
-                        'Базовый выпуск 2 990 ₽. Оплата 2 093 ₽ с промокодом MILLIARDOM подтверждена пользователем 03.12.2026; доступность скидки для нового заказа не подтверждена.',
                         'Поддержка Apple Pay / Google Pay указана в кабинете карты; приём у конкретного продавца не гарантируется.',
                         'Баланс в рублях. Конвертация в момент оплаты по курсу кабинета. Для третьей валюты возможны ещё 1–3%.',
                         'Минимумы, срок действия и будущая стоимость перевыпуска не подтверждены.',
@@ -163,6 +160,7 @@ final class Altyn extends CardProvider
     protected function calculatorPlan(object $plan): array
     {
         $data = parent::calculatorPlan($plan);
+        unset($data['promoIssueRub'], $data['promoCode']);
         $data['notes'] = [];
         $data['monthlyUsd'] = 0;
         $data['transferPercent'] = 0;

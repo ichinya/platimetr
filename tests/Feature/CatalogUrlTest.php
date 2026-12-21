@@ -43,11 +43,48 @@ class CatalogUrlTest extends TestCase
         Assert::same($plans->firstOrFail('id', $free->id)['path'], '/find/suno/free');
         $this->page('/find/suno/free')->assertOk()->assertViewHas('selectedPlan', $free->id);
         $this->page('/find/suno')->assertOk()->assertViewIs('plans')
-            ->assertSeeTextInOrder(['Тарифы Suno', 'На месяц', 'Pro', '$10', 'На год', 'Pro', '$96', 'Бесплатно'])
+            ->assertSeeTextInOrder(['Тарифы Suno', 'Pro', 'На месяц', '$10', 'Скидка 20% · $24', 'На год', '$96', 'Бесплатно'])
             ->assertSee('href="'.url('/find/suno/pro').'"', false)->assertDontSee('/find/suno/pro-1m')
             ->assertSee(url('/find/suno/pro-1y'))->assertSee(url('/find/suno/free'));
         $this->page('/find/suno/free-1m')->assertNotFound();
         $this->page('/find/suno/pro-1y-1m')->assertNotFound();
+    }
+
+    #[Test]
+    public function test_yearly_savings_compare_only_published_terms_of_the_same_plan(): void
+    {
+        $claude = Product::query()->where('slug', 'claude')->firstOrFail();
+        $annual = ProductPlan::factory()->for($claude)->create([
+            'name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 20_000,
+        ]);
+        $this->page('/find/claude')->assertOk()->assertSee(url('/find/claude/pro-1y'))
+            ->assertDontSeeText('Скидка ');
+
+        $monthly = ProductPlan::factory()->for($claude)->create(['name' => 'Pro', 'price_cents' => 2000]);
+        $monthly->update(['name' => 'Новый Pro']);
+        $this->page('/find/claude')->assertOk()
+            ->assertSeeTextInOrder(['Новый Pro', '$20', 'Скидка 16,7% · $40', 'На год', '$200', 'Max', '$100'])
+            ->assertSee(url('/find/claude/pro'))->assertSee(url('/find/claude/pro-1y'));
+
+        $annual->update(['price_cents' => 24_000]);
+        $this->page('/find/claude')->assertSeeText('$240')->assertDontSeeText('Скидка ');
+        $annual->update(['price_cents' => 25_000]);
+        $this->page('/find/claude')->assertSeeText('$250')->assertDontSeeText('Скидка ');
+        $annual->update(['is_published' => false, 'price_cents' => 20_000]);
+        $this->page('/find/claude')->assertDontSee('/find/claude/pro-1y')->assertDontSeeText('Скидка ');
+    }
+
+    #[Test]
+    public function test_picker_keeps_custom_periods_and_calculates_savings_to_the_cent_for_twelve_months(): void
+    {
+        $product = Product::factory()->create(['name' => 'Music', 'slug' => 'music']);
+        ProductPlan::factory()->for($product)->create(['name' => 'Pro', 'period' => '1 месяц', 'price_cents' => 1999]);
+        ProductPlan::factory()->for($product)->create(['name' => 'Pro (12 месяцев)', 'period' => '12 месяцев', 'price_cents' => 19_999]);
+        ProductPlan::factory()->for($product)->create(['name' => 'Week', 'period' => 'неделя', 'price_cents' => 500]);
+
+        $this->page('/find/music')->assertOk()->assertSeeTextInOrder([
+            'Pro', 'На месяц', '$19,99', 'Скидка 16,6% · $39,89', 'На год', '$199,99', 'Неделя', 'Week', '$5',
+        ])->assertSee(url('/find/music/pro-1y'));
     }
 
     #[Test]

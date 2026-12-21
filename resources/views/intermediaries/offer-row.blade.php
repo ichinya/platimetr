@@ -14,7 +14,8 @@
     @endif
     @php($quote = $item['quote'])
     @php($sbp = $quote['sbp'])
-    <strong>{{ isset($quote['receipt']) && ! $quote['receipt'] && ! $quote['checkout'] ? '≈ ' : '' }}{{ number_format($sbp / 100, $sbp % 100 ? 2 : 0, ',', ' ') }} ₽
+    @php($estimatedSbp = isset($quote['sbpFee']) && ! ($quote['receipt'] ?? false) && ! ($quote['checkout'] ?? false))
+    <strong>{{ $estimatedSbp ? '≈ ' : '' }}{{ number_format($sbp / 100, $sbp % 100 ? 2 : 0, ',', ' ') }} ₽
         @if (($item['months'] ?? 0) > 1)
             @php($perMonth = (int) round($sbp / $item['months']))
             <small class="shop-note">≈ {{ number_format($perMonth / 100, $perMonth % 100 ? 2 : 0, ',', ' ') }} ₽/мес.</small>

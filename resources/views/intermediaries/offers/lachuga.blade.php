@@ -29,9 +29,17 @@
             </div>
             @include('intermediaries.format')
             @if ($quote = $item['quote'])
-                <div class="shop-price"><span>По СБП</span><strong>{{ $rub($quote['sbp']) }}</strong></div>
-                @if ($quote['crypto'] !== null)
-                    <dl class="shop-methods">
+                <div class="shop-price"><span>Карта или СБП</span><strong>≈ {{ $rub($quote['sbp']) }}</strong></div>
+                <dl class="shop-methods">
+                    <div>
+                        <dt>Цена в магазине</dt>
+                        <dd>{{ $rub($item['priceKop']) }}</dd>
+                    </div>
+                    <div>
+                        <dt>Комиссия за оплату <small>≈ {{ number_format($fees['sbp'], 4, ',', ' ') }}% от цены</small></dt>
+                        <dd>+{{ $rub($quote['sbpFee']) }}</dd>
+                    </div>
+                    @if ($quote['crypto'] !== null)
                         <div>
                             <dt>Криптовалюта <small>Без комиссии сети</small></dt>
                             <dd>{{ $rub($quote['crypto']) }}
@@ -40,9 +48,9 @@
                                 @endif
                             </dd>
                         </div>
-                    </dl>
-                @endif
-                <p class="shop-note">Проверьте сумму и условия при оформлении заказа в «Лачуге».</p>
+                    @endif
+                </dl>
+                <p class="shop-note">Комиссию оценили по двум расчётам «Лачуги». Точную сумму проверьте в Cashera перед оплатой.</p>
             @else
                 <p class="shop-note">При последней проверке товар был недоступен.</p>
             @endif

@@ -27,9 +27,9 @@ final class BolotoStock
             $stock = 0;
         } elseif (count($parts) === 3
             && preg_match('/^(\d{1,8}|\d{1,3}(?: \d{3}){1,2})(?:[,.](\d{1,2}))? ?₽$/uD', $parts[1], $price)
-            && preg_match('/^([1-9]\d{0,6}) ?шт\.?$/uiD', $parts[2], $quantity)) {
+            && preg_match('/^(?:([1-9]\d{0,6}) ?шт\.?|нет в наличии)$/uiD', $parts[2], $quantity)) {
             $priceKop = (int) str_replace(' ', '', $price[1]) * 100 + (int) str_pad($price[2] ?? '', 2, '0');
-            $stock = (int) $quantity[1];
+            $stock = (int) ($quantity[1] ?? 0);
             if ($priceKop <= 0) {
                 throw new UnexpectedValueException("Нулевая цена в категории {$category}.");
             }

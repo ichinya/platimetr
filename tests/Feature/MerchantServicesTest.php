@@ -74,11 +74,11 @@ class MerchantServicesTest extends TestCase
 
         $this->page('/find/kling')->assertOk()->assertViewIs('plans')
             ->assertSeeText('Официальные цены в USD')->assertSee('/find/kling/pro')
-            ->assertDontSee('/shops/')->assertDontSeeText('15 960 ₽')->assertDontSeeText('Услуги посредников');
+            ->assertDontSee('/shops/')->assertDontSeeText('16 747,12 ₽')->assertDontSeeText('Услуги посредников');
         $this->page('/find/gemini')->assertOk()->assertDontSee('/shops/')->assertDontSeeText('Gemini Ultra 5x');
-        $this->page('/shops/boloto')->assertSee('/shops/boloto/gemini-pro')->assertSeeText('2 109,40 ₽');
+        $this->page('/shops/boloto')->assertDontSee('/shops/boloto/gemini-pro')->assertDontSeeText('2 109,40 ₽');
         $this->page('/shops/lachuga')->assertSee('/shops/lachuga/gemini-ultra-5x-na-1-mesyac')
-            ->assertSee('/shops/lachuga/runaway-max-1-mesyac')->assertSeeText('15 960 ₽');
+            ->assertSee('/shops/lachuga/runaway-max-1-mesyac')->assertSeeText('≈ 16 747,12 ₽');
         $this->page('/shops/boloto/gemini-pro')->assertOk()->assertSee(url('/find/gemini'))->assertViewHas('comparison', null);
         $this->page('/find/gemini?invoice=1')->assertOk()->assertViewIs('find')
             ->assertViewHas('service', 'gemini')->assertViewHas('selectedPlan', null);
@@ -87,10 +87,10 @@ class MerchantServicesTest extends TestCase
         $this->page('/shops/lachuga/kling-pro-1-mesyac')->assertOk()->assertSee('/find/kling/pro');
         $offers = $this->page('/find/kling/pro')->assertOk()->merchants()['lachuga']['items'];
         Assert::same(array_column($offers, 'plan'), ['Pro']);
-        Assert::same($offers[0]['quote']['sbp'], 1_596_000);
+        Assert::same($offers[0]['quote']['sbp'], 1_674_712);
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
-        Assert::same($this->page('/find/kling/pro')->merchants()['lachuga']['items'][0]['quote']['sbp'], 1_620_000);
-        $this->page('/find/kling')->assertOk()->assertDontSeeText('16 200 ₽')->assertDontSeeText('15 960 ₽');
+        Assert::same($this->page('/find/kling/pro')->merchants()['lachuga']['items'][0]['quote']['sbp'], 1_699_896);
+        $this->page('/find/kling')->assertOk()->assertDontSeeText('16 998,96 ₽')->assertDontSeeText('16 747,12 ₽');
         Http::assertSentCount(2);
     }
 
@@ -138,22 +138,22 @@ class MerchantServicesTest extends TestCase
             ],
             $this->fixture('lachuga.html'),
         );
-        Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push(str_replace('403200', '355000', $html))
-            ->push(str_replace('403200,\"available\":true', '355000,\"available\":false', $html));
+        Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push(str_replace('403200', '352500', $html))
+            ->push(str_replace('403200,\"available\":true', '352500,\"available\":false', $html));
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
         $this->page('/find/claude')->assertOk()->assertSeeText('от 3 699,40 ₽')
             ->assertDontSeeText('Сербия')->assertDontSeeText('Лачуга')->assertDontSeeText('20 000 ₽');
         $this->page('/find/claude/kyc')->assertOk()
-            ->assertSeeTextInOrder(['Болото', '3 699,40 ₽', 'KYC · Сербия', 'Лачуга', '4 032 ₽', 'KYC · Узбекистан', '6 048 ₽'])
+            ->assertSeeTextInOrder(['Болото', '3 699,40 ₽', 'KYC · Сербия', 'Лачуга', '≈ 4 230,85 ₽', 'KYC · Узбекистан', '≈ 6 346,28 ₽'])
             ->assertSee('/shops/boloto/claude-kyc-verifikatsiya')->assertSee('/shops/lachuga/claude-rs')
             ->assertSee('/shops/lachuga/claude-uz')->assertDontSeeText('аккаунт с KYC')->assertDontSeeText('20 000 ₽');
         $this->page('/shops/lachuga/claude-rs')->assertSee(url('/find/claude/kyc'));
         $this->page('/find/claude/account-kyc')->assertDontSeeText('20 000 ₽')->assertDontSeeText('Сербия');
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
-        $this->page('/find/claude')->assertSeeText('от 3 550 ₽')->assertDontSeeText('3 699,40 ₽');
-        $this->page('/find/claude/kyc')->assertSeeTextInOrder(['Сербия', '3 550 ₽', 'Болото', 'Узбекистан']);
+        $this->page('/find/claude')->assertSeeText('от 3 698,85 ₽')->assertDontSeeText('3 699,40 ₽');
+        $this->page('/find/claude/kyc')->assertSeeTextInOrder(['Сербия', '≈ 3 698,85 ₽', 'Болото', 'Узбекистан']);
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
-        $this->page('/find/claude')->assertSeeText('от 3 699,40 ₽')->assertDontSeeText('3 550 ₽');
+        $this->page('/find/claude')->assertSeeText('от 3 699,40 ₽')->assertDontSeeText('3 698,85 ₽');
         $this->page('/find/claude/kyc')->assertSeeTextInOrder(['Болото', 'Узбекистан'])
             ->assertDontSeeText('Сербия')->assertDontSeeText('Нет в наличии')->assertDontSee('/shops/lachuga/claude-rs');
         Http::assertSentCount(3);

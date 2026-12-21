@@ -4,10 +4,18 @@ const rub = (kop) => new Intl.NumberFormat('ru-RU', {
 }).format(kop / 100) + ' ₽';
 
 const validMonths = (value) => Number.isSafeInteger(value) && value > 0;
+const monthlyOnly = (item) => item.service === 'chatgpt';
+
+export function planPeriods(plans, selected) {
+    if (!selected?.planId || ![1, 12].includes(selected.months)) return [];
+    return plans.filter((plan) => plan.planId === selected.planId && [1, 12].includes(plan.months))
+        .sort((a, b) => a.months - b.months);
+}
 
 export function renewalOptions(packages, months, method = 'sbp') {
     if (!validMonths(months)) return [];
     const offers = packages
+        .filter((item) => !monthlyOnly(item) || (months === 1 && item.months === 1))
         .filter((item) => validMonths(item.months) && item.stock > 0 && item.quote?.[method] > 0)
         .sort((a, b) => b.months - a.months);
 
@@ -29,9 +37,9 @@ export function renewalOptions(packages, months, method = 'sbp') {
     }).sort((a, b) => a.covered - b.covered || a.payments - b.payments);
 }
 
-function packageRow(option, months, method) {
+function packageRow(option, months, method, fixedPeriod) {
     const { item, parts, total, perMonth, covered, payments } = option;
-    const formula = payments === 1 ? `За ${covered} мес.`
+    const formula = monthlyOnly(item) ? 'На 1 месяц' : payments === 1 ? `За ${covered} мес.`
         : parts.map((part) => `${part.count} × ${part.item.months} мес.`).join(' + ');
     const extra = covered > months ? `<small>Оплата за все ${covered} мес.</small>` : '';
     const estimated = payments > 1 || method === 'crypto' || !(item.quote?.checkout || (method === 'sbp' && item.quote?.receipt));
@@ -39,34 +47,41 @@ function packageRow(option, months, method) {
     const price = `<span class="renewal-price"><strong>${estimated ? '≈ ' : ''}${rub(total)}</strong>${monthly}</span>`;
     const detail = payments > 1
         ? `<small>${parts.map((part) => `${part.count} × ${rub(part.item.quote[method])}`).join(' + ')}</small>` : '';
-    const unknown = item.access === 'unknown' ? '<small>Формат активации не уточнён</small>' : '';
-    const href = `${item.path}?months=${months}${method === 'sbp' ? '' : '&amp;pay=' + method}#package`;
+    const activation = item.activationCode
+        ? `<small>CDK-код · ${payments > 1 ? 'возможность повторной активации уточните у продавца' : 'гарантия только на активацию'}</small>`
+        : item.access === 'unknown' ? '<small>Формат активации не уточнён</small>' : '';
+    const params = new URLSearchParams();
+    if (!fixedPeriod) params.set('months', months);
+    if (method !== 'sbp') params.set('pay', method);
+    const href = `${item.path}${params.size ? '?' + params.toString().replaceAll('&', '&amp;') : ''}#package`;
     return `<a class="renewal-option" href="${href}">
-        <span><b>${formula}</b>${extra}${detail}${unknown}</span>${price}
+        <span><b>${formula}</b>${extra}${detail}${activation}</span>${price}
     </a>`;
 }
 
 export function mountRenewals(container, packages, initial, date) {
     if (!container || !packages?.length) return;
     const url = new URL(location.href);
+    const fixedMonth = monthlyOnly(packages[0]);
+    const fixedPeriod = fixedMonth || packages[0].service === 'gemini';
     const requested = Number(url.searchParams.get('months'));
-    const months = validMonths(requested) ? requested : initial;
+    const months = fixedMonth ? 1 : !fixedPeriod && validMonths(requested) ? requested : initial;
     const presets = [[1, '1 мес.'], [3, '3 мес.'], [6, '6 мес.'], [9, '9 мес.'], [12, 'Год'], [18, '1,5 года']];
     container.innerHTML = `<div class="renewal-heading">
-            <h2>Продление через «Болото»</h2>
+            <h2>${fixedPeriod && months === 12 ? 'Расчёт на год' : 'Оплата'} через «Болото»</h2>
             <select aria-label="Способ оплаты продления">
                 <option value="sbp">СБП</option>
                 <option value="card">Карта / SberPay</option>
                 <option value="crypto">Криптовалюта</option>
             </select>
         </div>
-        <div class="renewal-controls">
+        ${fixedPeriod ? '' : `<div class="renewal-controls">
             <label>Срок продления, мес.
                 <input type="number" min="1" step="1" value="${months}" inputmode="numeric" required>
             </label>
             <div class="renewal-presets">${presets.map(([count, label]) =>
                 `<button type="button" data-months="${count}">${label}</button>`).join('')}</div>
-        </div>
+        </div>`}
         <div class="renewal-results" aria-live="polite"></div>`;
     const input = container.querySelector('input');
     const method = container.querySelector('select');
@@ -75,12 +90,13 @@ export function mountRenewals(container, packages, initial, date) {
     const results = container.querySelector('.renewal-results');
     const comparison = document.querySelector('a[data-monthly]');
     const setParams = (link, target) => {
-        link.searchParams.set('months', target);
+        if (fixedPeriod) link.searchParams.delete('months');
+        else link.searchParams.set('months', target);
         if (method.value === 'sbp') link.searchParams.delete('pay');
         else link.searchParams.set('pay', method.value);
     };
     const update = (persist) => {
-        const target = input.valueAsNumber;
+        const target = input ? input.valueAsNumber : months;
         const options = renewalOptions(packages, target, method.value);
         for (const button of container.querySelectorAll('button[data-months]')) {
             button.setAttribute('aria-pressed', String(Number(button.dataset.months) === target));
@@ -108,21 +124,23 @@ export function mountRenewals(container, packages, initial, date) {
         }
         const basis = method.value === 'crypto' ? 'Скидка учтена. Комиссия сети оплачивается отдельно.' : 'Комиссия за оплату включена.';
         const warning = options.some((option) => option.payments > 1)
-            ? '<p class="renewal-warning">При следующем продлении цена может измениться. Проверьте наличие перед оплатой.</p>' : '';
-        results.innerHTML = `<div class="renewal-caption"><span>Платежи</span><span>Итого за весь срок</span></div>
-            ${options.map((option) => packageRow(option, target, method.value)).join('')}
+            ? '<p class="renewal-warning">Сумма за несколько платежей рассчитана по текущей цене. При продлении цена и наличие могут измениться.</p>' : '';
+        results.innerHTML = `${fixedMonth ? '' : '<div class="renewal-caption"><span>Платежи</span><span>Итого за весь срок</span></div>'}
+            ${options.map((option) => packageRow(option, target, method.value, fixedPeriod)).join('')}
             ${warning}<p class="shop-note">${basis} Данные на <span></span>.</p>`;
         results.querySelector('.shop-note span').textContent = date;
     };
-    container.addEventListener('click', (event) => {
-        const button = event.target.closest('button[data-months]');
-        if (!button) return;
-        input.value = button.dataset.months;
-        update(true);
-    });
-    input.addEventListener('input', () => update(true));
+    if (input) {
+        container.addEventListener('click', (event) => {
+            const button = event.target.closest('button[data-months]');
+            if (!button) return;
+            input.value = button.dataset.months;
+            update(true);
+        });
+        input.addEventListener('input', () => update(true));
+    }
     method.addEventListener('change', () => update(true));
-    update(false);
+    update(fixedPeriod && url.searchParams.has('months'));
 }
 
 const panel = globalThis.document?.querySelector('#renewals[data-packages]');

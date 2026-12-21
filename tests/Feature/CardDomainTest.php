@@ -20,6 +20,21 @@ use Tests\TestCase;
 class CardDomainTest extends TestCase
 {
     #[Test]
+    public function test_stored_legacy_discounts_are_excluded_from_calculators(): void
+    {
+        $this->withoutVite();
+        $this->seed(CardSeeder::class);
+        $plan = DB::table('card_plans')->where('slug', 'altyn');
+        $options = (string) $plan->value('options');
+        Assert::string($options)->notContains('promo');
+        $plan->update(['options->promoCode' => 'OLD_CODE', 'options->promoIssueRub' => 100]);
+
+        foreach (['/find', '/tools'] as $path) {
+            $this->page($path)->assertOk()->assertDontSee('promoIssueRub')->assertDontSee('OLD_CODE');
+        }
+    }
+
+    #[Test]
     public function test_card_page_and_all_calculators_use_the_same_current_database_values(): void
     {
         $this->withoutVite();

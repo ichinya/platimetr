@@ -14,9 +14,7 @@ use Illuminate\Support\Str;
  * @phpstan-import-type Offer from \App\Domains\Merchants\MerchantContract
  * @phpstan-import-type LinkedOffer from MerchantOfferLinks
  *
- * @phpstan-type Catalog array{
- *     name:string,storeName:string,storeUrl:string,date:?string,source:string,items:list<LinkedOffer>,
- *     fees?:array<string,int>,receipt?:array<string,string|int>
+ * @phpstan-type Catalog array{name:string,storeName:string,storeUrl:string,date:?string,source:string,items:list<LinkedOffer>,fees?:array<string,int|float>,receipt?:array<string,string|int>
  * }
  */
 final class MerchantCatalog

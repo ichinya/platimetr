@@ -28,12 +28,16 @@ final class Boloto extends MerchantProvider
 
     public function prices(array $item): array
     {
-        $prices = ['base' => $item['priceKop']];
         $quote = $item['quote'];
+        if ($quote === null) {
+            return [];
+        }
+
+        $prices = ['base' => $item['priceKop']];
         if ($quote['checkout'] ?? false) {
             $prices['card'] = $quote['card'];
         }
-        if ($quote !== null && (($quote['receipt'] ?? false) || ($quote['checkout'] ?? false))) {
+        if (($quote['receipt'] ?? false) || ($quote['checkout'] ?? false)) {
             $prices['sbp'] = $quote['sbp'];
         }
 
@@ -58,6 +62,10 @@ final class Boloto extends MerchantProvider
         $service = Str::slug($item['category']);
         $slug = BolotoStore::offerSlug($item['category'], $item['title']);
         [$base,$months,$plan,$type,$knownOwn] = BolotoTerms::resolve($service, $item['title']);
+        if ($service === 'gemini' && $plan === 'Pro' && $months === 3) {
+            $item['activationCode'] = true;
+            $item['warning'] = 'Для активации нужен аккаунт Gmail возрастом от месяца с включённой двухэтапной аутентификацией (2FA). Не должно быть действующих или пробных подписок Google One или Gemini. Гарантия распространяется только на активацию кода.';
+        }
 
         return $item + [
             'slug' => $slug,

@@ -23,7 +23,7 @@ final class OfferComparison
         $product = $item['productId'] === null ? null : Product::query()->where('is_published', true)->find($item['productId']);
         $link = $item['plan'] === null ? null : collect($item['links'])->firstWhere('productId', '===', $item['productId']);
         $terms = collect();
-        if (isset($item['months'])) {
+        if (isset($item['months'], $item['quote'])) {
             $terms = $items->whereStrict('service', $item['service'])->whereNotNull('months')
                 ->whereStrict($item['planId'] === null ? 'plan' : 'planId', $item['planId'] ?? $item['plan'])
                 ->sortBy('months')->values();

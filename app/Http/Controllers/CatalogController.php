@@ -62,16 +62,7 @@ final class CatalogController extends Controller
                         'kind' => MerchantService::from($key),
                         'minimum' => $offers->min('quote.sbp'),
                     ]),
-                    'periods' => $product->plans
-                        ->sortBy(static fn (ProductPlan $plan): array => [
-                            match ($plan->period) {
-                                'месяц' => 0,
-                                'год' => 1,
-                                default => 2,
-                            },
-                            $plan->price_cents ?? PHP_INT_MAX,
-                        ])
-                        ->groupBy('period'),
+                    ...PlanOptions::forProduct($product),
                 ]);
             }
         }
@@ -89,6 +80,8 @@ final class CatalogController extends Controller
                 'aliases' => $product->aliases,
                 'plans' => $product->plans->map(fn (ProductPlan $plan): array => [
                     'id' => $plan->id,
+                    'planId' => $plan->plan_id,
+                    'months' => $plan->months,
                     'path' => route('catalog.plan', [
                         'service' => $product->slug,
                         'tariff' => $plan->id === $selected?->id ? $tariff : $plan->slug,

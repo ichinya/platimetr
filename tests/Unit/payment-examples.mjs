@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { calculateTopup, billingInvoice, invoiceCents } from '../../resources/js/pricing/engine.js';
+import { calculateTopup, billingInvoice, invoiceCents, simulateHorizon } from '../../resources/js/pricing/engine.js';
 import { withAltynTerms } from '../../resources/js/cards/providers.js';
-import { renewalOptions } from '../../resources/js/pricing/renewals.js';
+import { planPeriods, renewalOptions } from '../../resources/js/pricing/renewals.js';
 import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
 import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
 
@@ -12,7 +12,7 @@ const kartli = {
     purchaseFeeUsd: 0.25, conversionFeeUsd: 0.5, conversionBps: 110,
 };
 const examples = {
-    altyn: { ...noFees, rate: 85.91, country: 'Сингапур', issueRub: 2990, promoIssueRub: 2093 },
+    altyn: { ...noFees, rate: 85.91, country: 'Сингапур', issueRub: 2990 },
     'kartli-basic': {
         ...kartli, issueRub: 990, monthlyUsd: 1, inactiveMonthlyUsd: 2, freeIssueCalendarMonth: true, monthlyLimitUsd: 10000,
     },
@@ -211,6 +211,36 @@ const quarterlyPro = {
     ...monthlyPro, months: 3, priceKop: 500000, quote: { sbp: 530000, card: 535000, crypto: 485000 },
 };
 
+scenarios.set('Gemini Pro periods come from the same official plan even when both merchant packages sell out', () => {
+    const month = { id: 33, planId: 20, months: 1, path: '/find/gemini/pro' };
+    const year = { id: 39, planId: 20, months: 12, path: '/find/gemini/pro-1y' };
+    const plans = [year, { ...month, planId: 21 }, month];
+    const soldOut = [
+        { ...monthlyPro, stock: 0, quote: null },
+        { ...quarterlyPro, priceKop: 39900, stock: 0, quote: null },
+    ];
+    for (const plan of [month, year]) {
+        assert.deepEqual(planPeriods(plans, plan), [month, year]);
+        assert.deepEqual(renewalOptions(soldOut, plan.months), []);
+    }
+    assert.deepEqual(planPeriods([month], month), [month]);
+    assert.deepEqual(planPeriods(plans, null), []);
+});
+
+scenarios.set('ChatGPT renewals cover exactly one month even when a longer package is supplied', () => {
+    const pro = { ...monthlyPro, service: 'chatgpt', plan: 'Pro 200', quote: { sbp: 1664200, card: 1679900, crypto: 1522900 } };
+    const packages = [pro, { ...pro, months: 3 }];
+    for (const [method, price] of Object.entries(pro.quote)) {
+        const options = renewalOptions(packages, 1, method);
+        assert.equal(options.length, 1);
+        assert.equal(options[0].total, price);
+        assert.equal(options[0].covered, 1);
+        assert.equal(options[0].payments, 1);
+    }
+    for (const months of [2, 3, 6, 9, 12, 18]) assert.deepEqual(renewalOptions(packages, months), []);
+    assert.equal(renewalOptions([monthlyPro], 12)[0].payments, 12);
+});
+
 scenarios.set('Renewal estimates multiply the charged price before rounding the monthly equivalent', () => {
     const offers = [monthlyPro, quarterlyPro];
     for (const months of [3, 9, 12, 18, 27]) {
@@ -302,13 +332,15 @@ scenarios.set('Shop filters distinguish account bundles, accounts with KYC and s
     assert.deepEqual(filterOffers(offers, { filter: 'own', category: 'Claude' }), []);
 });
 
-scenarios.set('Lachuga uses its published SBP price, even without a numeric stock count', () => {
+scenarios.set('Lachuga uses the estimated SBP total once, even without a numeric stock count', () => {
     const plan = { name: 'Max', period: 'месяц' };
     const offer = {
-        category: 'Claude', plan: 'Max', available: true, priceKop: 1596000,
-        quote: { sbp: 1596000, crypto: 1516200 }, path: '/shops/lachuga/claude-max-5x',
+        category: 'Claude', plan: 'Max', access: 'own', available: true, priceKop: 1596000,
+        quote: { sbp: 1674712, sbpFee: 78712, card: 1674712, crypto: 1516200 }, path: '/shops/lachuga/claude-max-5x',
     };
     assert.equal(storeListing('claude', plan, [offer]), offer);
+    const [option] = merchantOffers('claude', plan, { lachuga: { name: 'Лачуга', items: [offer] } });
+    assert.equal(option.first, 1674712);
     for (const access of ['kyc', 'account', 'account-subscription', 'invite', 'other']) {
         assert.equal(storeListing('claude', plan, [{ ...offer, access }]), null);
     }
@@ -333,7 +365,17 @@ scenarios.set('Boloto matches only the exact available monthly subscription, nev
     assert.equal(storeListing('claude', { name: 'Pro', period: 'месяц' }, offers), null);
 });
 
-scenarios.set('Verified Altyn conditions update card costs without changing the historical exchange rate or discount', () => {
+scenarios.set('The current issue fee applies only to new cards and renewal uses its own price', () => {
+    const card = { ...byId('altyn'), lifeMonths: 12, renewalRub: 500 };
+    const options = { months: 13, subscriptions: [{ amount: 10 }], newCard: true };
+    const horizon = simulateHorizon(card, options);
+    assert.equal(horizon.months[0].result.issueSeparateRubKop, 299000);
+    assert.equal(horizon.months[1].result.issueSeparateRubKop, 0);
+    assert.equal(horizon.months[12].result.issueSeparateRubKop, 50000);
+    assert.equal(simulateHorizon(card, { ...options, newCard: false }).months[0].result.issueSeparateRubKop, 0);
+});
+
+scenarios.set('Verified Altyn conditions update card costs without changing the historical exchange rate', () => {
     const original = byId('altyn');
     const snapshot = {
         checked_on: '19.12.2026',
@@ -356,7 +398,7 @@ scenarios.set('Verified Altyn conditions update card costs without changing the 
         ...snapshot, terms: { ...snapshot.terms, card: { country: 'Германия' } },
     });
     assert.equal(calculateTopup(updatedCountry, { amount: '100', taxMode: 'estimate' }).invoiceCents, 11900);
-    assert.equal(card.promoIssueRub, 2093);
+    assert.equal(card.issueRub, 3200.5);
     assert.equal(card.country, 'Сингапур');
     const quote = calculateTopup(card, { amount: 100, rateOverride: 100, newCard: true });
     assert.equal(quote.issueSeparateRubKop, 320050);

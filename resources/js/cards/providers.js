@@ -27,7 +27,6 @@ function cardConditions(snapshot) {
                 : []),
             'Перед оплатой проверьте «Тарифы и лимиты» в приложении.',
             `Для третьей валюты указано ${percent(fx.min_bps)}–${percent(fx.max_bps)}%, в среднем по FAQ ${percent(fx.average_min_bps)}–${percent(fx.average_max_bps)}%. Для оплаты в USD эта надбавка не применяется.`,
-            'Выпуск за 2 093 ₽ с промокодом MILLIARDOM подтверждён только для покупки 03.12.2026.',
         ]),
     };
 }

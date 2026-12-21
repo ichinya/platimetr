@@ -33,7 +33,7 @@ final class MerchantSynchronizer
         }
     }
 
-    /** @param array{date:?string,source:string,items:list<Offer>,fees?:array<string,int>,...} $snapshot */
+    /** @param array{date:?string,source:string,items:list<Offer>,fees?:array<string,int|float>,...} $snapshot */
     private function publish(MerchantContract $merchant, array $snapshot): void
     {
         $shop = $merchant::slug();
@@ -48,7 +48,7 @@ final class MerchantSynchronizer
             $this->history->record('merchant_payment_methods', [
                 'merchant_id' => $merchantId, 'method' => $method, 'currency' => 'RUB',
             ], [
-                'source_id' => $source->id, 'fee_bps' => (int) ($percent * ($method === 'crypto' ? -100 : 100)), 'is_estimate' => 1,
+                'source_id' => $source->id, 'fee_bps' => (int) round($percent * ($method === 'crypto' ? -100 : 100)), 'is_estimate' => 1,
             ]);
         }
 

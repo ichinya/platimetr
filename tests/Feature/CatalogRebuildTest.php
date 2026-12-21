@@ -39,7 +39,7 @@ class CatalogRebuildTest extends TestCase
         $this->assertPublishedPlanPrice('kling', 'standard', 880);
         $this->assertPublishedPlanPrice('perplexity', 'pro-1y', 20_000);
         $this->assertDatabaseCount('merchant_offers', 41);
-        Assert::same(MerchantCatalog::availableOffers()->count(), 31);
+        Assert::same(MerchantCatalog::availableOffers()->count(), 30);
         $this->assertDatabaseCount('merchant_offer_links', 41);
         $this->assertDatabaseCount('merchant_payment_methods', 3);
         $this->assertDatabaseHas('merchant_payment_methods', ['method' => 'sbp', 'fee_bps' => 600]);
@@ -91,14 +91,15 @@ class CatalogRebuildTest extends TestCase
         $this->artisan('parsers:refresh', ['--manual' => true])->assertSuccessful();
         $store = app(BolotoStore::class);
         $runner = app(ParserRunner::class);
-        $id = MerchantCatalog::availableOffers()->where('slug', 'gemini-pro')->soleValue('id');
-        $json = str_replace('1990 ₽ • 1 шт', 'нет в наличии', $store->localSnapshot());
+        $json = str_replace('1990 ₽ • нет в наличии', '1990 ₽ • 1 шт', $store->localSnapshot());
         Assert::same($runner->check($store, 'schedule', $json)['status'], 'changed');
+        $id = MerchantCatalog::availableOffers()->where('slug', 'gemini-pro')->soleValue('id');
+        $this->artisan('parsers:refresh', ['--manual' => true])->assertSuccessful();
         Assert::false(MerchantCatalog::availableOffers()->where(['id' => $id])->exists());
         $this->assertDatabaseMissing('merchant_offer_prices', ['offer_id' => $id, 'closed_at' => null]);
         Assert::same($runner->check($store, 'schedule', '{}')['status'], 'failed');
         Assert::false(MerchantCatalog::availableOffers()->where(['id' => $id])->exists());
-        $this->artisan('parsers:refresh', ['--manual' => true])->assertSuccessful();
+        Assert::same($runner->check($store, 'schedule', $json)['status'], 'changed');
         Assert::true(MerchantCatalog::availableOffers()->where(['id' => $id, 'slug' => 'gemini-pro'])->exists());
         $this->assertDatabaseCount('merchant_offers', 41);
     }

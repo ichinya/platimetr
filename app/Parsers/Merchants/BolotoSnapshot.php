@@ -36,9 +36,9 @@ final class BolotoSnapshot
         $categories = [];
         foreach ($items as $item) {
             $price = $item['priceKop'];
-            $availability = $price === null ? 'нет в наличии'
-                : number_format($price / 100, $price % 100 ? 2 : 0, ',', '').' ₽ • '.$item['stock'].' шт';
-            $categories[$item['category']][] = $item['title'].' • '.$availability;
+            $amount = $price === null ? '' : number_format($price / 100, $price % 100 ? 2 : 0, ',', '').' ₽ • ';
+            $availability = $item['stock'] > 0 ? $item['stock'].' шт' : 'нет в наличии';
+            $categories[$item['category']][] = $item['title'].' • '.$amount.$availability;
         }
 
         return json_encode($categories, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);

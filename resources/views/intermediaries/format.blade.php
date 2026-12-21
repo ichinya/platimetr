@@ -8,7 +8,9 @@
         <small class="shop-note">В магазине — {{ $item['title'] }}</small>
     @endif
 </p>
-@if ($item['monthly'] ?? false)
+@if ($item['activationCode'] ?? false)
+    <p>Продавец выдаёт CDK-код для самостоятельной активации.</p>
+@elseif ($item['monthly'] ?? false)
     <p>Подписка на месяц на вашем аккаунте.</p>
 @elseif ($type !== \App\Domains\Merchants\OfferType::Own || ! ($item['days'] ?? null))
     <p>{{ $type->description() }}</p>

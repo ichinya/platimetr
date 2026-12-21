@@ -36,7 +36,7 @@ class LachugaStoreTest extends TestCase
     }
 
     #[Test]
-    public function test_admin_checks_public_store_and_links_the_two_payment_prices_without_extra_fees(): void
+    public function test_admin_check_estimates_card_and_sbp_totals_and_preserves_store_prices(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
         Http::fakeSequence(LachugaStore::SOURCE)->push($this->html());
@@ -56,12 +56,22 @@ class LachugaStoreTest extends TestCase
             $this->page($item['path'])->assertOk()->assertViewHas('item', $item);
         }
         $this->page(self::STORE.'/chatgpt-pro')->assertOk()->assertSeeText('15 960 ₽')->assertSeeText('15 162 ₽')
-            ->assertSeeText('На 798 ₽ дешевле')->assertSee('/find/chatgpt/pro-200')
+            ->assertSeeText('≈ 16 747,12 ₽')->assertSeeText('+787,12 ₽')
+            ->assertSeeText('На 1 585,12 ₽ дешевле')->assertSee('/find/chatgpt/pro-200')
             ->assertSee('https://lachuga.shop/shop/chatgpt-pro-20x?variant=variant-0')->assertDontSeeText('Болото');
         $this->page(self::STORE.'/chatgpt-plus')->assertSeeText('данные сессии')->assertDontSeeText('Криптовалюта');
         $this->page(self::STORE.'/claude-pro')->assertOk()->assertSeeText('Нет в наличии')
             ->assertDontSeeText('4 536 ₽')->assertDontSeeText('Условия в «Лачуге»');
-        $this->page(self::STORE.'/claude-max-account')->assertViewHas('comparison', null);
+        $store->assertSeeText('≈ 20 986,36 ₽');
+        $this->page(self::STORE.'/claude-max-account')->assertViewHas('comparison', null)
+            ->assertSeeTextInOrder(['Карта или СБП', '≈ 20 986,36 ₽', '20 000 ₽', 'Комиссия за оплату', '+986,36 ₽', '19 000 ₽'])
+            ->assertDontSeeText('20 833,34 ₽');
+        $offerId = DB::table('merchant_offers')->where('offer_key', 'variant-3')->value('id');
+        $this->assertDatabaseHas('merchant_offer_prices', ['offer_id' => $offerId, 'method' => 'base', 'amount_minor' => 2_000_000, 'closed_at' => null]);
+        foreach (['sbp', 'card'] as $method) {
+            $this->assertDatabaseMissing('merchant_offer_prices', ['offer_id' => $offerId, 'method' => $method, 'closed_at' => null]);
+            $this->assertDatabaseHas('merchant_payment_methods', ['method' => $method, 'fee_bps' => 493, 'is_estimate' => true, 'closed_at' => null]);
+        }
         $this->page(self::STORE.'/unknown')->assertNotFound();
         $this->page('/shops/unknown')->assertNotFound();
         Http::assertSentCount(1);
@@ -75,7 +85,7 @@ class LachugaStoreTest extends TestCase
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
         $response = $this->page('/find/chatgpt/pro')->assertOk();
         Assert::same(array_column($response->merchants()['lachuga']['items'], 'plan'), ['Plus', 'Pro 200']);
-        Assert::same(collect($response->merchants()['lachuga']['items'])->firstOrFail('plan', 'Pro 200')['quote']['sbp'], 1_596_000);
+        Assert::same(collect($response->merchants()['lachuga']['items'])->firstOrFail('plan', 'Pro 200')['quote']['sbp'], 1_674_712);
         Assert::same(collect($response->merchants()['boloto']['items'])->firstOrFail('plan', 'Pro 200')['quote']['sbp'], 1_664_200);
         $offers = $this->page('/find/claude/max')->assertOk()->merchants()['lachuga']['items'];
         Assert::same(array_column($offers, 'slug'), ['claude-max-5x']);
@@ -106,7 +116,7 @@ class LachugaStoreTest extends TestCase
         $this->page(self::STORE.'/claude-max-account')->assertOk()->assertSeeText('отдельный аккаунт с активной подпиской')
             ->assertViewHas('comparison', null);
         $this->page(self::STORE.'?type=kyc')->assertOk()->assertSeeText('Claude Верификация личности')
-            ->assertDontSeeText('KYC включена')->assertSeeText('4 032 ₽');
+            ->assertDontSeeText('KYC включена')->assertSeeText('≈ 4 230,85 ₽');
         $this->page(self::STORE.'/claude-verification')->assertOk()->assertSeeText('Прохождение KYC')
             ->assertDontSeeText('Срок не указан')->assertViewHas('comparison', null);
         $this->page('/find/claude/max')->assertOk()->assertDontSeeText('Claude Верификация личности')
@@ -139,12 +149,18 @@ class LachugaStoreTest extends TestCase
         $parser = new LachugaStore;
         Assert::same($runner->check($parser, 'cli', $html)['status'], 'baseline');
         $this->page(self::STORE)->assertSeeText('Пока нет проверенных данных');
-        Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push(str_replace('1596000', '1620000', $html))
-            ->push(str_replace('1596000', '1620000', $html))->push('<html>Нет каталога</html>')->pushStatus(503);
+        $updated = str_replace(['1596000', '1516200'], ['2100000', '1995000'], $html);
+        Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push($updated)
+            ->push($updated)->push('<html>Нет каталога</html>')->pushStatus(503);
         foreach (['baseline', 'changed', 'unchanged', 'failed', 'failed'] as $status) {
             Assert::same($runner->check($parser, 'schedule')['status'], $status);
         }
-        $this->page(self::STORE.'/chatgpt-pro')->assertOk()->assertSeeText('16 200 ₽')->assertDontSeeText('15 960 ₽');
+        $item = $this->page(self::STORE.'/chatgpt-pro')->assertOk()
+            ->assertSeeTextInOrder(['≈ 22 035,68 ₽', '21 000 ₽', '+1 035,68 ₽', '19 950 ₽'])
+            ->assertDontSeeText('15 960 ₽')->item();
+        Assert::same($item['quote']['sbp'] ?? null, 2_203_568);
+        Assert::same($item['quote']['card'] ?? null, 2_203_568);
+        Assert::same($item['quote']['cardFee'] ?? null, 103_568);
         Assert::same(DB::table('parser_runs')->whereNotNull('source_url')->whereNotNull('snapshot')->count(), 2);
         $this->assertDatabaseCount('product_plans', 0);
     }

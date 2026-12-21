@@ -308,23 +308,10 @@ export function calculateTopup(card, options = {}) {
             notes.push('Минимум пополнения в исходных данных неизвестен; сумма ориентировочная.');
         const net = (gross * (transfer.d - transfer.n)) / transfer.d; // conservative credit rounded down to cents
         const isNew = options.newCard === true;
-        const issueUsdValue = options.issueUsdOverride ?? card.issueUsd;
-        const issueRubValue = options.issueRubOverride ?? card.issueRub;
-        if (
-            isNew &&
-            (issueUsdValue === null ||
-                issueUsdValue === undefined ||
-                issueRubValue === null ||
-                issueRubValue === undefined)
-        )
+        if (isNew && (card.issueUsd == null || card.issueRub == null))
             throw new Error('Неизвестна стоимость выпуска карты');
-        const issueUsd = isNew ? cents(issueUsdValue) : 0n;
-        const issueRub = isNew ? cents(issueRubValue) : 0n;
-        if (isNew && options.issueRubOverride !== null && options.issueRubOverride !== undefined) {
-            notes.push(
-                'Стоимость выпуска задана в сценарии; скидка не считается гарантированной для нового заказа.',
-            );
-        }
+        const issueUsd = isNew ? cents(card.issueUsd) : 0n;
+        const issueRub = isNew ? cents(card.issueRub) : 0n;
         const walletRequired = gross + issueUsd;
         const depositNeeded = max(0n, walletRequired - walletBalance);
         const fieldStep = BigInt(card.fieldStepKop ?? 1);
@@ -670,20 +657,17 @@ export function simulateHorizon(card, options = {}) {
                 newCard,
             );
             const maintenanceTotal = maintenanceEntries.reduce((sum, e) => sum + e.amountCents, 0);
-            const renewingRub = isRenewal
-                ? (card.renewalRub ?? (options.renewalAssumption ? card.issueRub : 0))
-                : undefined;
-            const renewingUsd = isRenewal
-                ? (card.renewalUsd ?? (options.renewalAssumption ? card.issueUsd : 0))
-                : undefined;
-            const result = calculateTopup(card, {
+            const periodCard = isRenewal ? {
+                ...card,
+                issueRub: card.renewalRub ?? (options.renewalAssumption ? card.issueRub : 0),
+                issueUsd: card.renewalUsd ?? (options.renewalAssumption ? card.issueUsd : 0),
+            } : card;
+            const result = calculateTopup(periodCard, {
                 amount: usdString(purchases),
                 taxMode: 'included',
                 method: options.method ?? 'sbp',
                 purchaseCount,
                 newCard: index === 0 ? newCard : isRenewal,
-                issueRubOverride: index === 0 ? options.issueRubOverride : renewingRub,
-                issueUsdOverride: index === 0 ? options.issueUsdOverride : renewingUsd,
                 cardBalance: usdString(cardRemaining),
                 walletBalance: usdString(walletRemaining),
                 rateOverride: options.rateOverride ?? null,

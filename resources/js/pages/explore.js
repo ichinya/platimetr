@@ -373,17 +373,22 @@ function offerName(ui, item) {
 
 function merchantCatalog(ui, store, rows, method, url) {
     const crypto = method === 'crypto';
-    const label = crypto ? 'Криптовалюта' : 'СБП';
+    const estimated = !crypto && store.fees?.sbp != null;
+    const label = crypto ? 'Криптовалюта' : estimated && store.fees.card === store.fees.sbp ? 'Карта / СБП' : 'СБП';
+    const summary = crypto ? 'Рублёвый эквивалент без комиссии сети.'
+        : estimated ? 'В итог включена примерная комиссия по данным формы заказа.'
+        : 'Цены по СБП с сайта магазина.';
     return `<section class="panel store-catalog">
         <span class="eyebrow">${ui.esc(store.name)}</span>
         <div class="store-heading"><h2><a href="${url}">Витрина «${ui.esc(store.storeName)}» →</a></h2></div>
-        <p>Проверено ${ui.esc(store.date)} · ${rows.length} из ${store.items.length}. ${crypto ? 'Рублёвый эквивалент без комиссии сети.' : 'Цены по СБП с сайта магазина.'}</p>
+        <p>Проверено ${ui.esc(store.date)} · ${rows.length} из ${store.items.length}. ${summary}</p>
         <div class="store-table"><table><thead><tr><th>Товар</th><th>Наличие</th><th>${label}</th></tr></thead>
         <tbody>${rows.map((item) => {
             const price = item.quote?.[method];
             return `<tr><td>${offerName(ui, item)}</td>
                 <td data-label="Наличие">В наличии</td>
-                <td data-label="${label}"><strong>${price == null ? '—' : ui.rub(price)}</strong></td></tr>`;
+                <td data-label="${label}"><strong>${price == null ? '—' : (estimated ? '≈ ' : '') + ui.rub(price)}</strong>
+                    ${estimated && item.quote?.sbpFee != null ? `<small>В том числе комиссия ${ui.rub(item.quote.sbpFee)}</small>` : ''}</td></tr>`;
         }).join('')}</tbody></table></div>
     </section>`;
 }
@@ -455,10 +460,10 @@ function renderShops(state, ui) {
             <div><h2>${price ? 'Claude Max 5×' : 'Лачуга'}</h2><span>${price ? 'На ваш аккаунт · 30 дней' : 'Подписки и готовые аккаунты'}</span></div>
         </div>
         <div class="e-shop-body">
-            <span class="e-status conditional">Цены с сайта</span>
+            <span class="e-status conditional">${s.method === 'sbp' ? 'С учётом комиссии' : 'Цены с сайта'}</span>
             <h3><a href="${lachuga.url}">Витрина «Лачуги» →</a></h3>
             <p>Предложений в каталоге — ${lachuga.store.items.length}. Проверено ${ui.esc(lachuga.store.date)} (Екатеринбург).</p>
-            ${price ? `<div class="e-shop-price"><span>${s.method === 'sbp' ? 'Цена по СБП' : 'Криптовалюта без комиссии сети'}</span><strong>${ui.rub(price)}</strong></div>
+            ${price ? `<div class="e-shop-price"><span>${s.method === 'sbp' ? 'Карта или СБП' : 'Криптовалюта без комиссии сети'}</span><strong>${s.method === 'sbp' ? '≈ ' : ''}${ui.rub(price)}</strong></div>
             <a class="btn btn-primary" href="${ui.esc(max.path)}">Условия предложения</a>` : `<a class="btn btn-primary" href="${lachuga.url}">Посмотреть каталог</a>`}
             <span class="e-source-caption">Источник — сайт «Лачуги»</span>
         </div></article>` : ''}

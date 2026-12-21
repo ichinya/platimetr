@@ -100,7 +100,7 @@ final class CardDefaults
     {
         $options = Arr::only($plan, [
             'color', 'fundingMethods', 'dateLabel', 'sourceLabel', 'sourceDate', 'notes', 'fieldStepKop', 'bankFeeStepKop',
-            'directToCard', 'freeIssueCalendarMonth', 'freeActiveFirstYear', 'minTransferBasis', 'promoIssueRub', 'promoCode',
+            'directToCard', 'freeIssueCalendarMonth', 'freeActiveFirstYear', 'minTransferBasis',
             'renewalRub', 'renewalUsd', 'affiliateUrl', 'status', 'compareSubscriptions', 'featured',
         ]);
 

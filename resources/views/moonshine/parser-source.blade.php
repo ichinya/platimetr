@@ -228,9 +228,9 @@
             </div>
         </dl>
         <a href="{{ route('cards.show', 'altyn') }}">Страница Алтына на сайте →</a>
-        <p class="hint">@if (!$altynRate)
-                До первой загрузки курса ЦБ используется исторический курс от 03.12.2026.
-            @endif Скидка по промокоду учитывается только по выбору пользователя.</p>
+        @if (!$altynRate)
+            <p class="hint">До первой загрузки курса ЦБ используется исторический курс от 03.12.2026.</p>
+        @endif
     </details>
 @endif
 @if ($store && $store['items'])
@@ -279,7 +279,7 @@
         <form action="{{ route('parsers.check', ['key' => $key]) }}" method="POST">
             @csrf
             <label for="boloto-buttons">Подписи кнопок по категориям в JSON</label>
-            <p class="hint">Измените цены и остатки в списке. Сохраните все категории. Для отсутствующих товаров укажите «нет в наличии». Персональные данные и ссылки на оплату не нужны.</p>
+            <p class="hint">Измените цены и остатки в списке. Сохраните все категории. Для отсутствующих товаров укажите «нет в наличии» вместо количества. Последнюю цену можно оставить. Персональные данные и ссылки на оплату не нужны.</p>
             <textarea id="boloto-buttons" name="buttons" rows="16" maxlength="262144" required spellcheck="false"
                       style="width:100%;font-family:monospace;padding:12px;background:transparent;color:inherit">{{ $parser->editableSnapshot() }}</textarea>
             <button type="submit">Разобрать и опубликовать</button>

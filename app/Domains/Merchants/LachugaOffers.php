@@ -13,6 +13,14 @@ use Illuminate\Support\Str;
  */
 final class LachugaOffers
 {
+    /**
+     * По двум расчётам «Карты / СБП» у Лачуги комиссия составляет 4,7% от итога.
+     * В заказе от 04.12.2026 за 20 000 ₽ по СБП списали 20 833,34 ₽ при прежней ставке.
+     */
+    private const int CASHERA_FEE_BPS = 470;
+
+    public const float CASHERA_MARKUP_PERCENT = 100 * self::CASHERA_FEE_BPS / (10_000 - self::CASHERA_FEE_BPS);
+
     /** @var array<string, array{0: string, 1: string, 2: string, 3?: string}> */
     private const array PLANS = [
         'chat-gpt-plus-cdk' => ['chatgpt', '/^chatgpt go\b/i', 'Go', 'chatgpt-go'],
@@ -70,7 +78,17 @@ final class LachugaOffers
                 'login' => 'По условиям магазина оператору может потребоваться вход в ваш аккаунт.',
                 default => null,
             },
-            'quote' => $item['available'] ? ['sbp' => $item['priceKop'], 'crypto' => $item['cryptoKop']] : null,
+            'quote' => $item['available'] ? self::quote($item['priceKop'], $item['cryptoKop']) : null,
         ];
+    }
+
+    /** @return array{sbp:int,sbpFee:int,card:int,cardFee:int,crypto:?int} */
+    private static function quote(int $price, ?int $crypto): array
+    {
+        $netBps = 10_000 - self::CASHERA_FEE_BPS;
+        $fee = intdiv($price * self::CASHERA_FEE_BPS + $netBps - 1, $netBps);
+        $total = $price + $fee;
+
+        return ['sbp' => $total, 'sbpFee' => $fee, 'card' => $total, 'cardFee' => $fee, 'crypto' => $crypto];
     }
 }
