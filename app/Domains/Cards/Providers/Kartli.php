@@ -179,7 +179,7 @@ final class Kartli extends CardProvider
 
         return [
             'Пополнение' => 'СБП'.($minimum ? ' от '.$this->number($minimum / 100).' ₽' : '')
-                .($fee && ! $fee->fee_bps && ! $fee->fixed_minor ? ', без отдельной комиссии' : ', '.$this->charge($fee)),
+                .', '.$this->charge($fee, zeroLabel: 'без отдельной комиссии'),
             'Срок действия' => $plan->validity_months ? $plan->validity_months.' месяцев' : 'Уточняется',
         ];
     }

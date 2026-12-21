@@ -138,17 +138,19 @@ final class Zarub extends CardProvider
     {
         $topup = $plan->fees['topup'] ?? null;
         $crypto = $plan->fees['topup.crypto'] ?? null;
+        $topupMinimum = $topup?->minimumAmount();
         $minimum = $plan->limits['transfer.operation']->minimum_minor ?? null;
 
         $details = [
-            'Пополнение по СБП' => $this->charge($topup).($topup?->minimum_fee_minor ? ', минимум '.$this->number($topup->minimum_fee_minor / 100).' ₽' : ''),
+            'Пополнение по СБП' => $this->charge($topup).($topupMinimum ? ', минимум '.$this->number($topupMinimum).' ₽' : ''),
             'Зачисление на карту' => $this->charge($plan->fees['transfer'] ?? null),
             'Минимальное пополнение карты' => $minimum !== null ? $this->number($minimum / 100).' $' : 'Уточняется',
             'Регион для оценки налога' => 'Сингапур · по данным одной оплаты. Проверьте налог в счёте сервиса.',
         ];
         if ($crypto !== null) {
+            $cryptoMinimum = $crypto->minimumAmount();
             $details['Пополнение в USDT, TRX или GRAM'] = 'от '.$this->charge($crypto)
-                .($crypto->minimum_fee_minor ? ', минимум '.$this->number($crypto->minimum_fee_minor / 100).' $' : '');
+                .($cryptoMinimum ? ', минимум '.$this->number($cryptoMinimum).' $' : '');
         }
 
         return $details;

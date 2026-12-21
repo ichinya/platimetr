@@ -69,8 +69,7 @@ final class ManualCardPlans
         foreach ($this->catalog->plans($this->query()) as $providerId => $plans) {
             foreach ($plans as $plan) {
                 $values = (new CardAmountsData($plan))->toArray();
-                $conversion = $plan->fees['conversion'] ?? null;
-                $values['conversionPercent'] = $conversion ? $conversion->fee_bps / 100 : null;
+                $values['conversionPercent'] = ($plan->fees['conversion'] ?? null)?->percent();
                 $fields = self::FIELDS;
                 if ($plan->options['freeActiveFirstYear'] ?? false) {
                     unset($fields['monthlyUsd']);
@@ -128,8 +127,8 @@ final class ManualCardPlans
             [$operation, $condition] = array_pad(explode('.', $key), 2, 'standard');
             $this->writer->fee(
                 $plan->id, $plan->source_id, $operation, $currency,
-                $fixed ?? $current->fixed_minor ?? 0, $bps ?? $current->fee_bps ?? 0,
-                $condition, $minimum ?? $current->minimum_fee_minor ?? null,
+                $fixed ?? $current->fixedMinor ?? 0, $bps ?? $current->feeBps ?? 0,
+                $condition, $minimum ?? $current?->minimumFeeMinor,
             );
         }
     }

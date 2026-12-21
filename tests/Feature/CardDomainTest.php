@@ -75,7 +75,8 @@ class CardDomainTest extends TestCase
             Assert::same($card['dailyLimitUsd'], 250.0);
             Assert::same($card['monthlyLimitUsd'], 600.0);
         }
-        $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertSeeText('199,99 ₽')->assertSeeText('до 250 $');
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertSeeText('199,99 ₽')
+            ->assertSeeText('0,25 $ + 1,05%')->assertSeeText('до 250 $');
         $this->post($action, ['is_published' => '0'] + $data)->assertRedirect();
         $this->page('/cards/kartli')->assertOk()->assertDontSeeText('Новые условия');
         $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Новые условия');

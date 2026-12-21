@@ -6,10 +6,7 @@ namespace App\Domains\Cards\Data;
 
 use App\Domains\Cards\Contracts\CardContract;
 
-/**
- * @phpstan-import-type Plan from CardContract
- * @phpstan-import-type CardFee from CardContract
- */
+/** @phpstan-import-type Plan from CardContract */
 final readonly class CardAmountsData
 {
     public CardFeesData $fees;
@@ -46,17 +43,20 @@ final readonly class CardAmountsData
     {
         $fees = $plan->fees;
         $issue = $fees['issue'] ?? null;
+        $purchase = $fees['purchase'] ?? null;
+        $maintenance = $fees['maintenance'] ?? null;
+        $conversion = $fees['conversion'] ?? null;
 
         return new CardFeesData(
             issueRub: self::issueFee($issue, 'RUB'),
             issueUsd: self::issueFee($issue, 'USD'),
-            purchaseFeeUsd: self::minor($fees['purchase']->fixed_minor ?? null),
-            purchasePercent: self::minor($fees['purchase']->fee_bps ?? null),
-            monthlyUsd: ($fees['maintenance']->currency ?? null) === 'USD' ? $fees['maintenance']->fixed_minor / 100 : null,
-            inactiveMonthlyUsd: self::minor($fees['maintenance.inactive']->fixed_minor ?? null),
-            afterFirstYearMonthlyUsd: self::minor($fees['maintenance.after_first_year']->fixed_minor ?? null),
-            conversionBps: $fees['conversion']->fee_bps ?? null,
-            conversionFeeUsd: self::minor($fees['conversion']->fixed_minor ?? null),
+            purchaseFeeUsd: $purchase?->fixedAmount(),
+            purchasePercent: $purchase?->percent(),
+            monthlyUsd: $maintenance?->currency === 'USD' ? $maintenance->fixedAmount() : null,
+            inactiveMonthlyUsd: ($fees['maintenance.inactive'] ?? null)?->fixedAmount(),
+            afterFirstYearMonthlyUsd: ($fees['maintenance.after_first_year'] ?? null)?->fixedAmount(),
+            conversionBps: $conversion?->feeBps,
+            conversionFeeUsd: $conversion?->fixedAmount(),
             monthlyLimitUsd: self::minor($plan->limits['purchase.month']->maximum_minor ?? null),
         );
     }
@@ -64,10 +64,12 @@ final readonly class CardAmountsData
     /** @param Plan $plan */
     private static function funding(object $plan): CardFundingData
     {
+        $topup = $plan->fees['topup'] ?? null;
+
         return new CardFundingData(
-            topupPercent: self::minor($plan->fees['topup']->fee_bps ?? null),
-            minBankFeeRub: self::minor($plan->fees['topup']->minimum_fee_minor ?? null),
-            transferPercent: self::minor($plan->fees['transfer']->fee_bps ?? null),
+            topupPercent: $topup?->percent(),
+            minBankFeeRub: $topup?->minimumAmount(),
+            transferPercent: ($plan->fees['transfer'] ?? null)?->percent(),
             minFundingRub: self::minor($plan->limits['topup.operation']->minimum_minor ?? null),
             minTransferUsd: self::minor($plan->limits['transfer.operation']->minimum_minor ?? null),
             rate: $plan->quote ? $plan->quote->rub_ten_thousandths / (10_000 * $plan->quote->nominal) : null,
@@ -90,17 +92,12 @@ final readonly class CardAmountsData
         return $minor === null ? null : $minor / 100;
     }
 
-    /**
-     * @param object|null $fee
-     * @param string $currency
-     * @return float|null
-     */
-    private static function issueFee(?object $fee, string $currency): ?float
+    private static function issueFee(?CardFeeData $fee, string $currency): ?float
     {
         if ($fee === null) {
             return null;
         }
 
-        return $fee->currency === $currency ? $fee->fixed_minor / 100 : 0;
+        return $fee->currency === $currency ? $fee->fixedAmount() : 0;
     }
 }

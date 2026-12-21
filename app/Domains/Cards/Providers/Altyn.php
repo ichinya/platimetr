@@ -222,10 +222,10 @@ final class Altyn extends CardProvider
             return null;
         }
         foreach (self::FIXED_FEES as $operation) {
-            $terms[$operation]['kopecks'] = $plan->fees[$operation]->fixed_minor;
+            $terms[$operation]['kopecks'] = $plan->fees[$operation]->fixedMinor;
         }
         foreach (self::PERCENT_FEES as $operation) {
-            $terms[$operation]['bps'] = $plan->fees[$operation]->fee_bps;
+            $terms[$operation]['bps'] = $plan->fees[$operation]->feeBps;
         }
         foreach (self::LIMITS as $field => $period) {
             $limit = $plan->limits['purchase.'.$period] ?? null;
@@ -357,7 +357,7 @@ final class Altyn extends CardProvider
             $tariff['rows']['Apple Pay и Google Pay'] = 'Уточняется';
         }
         if (isset($plan->fees['purchase'])) {
-            $tariff['purchase'] = $this->number($plan->fees['purchase']->fee_bps / 100).'%';
+            $tariff['purchase'] = $this->number($plan->fees['purchase']->percent()).'%';
             $tariff['rows']['За покупку'] = $tariff['purchase'];
         }
 

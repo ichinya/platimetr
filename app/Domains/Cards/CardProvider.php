@@ -6,10 +6,10 @@ namespace App\Domains\Cards;
 
 use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\Cards\Data\CardAmountsData;
+use App\Domains\Cards\Data\CardFeeData;
 use Illuminate\Support\Str;
 
 /**
- * @phpstan-import-type CardFee from CardContract
  * @phpstan-import-type Plan from CardContract
  * @phpstan-import-type Provider from CardContract
  */
@@ -115,21 +115,20 @@ abstract class CardProvider implements CardContract
         return rtrim(rtrim(number_format($value, 2, ',', ' '), '0'), ',');
     }
 
-    /** @param CardFee|null $fee */
-    protected function charge(?object $fee, ?string $zeroLabel = null): string
+    protected function charge(?CardFeeData $fee, ?string $zeroLabel = null): string
     {
-        if (! $fee) {
+        if ($fee === null) {
             return 'Нет данных';
         }
-        if ($fee->fixed_minor === 0 && $fee->fee_bps === 0 && $zeroLabel !== null) {
+        if ($fee->fixedMinor === 0 && $fee->feeBps === 0 && $zeroLabel !== null) {
             return $zeroLabel;
         }
         $parts = [];
-        if ($fee->fixed_minor || ! $fee->fee_bps) {
-            $parts[] = number_format($fee->fixed_minor / 100, $fee->fixed_minor % 100 ? 2 : 0, ',', ' ').($fee->currency === 'RUB' ? ' ₽' : ' $');
+        if ($fee->fixedMinor || ! $fee->feeBps) {
+            $parts[] = number_format($fee->fixedAmount(), $fee->fixedMinor % 100 ? 2 : 0, ',', ' ').($fee->currency === 'RUB' ? ' ₽' : ' $');
         }
-        if ($fee->fee_bps) {
-            $parts[] = $this->number($fee->fee_bps / 100).'%';
+        if ($fee->feeBps) {
+            $parts[] = $this->number($fee->percent()).'%';
         }
 
         return implode(' + ', $parts);
@@ -156,7 +155,7 @@ abstract class CardProvider implements CardContract
         $wallet = self::wallet($plan);
         $maintenance = $plan->fees['maintenance'] ?? null;
         $rows = [
-            'Обслуживание' => $this->charge($maintenance, zeroLabel: 'Бесплатно').($maintenance?->fixed_minor ? '/мес.' : ''),
+            'Обслуживание' => $this->charge($maintenance, zeroLabel: 'Бесплатно').($maintenance?->fixedMinor ? '/мес.' : ''),
             'За покупку' => $this->charge($plan->fees['purchase'] ?? null),
         ];
         if (isset($plan->options['manualCheckedAt'])) {

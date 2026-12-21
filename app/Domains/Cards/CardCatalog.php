@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Cards;
 
 use App\Domains\Cards\Contracts\CardContract;
+use App\Domains\Cards\Data\CardFeeData;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -13,7 +14,6 @@ use Illuminate\Support\Facades\DB;
 /**
  * @phpstan-import-type Provider from CardContract
  * @phpstan-import-type Plan from CardContract
- * @phpstan-import-type CardFee from CardContract
  * @phpstan-import-type CardLimit from CardContract
  */
 final class CardCatalog
@@ -89,10 +89,15 @@ final class CardCatalog
         foreach ($plans as $row) {
             $planFees = [];
             $planLimits = [];
-            /** @var CardFee $fee */
-            foreach ($fees->get($row->id, []) as $fee) {
-                $name = $fee->condition_code === 'standard' ? $fee->operation : $fee->operation.'.'.$fee->condition_code;
-                $planFees[$name] = $fee;
+            /** @var object{operation:string,condition_code:string,currency:string,fixed_minor:int,fee_bps:int,minimum_fee_minor:?int} $feeRow */
+            foreach ($fees->get($row->id, []) as $feeRow) {
+                $name = $feeRow->condition_code === 'standard' ? $feeRow->operation : $feeRow->operation.'.'.$feeRow->condition_code;
+                $planFees[$name] = new CardFeeData(
+                    currency: $feeRow->currency,
+                    fixedMinor: $feeRow->fixed_minor,
+                    feeBps: $feeRow->fee_bps,
+                    minimumFeeMinor: $feeRow->minimum_fee_minor,
+                );
             }
             /** @var CardLimit $limit */
             foreach ($limits->get($row->id, []) as $limit) {
