@@ -1,0 +1,11 @@
+{"goods":[
+{"title":"Free","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"0"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Plus","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"1900"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Plus","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"18000"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_YEAR"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Pro","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"3900"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Pro","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"37200"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_YEAR"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Max","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"9900"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Max","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"94800"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_YEAR"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Ultra","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"19900"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_MONTH"},"type":"GOODS_TYPE_SUBSCRIPTION"},
+{"title":"Ultra","useRegion":"REGION_OVERSEA","amounts":[{"currency":"USD","priceInCents":"190800"}],"billingCycle":{"duration":1,"timeUnit":"TIME_UNIT_YEAR"},"type":"GOODS_TYPE_SUBSCRIPTION"}
+]}

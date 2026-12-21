@@ -1,0 +1,173 @@
+<x-card-layout :title="$service['name'].' — тарифы, курс и пополнение карты'" :description="$service['description']">
+    <nav class="card-crumbs" aria-label="Навигация по картам">
+        <a href="{{ route('cards.index') }}">← Все карты</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{{ $service['name'] }}</span>
+    </nav>
+
+    <section class="service-hero" aria-labelledby="service-name">
+        <div class="service-info">
+            <p class="service-check">{{ $service['checked'] }}</p>
+            <h1 id="service-name">{{ $service['name'] }}</h1>
+            <p>{{ $service['description'] }}</p>
+            <div class="hero-figures">
+                <div>
+                    <span>Страна выпуска</span>
+                    <strong>{{ $service['country'] }}</strong>
+                </div>
+                <div>
+                    <span>{{ $service['rate_heading'] ?? 'Курс для расчёта' }}</span>
+                    <strong>{{ $service['rate'] }}</strong>
+                    <small>{{ $service['rate_label'] }}</small>
+                </div>
+            </div>
+        </div>
+        <div class="hero-art"><x-card-art :service="$service" /></div>
+    </section>
+
+    <div class="service-body">
+        <div class="service-terms">
+            <section class="service-section">
+                <h2>{{ count($service['plans']) > 1 ? 'Сравнение тарифов' : 'Стоимость карты' }}</h2>
+                <div class="plan-list {{ count($service['plans']) > 1 ? 'plan-list-multiple' : '' }}">
+                    @foreach ($service['plans'] as $plan)
+                        <article id="{{ $plan['id'] }}" class="plan-panel">
+                            <h3>{{ $plan['name'] }}</h3>
+                            <div class="plan-price"><strong>{{ $plan['issue'] }}</strong> за выпуск</div>
+                            <dl class="term-list">
+                                @foreach ($plan['rows'] as $label => $value)
+                                    <div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>
+                                @endforeach
+                            </dl>
+                        </article>
+                    @endforeach
+                </div>
+                @if ($service['slug'] !== 'altyn' || $service['plans'][0]['wallet'])
+                    <p class="card-note">{{ $service['wallet_note'] }}</p>
+                @endif
+            </section>
+
+            @if ($service['slug'] === 'altyn')
+                <section class="service-section">
+                    <h2>Подписки и привязка карты</h2>
+                    @if ($service['rules'])
+                        @php($rules = $service['rules']['terms'])
+                        <dl class="term-list">
+                            <div><dt>Бесплатный пробный период</dt><dd>{{ $rules['subscriptions']['free_trial'] ? 'Поддерживается' : 'Не поддерживается' }}</dd></div>
+                            <div><dt>Проверка карты на 0 $</dt><dd>{{ $rules['subscriptions']['zero_authorization'] ? 'Поддерживается' : 'Запрос отклоняется' }}</dd></div>
+                            @if ($rules['reissue']['paid_unless_included'])
+                                <div><dt>Перевыпуск</dt><dd>Оплачивается отдельно, если тариф не предусматривает иное.</dd></div>
+                            @endif
+                        </dl>
+                        <p class="card-note">
+                            @if (! $rules['subscriptions']['zero_authorization'])
+                                Даже при платной подписке сервис может сначала проверить карту без списания. В таком случае привязка не пройдёт.
+                            @endif
+                            <a href="{{ $service['sources']['Правила сервиса'] }}" target="_blank" rel="noopener noreferrer">Правила Алтына, приложение № 1, п. 4.3 и 9.2 ↗</a>
+                            Проверено {{ $service['rules']['checked_on'] }}.
+                        </p>
+                    @else
+                        <p>Условия пробного периода и проверки на 0 $ пока не подтверждены.</p>
+                    @endif
+                </section>
+            @endif
+
+            <section class="service-section">
+                <h2>Пополнение и комиссии</h2>
+                <dl class="term-list">
+                    @forelse ($service['details'] as $label => $value)
+                        <div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>
+                    @empty
+                        <div><dt>Данные появятся после первой успешной проверки.</dt></div>
+                    @endforelse
+                    @isset($service['limits'])
+                        <div><dt>По странице карты</dt><dd>{{ $service['limits'] }}</dd></div>
+                        @isset($service['article_limit'])
+                            <div><dt>По статье Алтына о картах</dt><dd>{{ $service['article_limit'] }}</dd></div>
+                        @endisset
+                    @endisset
+                </dl>
+                @isset($service['article_limit'])
+                    <aside class="card-warning">
+                        <strong>Источники указывают разные лимиты</strong>
+                        <p>Перед крупной покупкой откройте «Карты» → «Тарифы и лимиты». В кошельке одной из виртуальных карт 19.12.2026 отображалось 16 000 $ на операцию без ограничений за сутки и месяц.</p>
+                    </aside>
+                @endisset
+            </section>
+
+            @isset($service['gosuslugi_consent'])
+                @php($consent = $service['gosuslugi_consent'])
+                <section class="service-section" id="verification">
+                    <h2>Подтверждение личности</h2>
+                    <dl class="term-list">
+                        @isset($service['verification']['methods'])
+                            <div>
+                                <dt>{{ ($service['verification']['required'] ?? false) ? 'Обязательная верификация' : 'Способы проверки' }}</dt>
+                                <dd>{{ implode(' или ', $service['verification']['methods']) }}</dd>
+                            </div>
+                        @endisset
+                        <div><dt>Кто запрашивает согласие на Госуслугах</dt><dd>{{ $consent['requester'] }}</dd></div>
+                        <div><dt>Цель запроса</dt><dd>{{ $consent['purpose'] }}</dd></div>
+                    </dl>
+                    <p class="card-note">При проверке через Госуслуги банк запрашивает согласие на передачу и обработку данных. Здесь приведён пример за {{ $consent['observed'] }} года. Проверьте получателя, перечень данных и срок в своей форме.</p>
+                    <details class="consent-details">
+                        <summary>Какие данные запрашивает банк и кто их обрабатывает</summary>
+                        <p>В примере перечислены ФИО, пол, дата и место рождения, регистрация, данные текущего и прежних документов, ИНН, СНИЛС, телефон и электронная почта.</p>
+                        <p>В поле об обработке данных по поручению указано {{ $consent['processor'] }}. Это <a href="{{ $service['sources']['Смена названия банка (PDF)'] }}" target="_blank" rel="noopener noreferrer">прежнее название банка «Пэйджин» (PDF) ↗</a>.</p>
+                    </details>
+                </section>
+            @endisset
+
+            <section class="service-section">
+                <h2>Банк и платёжный адрес</h2>
+                <dl class="term-list">
+                    <div><dt>Страна выпуска</dt><dd>{{ $service['country'] }}</dd></div>
+                    <div><dt>{{ $service['slug'] === 'altyn' ? 'Эмитент карты USD' : 'Банк-эмитент карты' }}</dt><dd>{{ $service['bank'] }}</dd></div>
+                    @isset($service['rub_card'])
+                        <div><dt>Эмитент карты RUB</dt><dd>{{ $service['rub_card']['issuer'] }} {{ $service['rub_card']['network'] ? '· '.$service['rub_card']['network'] : '' }}</dd></div>
+                    @endisset
+                    @isset($service['wallet_bank'])
+                        <div><dt>Банк кошелька</dt><dd>{{ $service['wallet_bank'] }}</dd></div>
+                    @endisset
+                    <div><dt>Платёжный адрес (Billing address)</dt><dd>{{ $service['billing'] }}</dd></div>
+                    @isset($service['confirmation'])
+                        <div><dt>Коды подтверждения</dt><dd>{{ $service['confirmation'] }}</dd></div>
+                    @endisset
+                </dl>
+            </section>
+        </div>
+
+        <aside class="service-sidebar">
+            <section class="rate-panel">
+                <h2>Какой курс учтён</h2>
+                <p>{{ $service['rate_note'] }}</p>
+                <a class="button button-primary" href="{{ route('tools') }}#topup">Сравнить пополнение</a>
+            </section>
+            <section class="source-panel">
+                <h2>Источники</h2>
+                @if ($service['slug'] === 'altyn')
+                    <p>
+                        @if ($service['compared'])
+                            Тарифы на страницах карты и в FAQ совпали на обоих доменах. Правила проверяем отдельно.
+                        @endif
+                        Адрес банка и инструкции по привязке сверены вручную 19.12.2026.
+                    </p>
+                @else
+                    <p>{{ $service['checked'] }}. Автоматической проверки пока нет.</p>
+                @endif
+                @foreach ($service['sources'] as $title => $url)
+                    <a href="{{ $url }}" rel="noopener noreferrer" target="_blank">{{ $title }} <span aria-hidden="true">↗</span></a>
+                @endforeach
+            </section>
+        </aside>
+    </div>
+
+    <nav class="other-services" aria-label="Другие сервисы">
+        <h2>Другие сервисы</h2>
+        @foreach ($services as $other)
+            @if ($other['slug'] !== $service['slug'])
+                <a href="{{ route('cards.show', $other['slug']) }}">{{ $other['name'] }} →</a>
+            @endif
+        @endforeach
+    </nav>
+</x-card-layout>

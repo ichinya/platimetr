@@ -1,0 +1,622 @@
+import '../../css/find.css';
+import { esc } from '../escape.js';
+import { billingInvoice, calculateTopup, invoiceCents, localMoney } from '../pricing/engine.js';
+import { PROVIDERS, cardUrl, exchangeRates, invoiceCurrencies } from '../cards/providers.js';
+import { mountRenewals } from '../pricing/renewals.js';
+import {
+    TAX_REGIONS,
+    taxHint,
+    taxOptions,
+    taxPathSegment,
+} from '../pricing/taxes.js';
+import {
+    storeListing,
+    merchantOffers,
+    bolotoDate,
+    bolotoRenewals,
+    cardFeePercent,
+    serviceFeePercent,
+} from '../merchants/offers.js';
+
+const rub = (value) =>
+    `${new Intl.NumberFormat('ru-RU', { minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(value / 100)} ₽`;
+const usd = (value) =>
+    `$${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(String(value).replace(',', '.')))}`;
+const main = document.getElementById('main');
+const dialog = document.getElementById('calculation-dialog');
+const catalog = JSON.parse(main.dataset.catalog);
+const relatedOffers = JSON.parse(main.dataset.related ?? '{}');
+const query = new URLSearchParams(location.search);
+const custom = { slug: 'custom', name: 'Ваш сервис', mark: '+', plans: [] };
+const products = new Map(catalog.map((item) => [item.slug, item]));
+products.set('custom', custom);
+const key = main.dataset.service || (query.get('product') === 'custom' ? 'custom' : null);
+const state = {
+    product: products.get(key),
+    plan: null,
+    amount: '',
+    currency: 'USD',
+    existing: false,
+    promo: false,
+    tax: 'included',
+    taxValue: '',
+    customName: (query.get('q') || '').trim().slice(0, 100),
+    screen: 'amount',
+};
+
+function selectPlan(id, tax = '', taxValue = '') {
+    state.plan = state.product?.plans.find((plan) => String(plan.id) === id) ?? null;
+    state.currency = 'USD';
+    state.amount = state.plan?.amount ?? '';
+    if (tax && state.amount !== '0.00') {
+        state.tax = tax;
+        state.taxValue = taxValue;
+    } else {
+        state.tax = state.amount ? 'estimate' : 'included';
+        state.taxValue = '';
+    }
+}
+
+function initialScreen() {
+    if (!state.amount || (state.tax === 'US' && !state.taxValue)) return 'amount';
+    try {
+        return payment().total > 0 ? 'results' : 'amount';
+    } catch {
+        return 'amount';
+    }
+}
+
+selectPlan(main.dataset.plan, main.dataset.tax, main.dataset.taxValue);
+state.screen = initialScreen();
+
+function updatePlanUrl() {
+    if (!state.plan?.path) return;
+    const segment = taxPathSegment(state.tax, state.taxValue);
+    const url = new URL(location.href);
+    url.pathname = state.plan.path + (segment ? '/' + segment : '');
+    for (const param of ['example', 'product', 'tariff', 'plan', 'q', 'tax']) url.searchParams.delete(param);
+    if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function product() {
+    const name = state.product === custom && state.customName ? state.customName : state.product.name;
+    return {
+        name,
+        mark: state.product.mark,
+        plan: state.plan?.name ?? '',
+        period: state.plan?.period ?? 'период счёта',
+        note: state.tax === 'included'
+            ? 'Выберите валюту и введите итоговую сумму с налогом.'
+            : state.plan?.note || 'Укажите цену тарифа в USD до налога.',
+    };
+}
+
+function sourceLine() {
+    const plan = state.plan;
+    if (!plan) return '';
+    const name = esc(plan.source);
+    const link = /^https?:\/\//i.test(plan.url)
+        ? `<a href="${esc(plan.url)}" target="_blank" rel="noopener noreferrer">${name}</a>`
+        : name;
+
+    return `<p class="field-note source-line">Источник — ${link}${plan.verified ? ' · Проверено ' + esc(plan.verified) : ''}</p>`;
+}
+
+function planSelector() {
+    if (!state.plan || state.product.plans.length < 2) return '';
+    const options = state.product.plans.map((plan) => {
+        const suffix = ` (${plan.period})`;
+        const name = plan.name.endsWith(suffix) ? plan.name.slice(0, -suffix.length) : plan.name;
+        const label = plan.legacyName ? `${name} (${plan.legacyName})` : name;
+        return `<option value="${plan.id}" ${plan === state.plan ? 'selected' : ''}>${esc(label)} · ${esc(plan.period)}</option>`;
+    });
+    return `<label class="field-label" for="plan">Тариф</label><select id="plan">${options.join('')}</select>`;
+}
+
+const stepLine = () =>
+    `<div class="step-line" aria-label="Этапы подбора"><span>Сервис</span><span class="line" aria-hidden="true"></span><${state.screen === 'amount' ? 'b' : 'span'}>Сумма</${state.screen === 'amount' ? 'b' : 'span'}><span class="line" aria-hidden="true"></span><${state.screen === 'results' ? 'b' : 'span'}>Варианты</${state.screen === 'results' ? 'b' : 'span'}></div>`;
+
+function chooseProduct(value) {
+    const q = value.trim().slice(0, 100);
+    if (!q) return;
+    const lower = q.toLocaleLowerCase('ru');
+    const names = catalog.flatMap((item) =>
+        [item.name, item.slug, ...(item.aliases || '').split(','), ...item.plans.map((plan) => plan.legacyName).filter(Boolean)].map((name) => ({
+            name: name.trim().toLocaleLowerCase('ru'),
+            item,
+        })),
+    );
+    const match = names
+        .filter((entry) => entry.name && lower.includes(entry.name))
+        .sort((a, b) => b.name.length - a.name.length)[0];
+    const path = match?.item.path ?? `${main.dataset.findUrl}?${new URLSearchParams({ product: 'custom', q })}`;
+    location.replace(path);
+}
+
+function renderChooser() {
+    const choices = catalog.map(
+        (item) => `<a href="${esc(item.path)}">${esc(item.name)}</a>`,
+    );
+    main.innerHTML = `
+        <div class="question-panel">
+            <a class="back-link" href="${esc(main.dataset.homeUrl)}">На главную</a>
+            <h1>Что хотите оплатить?</h1>
+            <p class="lead">Начнём с названия сервиса. Затем покажем, как его можно оплатить.</p>
+            <form class="search-form" id="choose-product">
+                <input name="product" required maxlength="100" aria-label="Название сервиса" placeholder="Например, Suno">
+                <button class="primary" type="submit">Продолжить</button>
+            </form>
+            <div class="product-choices">${choices.join('')}</div>
+        </div>`;
+}
+
+function taxFields() {
+    const tax = state.tax;
+    const manual = ['custom', 'fixed', 'US'].includes(tax);
+    const options = [
+        ['estimate', 'Оценить по стране выпуска карты'],
+        ['included', 'Итог из счёта · ничего не добавлять'],
+        ['custom', 'Указать свой процент'],
+        ['fixed', 'Указать сумму налога в USD'],
+        ['US', 'США · указать ставку из счёта'],
+    ];
+    return `
+        <label for="tax" class="field-label">Налог по адресу выставления счёта</label>
+        <select id="tax">${options.map(([value, name]) => `<option value="${value}" ${tax === value ? 'selected' : ''}>${name}</option>`).join('')}
+            <optgroup label="Оценка по стандартной ставке региона">${taxOptions(tax)}</optgroup>
+        </select>
+        ${manual ? `<label class="field-label" for="tax-value">${tax === 'fixed' ? 'Налог из счёта' : 'Ставка из счёта'}</label><div class="amount-field"><input id="tax-value" inputmode="decimal" maxlength="12" value="${esc(state.taxValue)}" placeholder="Введите значение"><span>${tax === 'fixed' ? 'USD' : '%'}</span></div>` : ''}
+        <p class="field-note">${tax === 'included' ? 'Укажите полную сумму. Налог повторно не добавляется.' : taxHint(tax)}</p>
+        <div class="tax-preview" aria-live="polite" id="tax-preview"></div>`;
+}
+
+function payment() {
+    const region = TAX_REGIONS.find((item) => item.code === state.tax);
+    const mode = ['included', 'estimate'].includes(state.tax)
+        ? 'included'
+        : state.tax === 'fixed' ? 'fixed' : 'add';
+    const options = {
+        amount: state.amount,
+        currency: state.currency,
+        taxMode: state.tax === 'estimate' ? 'estimate' : mode,
+        taxPercent: state.taxValue,
+        region,
+        rates: exchangeRates,
+        regionalPrices: state.plan?.amount && invoiceCents(state.amount) === invoiceCents(state.plan.amount)
+            ? state.plan.regionalPrices : null,
+    };
+    const { total, base, gross, billed, conversion } = billingInvoice(options);
+    if (total > 100000000) throw new Error('Итог должен быть не больше 1 000 000 USD.');
+    let note = 'По вашим данным';
+    if (state.tax === 'estimate') note = 'Цена тарифа до налога';
+    else if (state.tax === 'included') note = 'Итог из счёта';
+    else if (region) note = `${region.name} · ${region.rate.toLocaleString('ru-RU')}%`;
+    else if (mode === 'add') note = `По вашей ставке · ${state.taxValue.trim().replace('.', ',')}%`;
+    const money = (value) => billed === 'USD' ? usd(value / 100) : localMoney(value, billed);
+    let breakdown = mode === 'included' ? note : `${note} · ${money(base)} + ${money(gross - base)} налога`;
+    if (conversion?.kind === 'catalog') breakdown = `Местная цена · ${breakdown}`;
+    if (conversion) {
+        const label = conversion.kind === 'estimate' ? 'эквивалент ≈ ' : '';
+        breakdown += ` · ${label}${localMoney(conversion.gross, conversion.currency)}`;
+    }
+    const summary = `${breakdown}${conversion ? ' → ≈ ' : ' · '}${usd(total / 100)}`;
+    return { total, options, summary, conversion };
+}
+
+function updatePreview() {
+    const preview = document.getElementById('tax-preview');
+    if (!preview) return;
+    if (!state.amount || (document.getElementById('tax-value') && !state.taxValue.trim())) {
+        preview.textContent = '';
+        return;
+    }
+    try {
+        const { total, summary } = payment();
+        preview.textContent = total > 0 ? summary : '';
+    } catch (error) {
+        preview.textContent = error.message;
+    }
+}
+
+function renderAmount() {
+    const p = product();
+    const color = ['suno', 'claude', 'chatgpt'].includes(state.product.slug) ? state.product.slug : '';
+    main.innerHTML = `
+        <div class="question-panel">
+            ${stepLine()}
+            <div class="product-label">
+                <span class="product-mark ${color}">${esc(p.mark)}</span>${esc(p.name)} ${esc(p.plan)}
+            </div>
+            ${amountContent(p)}
+            <a class="back-link" style="margin:24px 12px 0" href="${esc(main.dataset.findUrl)}">Выбрать другой сервис</a>
+        </div>`;
+    updatePreview();
+}
+
+function amountContent(p) {
+    if (state.plan?.amount === '0.00') {
+        return `
+            <h1>Оплата не требуется</h1>
+            <p class="lead">Этот тариф бесплатный. Чтобы сравнить способы оплаты, выберите платный тариф.</p>
+            <div class="question-card">
+                ${planSelector()}
+                <strong>Стоимость — 0 USD</strong>
+                ${sourceLine()}
+            </div>`;
+    }
+
+    const listing = storeListing(state.product.slug, state.plan);
+    return `
+            <h1>Сколько стоит подписка?</h1>
+            <p class="lead">Укажите цену до налога в USD или выберите «Итог из счёта» и валюту платежа.</p>
+            <form id="amount-form" class="question-card" novalidate>
+                ${planSelector()}
+                <label class="field-label" for="amount">${state.tax === 'included' ? 'Итог из счёта сервиса' : 'Цена до добавления налога'}</label>
+                <div class="amount-field">
+                    <input id="amount" name="amount" inputmode="decimal" autocomplete="off" maxlength="12"
+                           value="${esc(state.amount)}" placeholder="0,00" aria-describedby="amount-note amount-error">
+                    ${state.tax === 'included' ? `<select id="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<span>USD</span>'}
+                </div>
+                <p class="field-note" id="amount-note">${esc(p.note)}</p>
+                ${sourceLine()}
+                ${taxFields()}
+                <p class="error" id="amount-error" role="alert"></p>
+                <button class="primary full" type="submit">Показать варианты</button>
+            </form>
+            <p class="simple-note">${listing?.quote.receipt ? 'В сравнении есть чек «Болота» за месяц на своём аккаунте.' : 'Пополнение считаем через СБП. Наличие карты можно уточнить на следующем экране.'}</p>`;
+}
+
+function getOffers() {
+    const { options } = payment();
+    const offers = PROVIDERS.filter((p) => p.compareSubscriptions)
+        .map((provider) => {
+            const id = provider.id;
+            const opts = {
+                ...options,
+                purchaseCount: 1,
+                newCard: !state.existing,
+                method: 'sbp',
+                includeMaintenance: true,
+                issueRubOverride: state.promo ? provider.promoIssueRub : undefined,
+            };
+            const first = calculateTopup(provider, opts);
+            if (first.status === 'unavailable') return null;
+            const next = calculateTopup(provider, {
+                ...opts,
+                newCard: false,
+                walletBalance: first.walletRemainderCents / 100,
+                cardBalance: first.cardRemainderCents / 100,
+            });
+            return {
+                id,
+                provider,
+                name: provider.provider + ' · ' + provider.plan,
+                mark: provider.service[0].toUpperCase(),
+                kind: 'card',
+                first: first.cashTotalKop,
+                next: next.status === 'unavailable' ? null : next.cashTotalKop,
+                calc: first,
+            };
+        })
+        .filter(Boolean);
+    offers.push(...merchantOffers(state.product.slug, state.plan));
+    return offers.sort((a, b) => a.first - b.first);
+}
+
+function offerTax(calc) {
+    if (!calc?.estimatedTax) return '';
+    const { region, cents } = calc.estimatedTax;
+    const total = usd(calc.invoiceCents / 100);
+    if (!region) return `<p class="offer-tax unknown"><strong>${total} до налога</strong> · ставка неизвестна</p>`;
+    const fx = calc.conversion;
+    const amount = fx ? `${localMoney(fx.gross, fx.currency)} → ${total}` : total;
+    const tax = fx?.kind === 'catalog' ? localMoney(fx.gross - fx.base, fx.currency) : usd(cents / 100);
+    return `<p class="offer-tax"><strong>≈ ${amount}</strong> · ${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU')}% (+${tax})</p>`;
+}
+
+function offerCard(o) {
+    const receipt = o.listing?.quote.receipt;
+    const directQuote = o.kind === 'shop' && o.shop !== 'boloto';
+    const card = o.kind === 'card';
+    const beforeTax = o.calc?.estimatedTax?.cents === null;
+    const remainder = card ? o.calc.cardRemainderCents + o.calc.walletRemainderCents : 0;
+    const text = directQuote
+        ? `На ваш аккаунт${o.listing.days ? ` · ${o.listing.days} дн.` : ''}. Цена по СБП на ${o.date}.${o.listing.quote.crypto == null ? '' : ' Криптовалютой — ' + rub(o.listing.quote.crypto) + ' без комиссии сети.'}${o.listing.warning ? ' ' + o.listing.warning : ''}`
+        : card
+        ? `${state.existing ? 'Без выпуска' : 'С выпуском карты'} · ${String(o.provider.rate).replace('.', ',')} ₽/$${o.provider.rateLabel ? ` · ${esc(o.provider.rateLabel)}` : ''}. ${o.calc.minApplied ? 'Учтено минимальное пополнение. ' : ''}${remainder > 0 ? 'Остаток после оплаты ' + usd(remainder / 100) + '.' : ''}${o.provider.monthlyLimitUsd && o.calc.fieldRubKop > 1000000 ? ' Проверьте суточный лимит Kartli.' : ''}`
+        : `${o.listing.title} · месяц на своём аккаунте. Заказ ${rub(o.listing.priceKop)} + ${rub(o.listing.quote.sbpFee)} за СБП (${serviceFeePercent}%). Карта или SberPay (+${cardFeePercent}%) — ≈ ${rub(o.listing.quote.card)}.`;
+    return `<article class="offer ${esc(o.shop ?? o.id)}">
+        <div><div class="offer-heading"><span class="offer-mark">${esc(o.mark)}</span><div>
+            <div class="offer-type">${card ? 'Оплата картой' : directQuote ? 'Посредник · цена на сайте' : receipt ? 'Посредник в Telegram · оплаченный заказ' : 'Посредник в Telegram'}</div>
+            <h2><a href="${esc(card ? cardUrl(o.provider) : o.listing.path)}">${esc(o.name)} <span aria-hidden="true">→</span></a></h2>
+        </div></div>${offerTax(o.calc)}<p class="offer-copy">${esc(text)}</p>
+        ${o.calc?.conversionFeeCents ? `<p class="offer-copy">Включена комиссия за конвертацию ${usd(o.calc.conversionFeeCents / 100)}.</p>` : ''}
+        ${o.provider?.subscriptionWarning ? `<p class="offer-copy"><strong>${esc(o.provider.subscriptionWarning)}</strong></p>` : ''}</div>
+        <div class="offer-total"><strong>${receipt || directQuote ? '' : '≈ '}${rub(o.first)}</strong>
+            <small>${receipt ? 'по чеку СБП' : !card ? 'через СБП' : beforeTax ? 'до налога' : 'потребуется сейчас'}</small>
+        </div>
+        <div class="offer-bottom">
+            <p class="offer-next">${o.next == null ? 'Цена продления неизвестна' : `Следующий период · <b>≈ ${rub(o.next)}</b>${beforeTax ? ' до налога' : ''}`}</p>
+            <button data-detail="${esc(o.id)}">Из чего сумма</button>
+        </div>
+    </article>`;
+}
+
+function relatedListings() {
+    const items = relatedOffers[state.plan?.id] ?? [];
+    if (!items.length) return '';
+    return `<section class="service-offers related-offers">
+        <h2>Другие предложения по тарифу</h2>
+        <p>Проверьте, на какой аккаунт оформляется подписка и на какой срок. Цены указаны по СБП.</p>
+        <div class="plan-options">${items.map((item) => `<a class="plan-option" href="${esc(item.path)}">
+            <span>${esc(item.title)}<small class="shop-note">${esc(item.merchant)} · ${esc(item.format)}</small></span>
+            <strong>${item.estimated ? '≈ ' : ''}${rub(item.sbp)}</strong>
+            <span class="shop-arrow" aria-hidden="true">→</span>
+        </a>`).join('')}</div>
+    </section>`;
+}
+
+function renderResults() {
+    const p = product(),
+        offers = getOffers(),
+        { total, summary } = payment();
+    const listing = storeListing(state.product.slug, state.plan);
+    const annual = state.plan?.period === 'год';
+    const terms = bolotoRenewals[state.plan?.id];
+    const price = state.tax === 'estimate'
+        ? `${usd(total / 100)} за ${esc(p.period)} до налога`
+        : esc(summary);
+    const conversions = offers.map((offer) => offer.calc?.conversion).filter(Boolean);
+    const notes = [];
+    if (state.plan?.legacyName) {
+        notes.push(`Прежний тариф — ${p.name} ${state.plan.legacyName}. У него сохраняется недельный лимит Kimi Code.`);
+    }
+    if (state.product.slug === 'kling' && state.plan?.note && state.amount === state.plan.amount && state.currency === 'USD') {
+        notes.push(state.plan.note);
+    }
+    if (state.tax === 'estimate') notes.push('Налог оценили по стране выпуска карты.');
+    if (conversions.some((fx) => fx.kind === 'estimate'))
+        notes.push('Местная сумма — эквивалент цены в USD. В счёте она может отличаться.');
+    if (conversions.length) notes.push(`Курсы ЦБ на ${exchangeRates.USD.effective_on}.`);
+    if (conversions.some((fx) => fx.kind !== 'estimate'))
+        notes.push('Банк может применить свой курс и наценку за обмен.');
+    if (listing?.quote.receipt) notes.push('Сумму по СБП у «Болота» взяли из чека.');
+    main.innerHTML = `${stepLine()}
+    <div class="result-header">
+        <div><h1>Варианты для ${esc(p.name)} ${esc(p.plan)}</h1>
+            <p class="scenario">${price} · ${state.existing ? 'карта уже есть' : 'новая карта'}${terms?.length ? '' : ' · СБП'}</p>
+        </div><button class="text-button" data-action="edit">Изменить сумму, валюту и налог</button>
+    </div>
+    ${notes.length ? `<p class="result-intro">${esc(notes.join(' '))}</p>` : ''}
+    ${terms?.length ? `<section id="renewals" class="renewals"></section>
+        <h2 class="comparison-title">Сравнение за ${annual ? 'год' : 'месяц'} при оплате через СБП</h2>` : ''}
+    <details class="options calculation-options"><summary>Уточнить расчёт</summary><div class="options-content">
+        <label class="check-label"><input id="existing-card" type="checkbox" ${state.existing ? 'checked' : ''}>Карта уже есть, выпуск не нужен</label>
+        ${!state.existing ? `<label class="check-label"><input id="promo" type="checkbox" ${state.promo ? 'checked' : ''}>Использовать историческую скидку Алтына на выпуск до 2 093 ₽</label>` : ''}
+        <p>Для Kartli «Для путешествий» считаем первый год активного использования. Остатки от первого пополнения учитываем в следующем платеже.</p>
+    </div></details>
+    <div class="offers">${offers.map(offerCard).join('')}</div>
+    ${
+        listing && !listing.own
+            ? `<div class="quiet-info"><strong>Болото · ${esc(listing.title)} · СБП ≈ ${rub(listing.quote.sbp)}</strong>
+    <p>Витрина ${rub(listing.priceKop)} + ${rub(listing.quote.sbpFee)} за СБП (${serviceFeePercent}%). Картой или через SberPay ≈ ${rub(listing.quote.card)} с комиссией ${cardFeePercent}%.</p>
+    <p>Снимок от ${esc(bolotoDate)}. Срок и способ активации уточняются. В рейтинг не включаем.</p>
+    <a href="${esc(listing.path)}">Подробнее о предложении</a></div>`
+            : ''
+    }
+    ${relatedListings()}
+    <div class="quiet-info"><p><strong>Расчёт ориентировочный.</strong> Перед оплатой проверьте цены, приём карты и условия продления. Дополнительная проверка карты при привязке может стоить отдельно.</p>
+    <button class="text-button sources-button" data-action="sources">Посмотреть источники</button></div>
+    <p class="more-tools">Есть остатки на счёте или несколько платежей? <button class="text-button" data-action="advanced">Открыть подробный калькулятор</button></p>`;
+    mountRenewals(document.getElementById('renewals'), terms, annual ? 12 : 1, bolotoDate);
+}
+
+function render() {
+    if (!state.product) renderChooser();
+    else if (state.screen === 'results') renderResults();
+    else renderAmount();
+    document.title = state.product ? `${product().name} — Сравни оплату` : 'Подобрать оплату — Сравни оплату';
+}
+
+function openDialog(title, content) {
+    dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2><button class="close-button" data-action="close" aria-label="Закрыть">×</button></div>${content}`;
+    dialog.showModal();
+}
+
+function details(id) {
+    const o = getOffers().find((o) => o.id === id);
+    if (!o) return;
+    if (o.kind === 'shop' && o.shop !== 'boloto') {
+        const { label, title, days, quote, path, warning } = o.listing;
+        openDialog(
+            o.name + ' · ' + (label ?? title),
+            `<div class="dialog-total"><span>По СБП</span><strong>${rub(quote.sbp)}</strong></div>
+            ${quote.crypto == null ? '' : `<div class="calc-step"><span>Криптовалюта<small>Без комиссии сети</small></span><strong>${rub(quote.crypto)}</strong></div>`}
+            <p class="notice">На ваш аккаунт${days ? ` на ${esc(days)} дн.` : ''}. ${esc(warning ?? '')}</p>
+            <p class="source-note">Цены магазина «${esc(o.name)}» на ${esc(o.date)}. Проверьте сумму при оформлении заказа.</p>
+            <a class="secondary full" href="${esc(path)}">Подробнее о предложении</a>`,
+        );
+        return;
+    }
+    if (o.shop === 'boloto') {
+        const { title, quote, priceKop } = o.listing;
+        openDialog(
+            'Болото · ' + title,
+            `<div class="dialog-total"><span>${quote.receipt ? 'Оплачено через СБП' : 'Итого через СБП'}</span><strong>${quote.receipt ? '' : '≈ '}${rub(quote.sbp)}</strong></div>
+        <div class="steps">
+          <div class="calc-step"><span>Цена витрины</span><strong>${rub(priceKop)}</strong></div>
+          <div class="calc-step"><span>Доплата за СБП · ${serviceFeePercent}%</span><strong>+ ${rub(quote.sbpFee)}</strong></div>
+          <div class="calc-step"><span>При оплате картой или SberPay<small>Комиссия ${cardFeePercent}% (+${rub(quote.cardFee)}) вместо СБП</small></span><strong>≈ ${rub(quote.card)}</strong></div>
+        </div><div class="notice">Подписка на месяц на своём аккаунте. Налог и комиссии зарубежных карт не прибавляем. Проверьте сумму в форме оплаты.</div>
+        <p class="source-note">Витрина @BolotoStore_bot от ${esc(bolotoDate)}. ${quote.receipt ? 'Сумма по СБП подтверждена чеком.' : quote.checkout ? 'Суммы указаны на экране выбора оплаты.' : 'Суммы рассчитаны по ставкам других заказов.'} Цена продления неизвестна.</p>
+        <a class="secondary full" href="${esc(o.listing.path)}">Подробнее о предложении</a>`,
+        );
+        return;
+    }
+    openDialog(
+        `Оплата через ${o.name}`,
+        `<div class="dialog-total"><span>${state.existing ? 'Карта уже есть' : 'Первый период с выпуском'}</span><strong>≈ ${rub(o.first)}</strong></div><p class="source-note">${esc(payment().summary)}</p><div class="steps">${o.calc.steps.map((s) => `<div class="calc-step"><span>${esc(s.label)}<small>${esc(s.detail)}</small></span><strong>${esc(s.value)}</strong></div>`).join('')}</div><div class="notice">${esc(o.provider.dateLabel)}. ${o.id === 'altyn' && !state.existing && state.promo ? 'Выпуск 2 093 ₽ рассчитан по историческому промокоду; его доступность для нового заказа не подтверждена.' : ''}</div><p class="source-note">${esc(o.calc.notes.join(' '))} <a href="${esc(o.provider.sourceUrl)}" target="_blank" rel="noopener noreferrer">Условия карты</a></p><p class="source-note">Карта должна приниматься выбранным сервисом. Перед оплатой проверьте текущие условия у провайдера. Подробный калькулятор также учтёт ваши сохранённые остатки и настройки.</p><button class="primary full" data-calc="${esc(o.id)}">Продолжить в калькуляторе</button>`,
+    );
+}
+
+function sources() {
+    const offers = getOffers();
+    const regions = new Set(offers.map((offer) => offer.calc?.estimatedTax?.region).filter(Boolean));
+    openDialog(
+        'Источники расчёта',
+        `<div class="sources-list">
+        ${offers
+            .filter((o) => o.provider)
+            .map(
+                ({ provider }) =>
+                    `<h3><a href="${esc(provider.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(provider.provider)} · ${esc(provider.plan)}</a></h3><p>${esc(provider.dateLabel)}. ${esc(provider.notes.join(' '))} ${provider.referenceUrl ? `<a href="${esc(provider.referenceUrl)}" target="_blank" rel="noopener noreferrer">Комиссии в FAQ</a>` : ''} ${provider.rulesUrl ? `<a href="${esc(provider.rulesUrl)}" target="_blank" rel="noopener noreferrer">Правила подписок</a>` : ''} ${provider.rateSourceUrl ? `<a href="${esc(provider.rateSourceUrl)}" target="_blank" rel="noopener noreferrer">Курс ЦБ</a>` : ''} </p>`,
+            )
+            .join('')}
+        ${[...regions].map((region) => `<h3>${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU')}%</h3><p>${taxHint(region.code)}</p>`).join('')}
+        ${state.tax !== 'included' && state.tax !== 'estimate' ? `<h3>Налог</h3><p>${taxHint(state.tax)}</p>` : ''}
+        ${storeListing(state.product.slug, state.plan) ? '<h3>Болото</h3><p>Кнопки каталога @BolotoStore_bot. Ставки рассчитаны по экрану оплаты Gemini Pro и чеку СБП за ChatGPT Pro 200.</p>' : ''}
+        ${offers.filter((offer) => offer.kind === 'shop' && offer.shop !== 'boloto').map(({ name, source, date }) =>
+            `<h3><a href="${esc(source)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3><p>Цены по способам оплаты на ${esc(date)}.</p>`,
+        ).join('')}
+        ${sourceLine()}</div>`,
+    );
+}
+
+function advanced(id) {
+    const fx = id ? getOffers().find((o) => o.id === id)?.calc?.conversion : payment().conversion;
+    const localBill = fx && fx.kind !== 'estimate';
+    let old = {};
+    try {
+        old = JSON.parse(localStorage.getItem('sravni-oplatu-v2') || '{}');
+    } catch {}
+    try {
+        localStorage.setItem(
+            'sravni-oplatu-v2',
+            JSON.stringify({
+                ...old,
+                amount: localBill ? (fx.gross / 100).toFixed(2) : state.amount,
+                currency: localBill ? fx.currency : 'USD',
+                newCard: !state.existing,
+                purchaseCount: 1,
+                taxMode: localBill || state.tax === 'included' ? 'included' : 'add',
+                method: 'sbp',
+                usePromo: state.promo,
+                taxPercent: state.taxValue,
+                taxRegion:
+                    !localBill && (['fixed', 'estimate'].includes(state.tax) || TAX_REGIONS.some((item) => item.code === state.tax))
+                        ? state.tax
+                        : '',
+                balanceCard: id || old.balanceCard || 'zarub',
+                pins: id
+                    ? [...new Set([id, ...(Array.isArray(old.pins) ? old.pins : [])])]
+                    : (old.pins ?? ['zarub']),
+            }),
+        );
+    } catch {}
+    location.href = `${main.dataset.toolsUrl}#topup`;
+}
+
+document.addEventListener('submit', (e) => {
+    if (e.target.id === 'choose-product') {
+        e.preventDefault();
+        chooseProduct(new FormData(e.target).get('product') || '');
+    }
+    if (e.target.id === 'amount-form') {
+        e.preventDefault();
+        const raw = document.getElementById('amount').value.trim().replace(',', '.');
+        if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+            document.getElementById('amount-error').textContent =
+                'Введите сумму больше нуля, например 21,80.';
+            document.getElementById('amount').focus();
+            return;
+        }
+        state.amount = raw;
+        try {
+            payment();
+        } catch (error) {
+            document.getElementById('amount-error').textContent = error.message;
+            document.getElementById('tax-value')?.focus();
+            return;
+        }
+        state.screen = 'results';
+        render();
+        main.focus();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+});
+document.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-detail]');
+    if (d) {
+        details(d.dataset.detail);
+        return;
+    }
+    const c = e.target.closest('[data-calc]');
+    if (c) {
+        advanced(c.dataset.calc);
+        return;
+    }
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'edit') {
+        state.screen = 'amount';
+        render();
+        document.getElementById('amount').focus();
+    }
+    if (action === 'close') dialog.close();
+    if (action === 'sources') sources();
+    if (action === 'advanced') advanced();
+});
+document.addEventListener('input', (e) => {
+    if (e.target.id === 'amount') state.amount = e.target.value.trim().replace(',', '.');
+    else if (e.target.id === 'tax-value') {
+        state.taxValue = e.target.value;
+        updatePlanUrl();
+    } else return;
+    document.getElementById('amount-error').textContent = '';
+    updatePreview();
+});
+document.addEventListener('change', (e) => {
+    if (e.target.id === 'currency') {
+        state.currency = e.target.value;
+        state.amount = '';
+        renderAmount();
+        document.getElementById('amount').focus();
+    }
+    if (e.target.id === 'tax') {
+        if (state.currency !== 'USD') {
+            state.currency = 'USD';
+            state.amount = state.plan?.amount ?? '';
+        }
+        state.tax = e.target.value;
+        state.taxValue = '';
+        updatePlanUrl();
+        renderAmount();
+        (document.getElementById('tax-value') ?? document.getElementById('tax')).focus();
+    }
+    if (e.target.id === 'plan') {
+        const url = new URL(location.href);
+        url.searchParams.delete('months');
+        url.searchParams.delete('pay');
+        history.replaceState(null, '', url);
+        const keepTax = taxPathSegment(state.tax, state.taxValue);
+        selectPlan(e.target.value, keepTax ? state.tax : '', state.taxValue);
+        updatePlanUrl();
+        renderAmount();
+        document.getElementById('plan').focus();
+    }
+    if (['existing-card', 'promo'].includes(e.target.id)) {
+        if (e.target.id === 'existing-card') state.existing = e.target.checked;
+        else state.promo = e.target.checked;
+        renderResults();
+        const options = main.querySelector('.calculation-options');
+        options.open = true;
+        document.getElementById(e.target.id).focus();
+    }
+});
+dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+});
+if (!key && state.customName) {
+    chooseProduct(state.customName);
+} else {
+    render();
+}

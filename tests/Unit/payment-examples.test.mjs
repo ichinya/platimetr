@@ -1,0 +1,408 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateTopup, billingInvoice, invoiceCents } from '../../resources/js/pricing/engine.js';
+import { withAltynTerms } from '../../resources/js/cards/providers.js';
+import { renewalOptions } from '../../resources/js/pricing/renewals.js';
+import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
+import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
+
+const noFees = { purchaseFeeUsd: 0, topupPercent: 0, transferPercent: 0, monthlyUsd: 0, issueUsd: 0, issueRub: 0 };
+const kartli = {
+    ...noFees, country: 'Сингапур', rate: 95.75, minFundingRub: 1500, directToCard: true,
+    purchaseFeeUsd: 0.25, conversionFeeUsd: 0.5, conversionBps: 110,
+};
+const examples = {
+    altyn: { ...noFees, rate: 85.91, country: 'Сингапур', issueRub: 2990, promoIssueRub: 2093 },
+    'kartli-basic': {
+        ...kartli, issueRub: 990, monthlyUsd: 1, inactiveMonthlyUsd: 2, freeIssueCalendarMonth: true, monthlyLimitUsd: 10000,
+    },
+    'kartli-travel': { ...kartli, freeActiveFirstYear: true, afterFirstYearMonthlyUsd: 1 },
+    'kartli-premium': { ...noFees, rate: 95.75, country: 'Сингапур', directToCard: true },
+    zarub: {
+        ...noFees, rate: 101.94, issueUsd: 19, purchaseFeeUsd: 0.35, topupPercent: 7, minBankFeeRub: 1,
+        transferPercent: 1.5, minTransferUsd: 10, minFundingRub: 100, fieldStepKop: 100, bankFeeStepKop: 100,
+    },
+};
+const byId = (id) => examples[id];
+for (const [id, card] of Object.entries(examples)) card.id = id;
+
+const region = (code) => TAX_REGIONS.find((item) => item.code === code);
+const quote = (units, nominal = 1) => ({ rub_ten_thousandths: units, nominal, effective_on: '19.12.2026' });
+const rates = { USD: quote(834458), SGD: quote(641496), EUR: quote(893788), SEK: quote(788485, 10) };
+
+test('A $100 plan uses the card region and never substitutes the historical Claude invoice', () => {
+    const result = calculateTopup(byId('altyn'), { amount: '100', taxMode: 'estimate', rates });
+    assert.equal(result.invoiceCents, 10900);
+    assert.deepEqual(result.conversion, { currency: 'SGD', kind: 'estimate', base: 13008, gross: 14179 });
+    assert.equal(result.estimatedTax.cents, 900);
+    assert.equal(result.conversionFeeCents, 0);
+    assert.match(result.steps[1].value, /141,79 SGD/);
+    assert.match(result.steps[1].detail, /1 USD .* SGD .*19\.12\.2026/);
+    const receipt = calculateTopup(byId('altyn'), {
+        amount: '149.99', taxMode: 'included', currency: 'SGD', taxPercent: 9,
+        rates: { USD: quote(1000000), SGD: quote(773100) },
+    });
+    assert.equal(receipt.invoiceCents, 11596);
+    assert.equal(receipt.estimatedTax, null);
+    assert.equal(receipt.conversion.kind, 'invoice');
+    assert.equal(receipt.steps[0].value, '149,99 SGD');
+    assert.equal(receipt.steps[1].value, '≈ $115,96');
+});
+
+test('Local invoice to USD uses matching dated rates, honours the nominal and never reapplies tax', () => {
+    const invoice = { amount: '149,99', taxMode: 'included', currency: 'SGD', rates };
+    assert.equal(billingInvoice(invoice).total, 11531);
+    assert.equal(billingInvoice({ ...invoice, amount: 100, currency: 'SEK' }).total, 945);
+    assert.throws(() => billingInvoice({ ...invoice, rates: { USD: rates.USD } }), /курсов/);
+    assert.throws(() => billingInvoice({ ...invoice, rates: { ...rates, SGD: { ...rates.SGD, effective_on: '18.12.2026' } } }), /дату/);
+    assert.throws(() => billingInvoice({ ...invoice, rates: { ...rates, SGD: quote(0) } }), /Курс/);
+    assert.equal(billingInvoice({ ...invoice, amount: '100', currency: 'USD' }).total, 10000);
+});
+
+test('Regional price is taxed in merchant currency before USD conversion and card fees', () => {
+    const options = { amount: 10, taxMode: 'add', region: region('DE'), rates, regionalPrices: { EUR: 900 } };
+    const plan = billingInvoice(options);
+    assert.equal(plan.billed, 'EUR');
+    assert.equal(plan.gross, 1071);
+    assert.equal(plan.total, 1147);
+    assert.equal(plan.conversion.kind, 'catalog');
+    const kartli = calculateTopup(byId('kartli-basic'), { ...options, newCard: true });
+    assert.equal(kartli.purchaseFeeCents, 25);
+    assert.equal(kartli.conversionFeeCents, 63);
+    assert.equal(kartli.cardNeededCents, 1235);
+    assert.equal(calculateTopup(byId('kartli-premium'), options).conversionFeeCents, 0);
+    const invoice = calculateTopup(byId('kartli-travel'), {
+        amount: 10.71, taxMode: 'included', currency: 'EUR', rates, newCard: true,
+    });
+    assert.equal(invoice.cardNeededCents, kartli.cardNeededCents);
+    const estimate = calculateTopup(byId('kartli-basic'), { ...options, regionalPrices: null });
+    assert.equal(estimate.invoiceCents, 1190);
+    assert.equal(estimate.conversionFeeCents, 0);
+    assert.equal(estimate.conversion.kind, 'estimate');
+    assert.equal(billingInvoice({ ...options, rates: {} }).total, 1190);
+    assert.equal(billingInvoice({ ...options, rates: {} }).conversion, null);
+    assert.equal(billingInvoice({ ...options, region: region('US-OR') }).total, 1000);
+    assert.equal(calculateTopup(byId('zarub'), { ...options, taxMode: 'estimate' }).conversion, null);
+});
+
+test('No implicit tax, no tax on a gross invoice, explicit 0%, decimal rates and fixed amounts', () => {
+    assert.equal(invoiceCents('21.80', 'included', 9), 2180);
+    assert.throws(() => invoiceCents('20', 'add'));
+    assert.throws(() => invoiceCents('20', 'add', ''));
+    assert.throws(() => invoiceCents('20', 'add', 101));
+    assert.throws(() => invoiceCents('20', 'fixed', -1));
+    assert.equal(invoiceCents('20', 'add', 0), 2000);
+    assert.equal(invoiceCents('20', 'add', 9), 2180);
+    assert.equal(invoiceCents('20', 'add', '8,875'), 2178);
+    assert.equal(invoiceCents('20', 'fixed', '1,80'), 2180);
+    assert.equal(new Set(TAX_REGIONS.map((region) => region.code)).size, 30);
+    assert.equal(TAX_REGIONS.find((region) => region.code === 'FI').rate, 25.5);
+    assert.equal(
+        TAX_REGIONS.some((region) => region.code === 'US'),
+        false,
+    );
+});
+
+test('Estimated tax applies to the subscription before card fees, issuance and renewal', () => {
+    const options = { amount: '100.00', taxMode: 'estimate', rateOverride: '86.78' };
+    const first = calculateTopup(byId('altyn'), { ...options, newCard: true });
+    assert.equal(first.estimatedTax.region.code, 'SG');
+    assert.equal(first.estimatedTax.cents, 900);
+    assert.equal(first.invoiceCents, 10900);
+    assert.equal(first.cashTotalKop, 1244902);
+    assert.equal(calculateTopup(byId('altyn'), options).cashTotalKop, 945902);
+
+    const kartli = calculateTopup(byId('kartli-basic'), options);
+    assert.equal(kartli.invoiceCents, 10900);
+    assert.equal(kartli.cardNeededCents, 11025);
+    assert.equal(calculateTopup(byId('kartli-basic'), { ...options, amount: 9500 }).status, 'unavailable');
+});
+
+test('Each estimate uses its own region and distinguishes unknown rates from a confirmed zero', () => {
+    const options = { amount: '10.05', taxMode: 'estimate' };
+    const card = byId('zarub');
+    const missing = calculateTopup(card, options);
+    assert.equal(missing.invoiceCents, 1005);
+    assert.deepEqual(missing.estimatedTax, { region: null, cents: null });
+    assert.match(missing.steps[0].detail, /до налога/);
+    assert.equal(calculateTopup({ ...card, country: 'США' }, options).estimatedTax.cents, null);
+    assert.equal(calculateTopup({ ...card, country: 'US-OR' }, options).estimatedTax.cents, 0);
+    assert.equal(calculateTopup({ ...card, country: 'Германия' }, options).invoiceCents, 1196);
+    assert.equal(calculateTopup({ ...card, country: 'Сингапур' }, options).invoiceCents, 1095);
+});
+
+test('An invoice, fixed tax and an explicit rate override the card country', () => {
+    for (const [taxMode, taxPercent, total] of [['included', '', 10000], ['add', 0, 10000], ['add', 19, 11900], ['fixed', '1.89', 10189]]) {
+        const quote = calculateTopup(byId('altyn'), { amount: '100', taxMode, taxPercent });
+        assert.equal(quote.invoiceCents, total);
+        assert.equal(quote.estimatedTax, null);
+    }
+});
+
+test('Tax links identify a region separately from a user-entered percentage', () => {
+    assert.equal(new Set(TAX_REGIONS.map((region) => region.slug)).size, TAX_REGIONS.length);
+    for (const { code, slug } of TAX_REGIONS) {
+        assert.match(slug, /^[a-z]+(?:-[a-z]+)*$/);
+        assert.equal(taxPathSegment(code), slug);
+    }
+    assert.equal(taxPathSegment('SG'), 'singapore');
+    assert.equal(taxPathSegment('US-OR'), 'us-or');
+    assert.equal(taxPathSegment('US'), 'usa');
+    assert.equal(taxPathSegment('US', '8,875'), 'tax-8.875');
+    assert.equal(taxPathSegment('custom', '0'), 'tax-0');
+    assert.equal(taxPathSegment('custom', '009.0000'), 'tax-9');
+    assert.equal(taxPathSegment('custom', '100'), 'tax-100');
+    for (const value of ['', '9.', '-1', '101', '1e1', '7,12345', '9%']) {
+        assert.equal(taxPathSegment('custom', value), '');
+    }
+    for (const mode of ['fixed', 'included', 'estimate']) {
+        assert.equal(taxPathSegment(mode, '9'), '');
+    }
+});
+
+test('Boloto keeps the price, payment totals and link from the same server offer', () => {
+    const plan = { name: 'Pro 200', period: 'месяц' };
+    const offer = {
+        category: 'ChatGPT', title: 'ChatGPT Pro 200/X20', plan: plan.name,
+        path: '/shops/boloto/chatgpt-pro', stock: 4, own: true, priceKop: 1570000,
+        quote: { sbp: 1664200, card: 1679900, crypto: 1522900, receipt: true },
+    };
+    assert.equal(storeListing('chatgpt', plan, [offer]), offer);
+    assert.equal(storeListing('chatgpt', plan, [{ ...offer, quote: null }]), null);
+    assert.equal(storeListing('chatgpt', plan, [{ ...offer, priceKop: null }]), null);
+    assert.equal(storeListing('chatgpt', plan, [{ ...offer, stock: 0 }]), null);
+});
+
+const monthlyPro = {
+    service: 'gemini', plan: 'Pro', access: 'own', months: 1, stock: 1,
+    priceKop: 199000, quote: { sbp: 210940, card: 212930, crypto: 193030 },
+};
+const quarterlyPro = {
+    ...monthlyPro, months: 3, priceKop: 500000, quote: { sbp: 530000, card: 535000, crypto: 485000 },
+};
+
+test('Renewal estimates multiply the charged price before rounding the monthly equivalent', () => {
+    const offers = [monthlyPro, quarterlyPro];
+    for (const months of [3, 9, 12, 18, 27]) {
+        const [quarterly, monthly] = renewalOptions(offers, months);
+        assert.equal(quarterly.payments, months / 3);
+        assert.equal(quarterly.total, (months / 3) * 530000);
+        assert.equal(quarterly.perMonth, 176667);
+        assert.equal(monthly.total, months * 210940);
+        assert.equal(monthly.perMonth, 210940);
+    }
+    assert.equal(renewalOptions(offers, 12, 'card')[0].total, 2140000);
+    assert.equal(renewalOptions(offers, 12, 'crypto')[0].total, 1940000);
+    assert.equal(storeListing('gemini', { name: 'Pro', period: 'месяц' }, [quarterlyPro, monthlyPro]), monthlyPro);
+});
+
+test('Arbitrary renewal lengths combine whole payments or show the full prepaid term', () => {
+    const [option] = renewalOptions([quarterlyPro, monthlyPro], 10);
+    assert.deepEqual(option.parts, [{ item: quarterlyPro, count: 3 }, { item: monthlyPro, count: 1 }]);
+    assert.equal(option.covered, 10);
+    assert.equal(option.total, 1800940);
+    assert.equal(option.perMonth, 180094);
+    const longer = renewalOptions([quarterlyPro, { ...monthlyPro, access: 'account' }], 10)
+        .find(({ item }) => item === quarterlyPro);
+    assert.equal(longer.covered, 12);
+    assert.equal(longer.total, 2120000);
+    assert.equal(renewalOptions([quarterlyPro], 1)[0].total, 530000);
+    assert.equal(renewalOptions([quarterlyPro, monthlyPro], 1)[0].item, monthlyPro);
+    for (const invalid of [-1, 0, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.deepEqual(renewalOptions([quarterlyPro], invalid), []);
+    }
+});
+
+test('Renewals skip sold-out packages and those without a price for the selected method', () => {
+    for (const missing of [{ stock: 0 }, { quote: null }, { quote: { card: 535000 } }]) {
+        const unavailable = { ...quarterlyPro, ...missing };
+        assert.deepEqual(renewalOptions([unavailable], 12), []);
+        const options = renewalOptions([unavailable, monthlyPro], 12);
+        assert.equal(options.length, 1);
+        assert.equal(options[0].payments, 12);
+        assert.equal(options[0].total, 2531280);
+    }
+    const options = renewalOptions([quarterlyPro, { ...monthlyPro, stock: 0 }], 10);
+    assert.equal(options.length, 1);
+    assert.deepEqual(options[0].parts, [{ item: quarterlyPro, count: 4 }]);
+});
+
+test('Linked offers follow the plan ID even when a display name changes', () => {
+    const plan = { id: 34, name: 'Google AI Pro', period: 'месяц' };
+    const offer = { ...monthlyPro, planId: 34 };
+    assert.equal(storeListing('gemini', plan, [offer]), offer);
+    assert.equal(storeListing('gemini', { ...plan, id: 36, name: 'Pro' }, [offer]), null);
+    assert.equal(storeListing('gemini', { ...plan, name: 'Pro' }, [{ ...offer, planId: null }]), null);
+    assert.equal(storeListing('claude', plan, [offer]), null);
+});
+
+test('Any shop can list an available monthly offer without colliding with a card or an unverified listing', () => {
+    const plan = { id: 35, name: 'Standard', period: 'месяц' };
+    const item = {
+        service: 'kling', planId: 35, access: 'own', priceKop: 123000,
+        quote: { sbp: 123000 }, path: '/shops/altyn/kling-standard',
+    };
+    const stores = {
+        altyn: { name: 'Sample Store', source: 'https://store.example', items: [{ ...item, access: 'unknown' }, item] },
+        other: { name: 'Other', items: [{ ...item, access: 'account-subscription' }] },
+        empty: { name: 'Sold out', items: [{ ...item, available: false }] },
+    };
+
+    const offers = merchantOffers('kling', plan, stores);
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0].id, 'shop-altyn');
+    assert.equal(offers[0].first, 123000);
+    assert.equal(offers[0].listing, item);
+    assert.equal(offers[0].source, stores.altyn.source);
+    assert.deepEqual(merchantOffers('kling', { ...plan, period: 'год' }, stores), []);
+    assert.deepEqual(merchantOffers('gemini', plan, stores), []);
+});
+
+test('Shop filters distinguish account bundles, accounts with KYC and standalone verification', () => {
+    const offers = [
+        { category: 'Claude', access: 'kyc' },
+        { category: 'Claude', access: 'account', kycIncluded: true },
+        { category: 'Claude', access: 'account-subscription', kycIncluded: true },
+        { category: 'ChatGPT', access: 'own' },
+    ];
+    assert.deepEqual(filterOffers(offers, { filter: 'kyc' }), [offers[0]]);
+    assert.deepEqual(filterOffers(offers, { filter: 'account' }), [offers[1]]);
+    assert.deepEqual(filterOffers(offers, { filter: 'account-subscription' }), [offers[2]]);
+    assert.deepEqual(filterOffers(offers, { filter: 'all', category: 'Claude' }), offers.slice(0, 3));
+    assert.deepEqual(filterOffers(offers, { filter: 'own', category: 'Claude' }), []);
+});
+
+test('Lachuga uses its published SBP price, even without a numeric stock count', () => {
+    const plan = { name: 'Max', period: 'месяц' };
+    const offer = {
+        category: 'Claude', plan: 'Max', available: true, priceKop: 1596000,
+        quote: { sbp: 1596000, crypto: 1516200 }, path: '/shops/lachuga/claude-max-5x',
+    };
+    assert.equal(storeListing('claude', plan, [offer]), offer);
+    for (const access of ['kyc', 'account', 'account-subscription', 'invite', 'other']) {
+        assert.equal(storeListing('claude', plan, [{ ...offer, access }]), null);
+    }
+    assert.equal(storeListing('claude', plan, [{ ...offer, available: false }]), null);
+    assert.equal(storeListing('claude', { ...plan, period: 'год' }, [offer]), null);
+});
+
+test('Boloto matches only the exact available monthly subscription, never a similar account or trial', () => {
+    const plan = { name: 'Plus', period: 'месяц' };
+    const offers = [
+        { category: 'ChatGPT', title: 'ChatGPT Plus FW', stock: 61, priceKop: 109900 },
+        { category: 'ChatGPT', title: 'ChatGPT Plus', plan: 'Plus', stock: 1, priceKop: 195000, quote: { sbp: 206700, card: 208650 } },
+        { category: 'Claude', title: 'Claude Pro', stock: 0, priceKop: null },
+        { category: 'Claude', title: 'Готовый аккаунт', stock: 8, priceKop: 39000 },
+    ];
+    const plus = storeListing('chatgpt', plan, offers);
+    assert.equal(plus.title, 'ChatGPT Plus');
+    assert.equal(plus.quote.sbp, 206700);
+    assert.equal(plus.quote.card, 208650);
+    assert.equal(storeListing('chatgpt', { ...plan, period: 'год' }, offers), null);
+    assert.equal(storeListing('suno', plan, offers), null);
+    assert.equal(storeListing('claude', { name: 'Pro', period: 'месяц' }, offers), null);
+});
+
+test('Verified Altyn conditions update card costs without changing the historical exchange rate or discount', () => {
+    const original = byId('altyn');
+    const snapshot = {
+        checked_on: '19.12.2026',
+        terms: {
+            card: { country: 'Сингапур' },
+            issue: { kopecks: 320050 },
+            maintenance: { kopecks: 0 },
+            purchase: { bps: 150 },
+            topup: { bps: 100 },
+            withdrawal: { bps: 0 },
+            limits: { per_payment_usd: 50000, per_day_usd: 200000 },
+            third_currency: { min_bps: 100, max_bps: 300, average_min_bps: 100, average_max_bps: 200 },
+        },
+    };
+    assert.equal(withAltynTerms(original, null), original);
+    assert.equal(withAltynTerms(byId('zarub'), snapshot), byId('zarub'));
+    const card = withAltynTerms(original, snapshot);
+    assert.equal(card.rate, original.rate);
+    const updatedCountry = withAltynTerms(original, {
+        ...snapshot, terms: { ...snapshot.terms, card: { country: 'Германия' } },
+    });
+    assert.equal(calculateTopup(updatedCountry, { amount: '100', taxMode: 'estimate' }).invoiceCents, 11900);
+    assert.equal(card.promoIssueRub, 2093);
+    assert.equal(card.country, 'Сингапур');
+    const quote = calculateTopup(card, { amount: 100, rateOverride: 100, newCard: true });
+    assert.equal(quote.issueSeparateRubKop, 320050);
+    assert.equal(quote.purchaseFeeCents, 150);
+    assert.equal(quote.bankFeeKop, 10150);
+    assert.equal(quote.cashTotalKop, 1345200);
+    assert.equal(calculateTopup(card, { amount: 50000 }).status, 'estimate');
+    assert.equal(calculateTopup(card, { amount: 50000.01 }).status, 'unavailable');
+    const limits = { per_payment_usd: 16000, per_day_usd: null, per_month_usd: null };
+    const updated = withAltynTerms(original, {
+        ...snapshot,
+        terms: { ...snapshot.terms, limits, article_limits: { ...limits, verified: true, agree: true } },
+    });
+    assert.ok(!updated.notes.join(' ').includes('другие лимиты'));
+    assert.equal(calculateTopup(updated, { amount: 16000 }).status, 'estimate');
+    assert.equal(calculateTopup(updated, { amount: 16000.01 }).status, 'unavailable');
+    assert.equal(calculateTopup({ ...card, maintenanceRub: 100 }, { amount: 20 }).status, 'unavailable');
+});
+
+test('Altyn subscription restrictions come only from verified rules and do not change paid prices', () => {
+    const original = byId('altyn');
+    const rules = { terms: { subscriptions: { free_trial: false, zero_authorization: false } } };
+    const updated = withAltynTerms(original, null, null, rules);
+    assert.equal(updated.freeTrial, false);
+    assert.equal(updated.zeroAuthorization, false);
+    assert.match(updated.subscriptionWarning, /пробный период/);
+    assert.match(updated.subscriptionWarning, /на 0 \$/);
+    assert.equal(updated.rulesUrl, 'https://altyn.one/service-rules.html');
+    const options = { amount: 25, newCard: true };
+    assert.equal(calculateTopup(original, options).cashTotalKop, calculateTopup(updated, options).cashTotalKop);
+    assert.equal(withAltynTerms(byId('zarub'), null, null, rules), byId('zarub'));
+    assert.equal(withAltynTerms(original, null, null, { terms: { subscriptions: { free_trial: true, zero_authorization: true } } }).subscriptionWarning, '');
+});
+
+test('Only Altyn uses the estimated CBR rate unless an exact wallet rate is entered', () => {
+    const estimate = { effective_on: '19.12.2026', cbr_units: 834458, kopecks: 8632 };
+    const card = withAltynTerms(byId('altyn'), null, estimate);
+    assert.equal(card.rate, 86.32);
+    assert.equal(card.rateLabel, 'примерный курс на 19.12.2026');
+    assert.doesNotMatch(card.notes.join(' '), /3[.,]45%|83,4458/);
+    const estimated = calculateTopup(card, { amount: 200 });
+    assert.equal(estimated.cashTotalKop, 1726400);
+    assert.equal(estimated.rateTitle, 'Примерный курс');
+    const manual = calculateTopup(card, { amount: 200, rateOverride: '86.56' });
+    assert.equal(manual.cashTotalKop, 1731200);
+    assert.equal(manual.rateTitle, 'Ваш курс');
+    assert.equal(withAltynTerms(byId('zarub'), null, estimate), byId('zarub'));
+    assert.equal(byId('altyn').rate, 85.91);
+});
+
+test('Kartli applies separate fees and the minimum deposit carries a balance', () => {
+    const basic = byId('kartli-basic');
+    const first = calculateTopup(basic, { amount: 10, newCard: true });
+    assert.equal(first.cashTotalKop, 249000);
+    assert.equal(first.maintenanceCents, 0);
+    assert.equal(first.purchaseFeeCents, 25);
+    assert.equal(first.minApplied, true);
+    assert.equal(first.walletRemainderCents, 0);
+    assert.equal(first.cardRemainderCents, 541);
+    assert.equal(calculateTopup(basic, { amount: 20 }).maintenanceCents, 100);
+    assert.equal(calculateTopup(basic, { amount: 0, purchaseCount: 0 }).maintenanceCents, 200);
+    assert.equal(
+        calculateTopup(byId('kartli-travel'), { amount: 20, cardAgeMonths: 12 }).maintenanceCents,
+        100,
+    );
+    assert.equal(calculateTopup(byId('kartli-premium'), { amount: 20 }).purchaseFeeCents, 0);
+    assert.equal(calculateTopup(basic, { amount: 10001 }).status, 'unavailable');
+});
+
+test('Zarub gross-up, bank fee, issue and maintenance are independent', () => {
+    const quote = calculateTopup(byId('zarub'), { amount: 20, taxMode: 'add', taxPercent: 9 });
+    assert.equal(quote.invoiceCents, 2180);
+    assert.equal(quote.transferGrossCents, 2249);
+    assert.equal(quote.transferFeeCents, 34);
+    assert.equal(quote.bankFeeKop, 16100);
+    assert.equal(quote.cashTotalKop, 245400);
+    assert.equal(calculateTopup(byId('zarub'), { amount: 20, newCard: true }).issueUsdCents, 1900);
+    assert.equal(calculateTopup(byId('altyn'), { amount: 200, newCard: true }).cashTotalKop, 2017200);
+});

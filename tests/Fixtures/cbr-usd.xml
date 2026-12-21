@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<ValCurs Date="19.12.2026">
+    <Valute ID="R01625"><NumCode>702</NumCode><CharCode>SGD</CharCode><Nominal>1</Nominal><Value>64,1496</Value><VunitRate>64,1496</VunitRate></Valute>
+    <Valute ID="R01770"><NumCode>752</NumCode><CharCode>SEK</CharCode><Nominal>10</Nominal><Value>78,8485</Value><VunitRate>7,88485</VunitRate></Valute>
+    <Valute ID="R01239"><NumCode>978</NumCode><CharCode>EUR</CharCode><Nominal>1</Nominal><Value>95,0000</Value></Valute>
+    <Valute ID="R01235"><NumCode>840</NumCode><CharCode>USD</CharCode><Nominal>1</Nominal><Value>83,4458</Value><VunitRate>83,4458</VunitRate></Valute>
+</ValCurs>

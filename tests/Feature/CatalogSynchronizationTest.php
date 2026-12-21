@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Models\Product;
+use App\Models\ProductPlan;
+use App\Parsers\Services\ClaudeSubscriptionPricing;
+use Database\Seeders\Examples\ExampleCatalogSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use MoonShine\Laravel\Models\MoonshineUser;
+use Tests\TestCase;
+
+class CatalogSynchronizationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CHECK = '/admin/parsers/claude.subscription-pricing/check';
+
+    private const SYNC = '/admin/parsers/claude.subscription-pricing/sync';
+
+    private const HISTORY = '/admin/page/parsers?history=claude.subscription-pricing';
+
+    /** @return array<string, mixed> */
+    private function prices(int $pro = 2000): array
+    {
+        $plans = [];
+        foreach (['pro_monthly' => $pro, 'pro_annual' => 20000, 'max_5x_monthly' => 10000, 'max_20x_monthly' => 20000] as $key => $price) {
+            $plans[$key] = [
+                'amount_minor' => $price, 'currency' => 'USD', 'interval' => $key === 'pro_annual' ? 'year' : 'month',
+            ];
+        }
+
+        return ['country' => 'US', 'currency' => 'USD', 'tax_display' => ['show_included' => false], 'plans' => $plans];
+    }
+
+    public function test_live_updates_preserve_edited_labels_and_visibility_without_adding_an_invoice_plan(): void
+    {
+        $this->seed(ExampleCatalogSeeder::class);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        Http::fakeSequence(ClaudeSubscriptionPricing::SOURCE)
+            ->push($this->prices())->push($this->prices(2250))->push($this->prices(2250))->push('{');
+
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00', 'UTC'));
+        $this->post(self::CHECK)->assertRedirect(self::HISTORY);
+        $this->get(self::HISTORY)->assertOk()->assertSeeText('Синхронизировано — 4 из 4')
+            ->assertSeeText('Опубликовано новых тарифов — 3')->assertSeeText('Привязано существующих — 1')->assertSee(self::SYNC);
+        $pro = Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
+        $this->assertTrue($pro->is_published);
+        $catalog = $this->withoutVite()->get('/find')->assertOk()->viewData('products');
+        $this->assertTrue($catalog->firstWhere('slug', 'claude')['plans']->contains('name', 'Ultra'));
+        Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'ultra')->firstOrFail()->update(['is_published' => false]);
+        $this->assertSame(2000, $pro->price_cents);
+        $this->assertSame('https://claude.com/pricing', $pro->source->url);
+        $pro->update(['name' => 'Личный Pro', 'note' => 'Сохранить текст']);
+        $this->travel(1)->day();
+        $this->post(self::CHECK)->assertRedirect();
+        $this->assertDatabaseHas('plan_terms', [
+            'id' => $pro->id, 'name' => 'Личный Pro', 'price_cents' => 2250,
+            'note' => 'Сохранить текст', 'is_published' => true,
+        ]);
+        $this->get(self::HISTORY)->assertOk()->assertSeeText('Обновлено цен — 1');
+        $catalog = $this->get('/find')->assertOk()->assertSee('22.50')->viewData('products');
+        $this->assertFalse($catalog->firstWhere('slug', 'claude')['plans']->contains('name', 'Ultra'));
+        $this->travel(1)->day();
+        $this->post(self::CHECK)->assertRedirect();
+        $this->assertSame('2026-12-12', $pro->refresh()->verified_on->toDateString());
+        $this->travel(1)->day();
+        $this->post(self::CHECK)->assertRedirect();
+        $this->assertSame('2026-12-12', $pro->refresh()->verified_on->toDateString());
+        $this->assertSame(2250, $pro->price_cents);
+        $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x']);
+        $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x-1m']);
+        $this->assertDatabaseHas('plan_terms', ['slug' => 'max', 'product_id' => $pro->product_id, 'price_cents' => 10000]);
+        $this->assertSame(4, ProductPlan::where('product_id', $pro->product_id)->where('channel', 'feed')->count());
+        $this->get('/admin/resource/product-plan-resource/product-plan-index-page')->assertOk()
+            ->assertSeeText('Личный Pro')->assertSeeText('Вручную')->assertSeeText('Парсер');
+    }
+
+    public function test_manual_sync_uses_the_last_verified_snapshot_and_never_treats_an_offline_file_as_a_quote(): void
+    {
+        $this->seed(ExampleCatalogSeeder::class);
+        Http::fakeSequence(ClaudeSubscriptionPricing::SOURCE)->push($this->prices())->push($this->prices());
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->travelTo(Carbon::parse('2026-12-01 10:00:00', 'UTC'));
+        $this->post(self::CHECK)->assertRedirect();
+        $this->travel(1)->day();
+        $this->post(self::CHECK)->assertRedirect();
+        $this->assertNull(DB::table('parser_runs')->latest('id')->value('snapshot'));
+        $this->travel(2)->days();
+        $file = UploadedFile::fake()->createWithContent('local.json', json_encode($this->prices(500), JSON_THROW_ON_ERROR));
+        $this->artisan('parsers:check', ['key' => 'claude.subscription-pricing', 'snapshot' => $file->getRealPath()])->assertSuccessful();
+        $plan = Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
+        $this->assertSame(2000, $plan->price_cents);
+        $plan->update(['price_cents' => 1550]);
+        $this->post(self::SYNC)->assertRedirect(self::HISTORY);
+        $this->assertSame(2000, $plan->refresh()->price_cents);
+        $this->assertSame('2026-12-02', $plan->verified_on->toDateString());
+        $this->assertSame(3, DB::table('parser_runs')->where('parser_key', 'claude.subscription-pricing')->count());
+        Http::assertSentCount(2);
+    }
+
+    public function test_conflicting_manual_plans_are_reported_and_left_intact(): void
+    {
+        $product = Product::factory()->create(['slug' => 'claude']);
+        $manual = ProductPlan::factory()->for($product)->create(['name' => 'Max', 'price_cents' => 12235]);
+        Http::fake([ClaudeSubscriptionPricing::SOURCE => Http::response($this->prices())]);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->post(self::CHECK)->assertRedirect();
+        $this->get(self::HISTORY)->assertOk()->assertSeeText('Синхронизировано — 3 из 4')->assertSeeText('«Max»');
+        $this->assertSame(12235, $manual->refresh()->price_cents);
+        $this->assertSame('manual', $manual->channel);
+        $this->assertDatabaseCount('plan_terms', 4);
+    }
+
+    public function test_invalid_snapshot_rolls_back_the_whole_service_without_losing_the_parser_run(): void
+    {
+        $product = Product::factory()->create(['slug' => 'claude']);
+        $record = ['amount_minor' => 2000, 'currency' => 'USD', 'period' => 'P1M'];
+        DB::table('parser_runs')->insert([
+            'parser_key' => 'claude.subscription-pricing', 'product_slug' => $product->slug, 'origin' => 'admin',
+            'status' => 'baseline', 'checked_at' => now(), 'record_count' => 2, 'source_url' => ClaudeSubscriptionPricing::SOURCE,
+            'snapshot' => json_encode(['claude.pro.month' => $record, 'claude.max.month' => ['currency' => 'EUR'] + $record], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->artisan('parsers:sync', ['key' => 'claude.subscription-pricing'])->assertFailed();
+        $this->assertDatabaseCount('product_plans', 0);
+        $this->assertDatabaseCount('sources', 0);
+        $this->assertDatabaseCount('parser_runs', 1);
+        $this->assertTrue(json_decode(DB::table('parser_runs')->value('catalog_sync'), true)['error']);
+    }
+
+    public function test_only_an_administrator_can_sync_a_known_idle_parser_with_a_successful_online_check(): void
+    {
+        Http::fake();
+        $this->post(self::SYNC)->assertRedirectToRoute('moonshine.login');
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->post('/admin/parsers/unknown/sync')->assertNotFound();
+        $this->post(self::SYNC)->assertRedirect(self::HISTORY);
+        $this->get(self::HISTORY)->assertSeeText('Нет успешной проверки сайта');
+        Cache::lock('parser:claude.subscription-pricing', 60)->get(function (): void {
+            $this->post(self::SYNC)->assertRedirect(self::HISTORY);
+            $this->get(self::HISTORY)->assertSeeText('уже выполняет проверку');
+        });
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('product_plans', 0);
+        $this->assertDatabaseCount('parser_runs', 0);
+    }
+}
