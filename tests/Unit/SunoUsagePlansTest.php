@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Parsers\Services\SunoUsagePlans;
-use PHPUnit\Framework\TestCase;
+use Testo\Assert;
+use Testo\Expect;
+use Testo\Test;
 use UnexpectedValueException;
 
-class SunoUsagePlansTest extends TestCase
+class SunoUsagePlansTest
 {
     /** @return array{plans: list<array<string, mixed>>} */
     private function snapshot(): array
@@ -30,56 +32,61 @@ class SunoUsagePlansTest extends TestCase
         return ['plans' => $plans];
     }
 
+    #[Test]
     public function test_it_maps_source_keys_and_reads_the_actual_charge_for_each_usd_period(): void
     {
         $variants = (new SunoUsagePlans)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
 
-        $this->assertCount(7, $variants);
-        $this->assertSame(0, $variants['suno.free.free']['amount_minor']);
-        $this->assertNull($variants['suno.free.free']['period']);
-        $this->assertSame(1025, $variants['suno.pro.month']['amount_minor']);
-        $this->assertSame(['EUR' => 900], $variants['suno.pro.month']['regional_prices']);
-        $this->assertNull($variants['suno.pro.year']['regional_prices']);
-        $this->assertSame(9600, $variants['suno.pro.year']['amount_minor']);
-        $this->assertSame(120000, $variants['suno.platinum.year']['amount_minor']);
-        $this->assertSame('P1Y', $variants['suno.platinum.year']['period']);
-        $this->assertSame('artist', $variants['suno.platinum.month']['source_key']);
-        $this->assertSame('checkout', $variants['suno.platinum.month']['tax_behavior']);
+        Assert::count($variants, 7);
+        Assert::same($variants['suno.free.free']['amount_minor'], 0);
+        Assert::null($variants['suno.free.free']['period']);
+        Assert::same($variants['suno.pro.month']['amount_minor'], 1025);
+        Assert::same($variants['suno.pro.month']['regional_prices'], ['EUR' => 900]);
+        Assert::null($variants['suno.pro.year']['regional_prices']);
+        Assert::same($variants['suno.pro.year']['amount_minor'], 9600);
+        Assert::same($variants['suno.platinum.year']['amount_minor'], 120000);
+        Assert::same($variants['suno.platinum.year']['period'], 'P1Y');
+        Assert::same($variants['suno.platinum.month']['source_key'], 'artist');
+        Assert::same($variants['suno.platinum.month']['tax_behavior'], 'checkout');
     }
 
+    #[Test]
     public function test_a_mismatch_between_the_two_price_fields_requires_review(): void
     {
         $data = $this->snapshot();
         $data['plans'][1]['annual_price_usd'] = 100;
 
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new SunoUsagePlans)->parse(json_encode($data, JSON_THROW_ON_ERROR));
     }
 
+    #[Test]
     public function test_a_duplicate_usd_price_is_ambiguous_even_if_identical(): void
     {
         $data = $this->snapshot();
         $data['plans'][1]['prices'][] = $data['plans'][1]['prices'][1];
 
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new SunoUsagePlans)->parse(json_encode($data, JSON_THROW_ON_ERROR));
     }
 
+    #[Test]
     public function test_a_missing_plan_is_not_treated_as_an_updated_catalog(): void
     {
         $data = $this->snapshot();
         array_pop($data['plans']);
 
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new SunoUsagePlans)->parse(json_encode($data, JSON_THROW_ON_ERROR));
     }
 
+    #[Test]
     public function test_duplicate_prices_in_the_same_local_currency_are_rejected(): void
     {
         $data = $this->snapshot();
         $data['plans'][1]['prices'][] = $data['plans'][1]['prices'][0];
 
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new SunoUsagePlans)->parse(json_encode($data, JSON_THROW_ON_ERROR));
     }
 }

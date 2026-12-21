@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Parsers\Services\ClaudeSubscriptionPricing;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Testo\Assert;
+use Testo\Data\DataProvider;
+use Testo\Expect;
+use Testo\Test;
 use UnexpectedValueException;
 
-class ClaudeSubscriptionPricingTest extends TestCase
+class ClaudeSubscriptionPricingTest
 {
     /** @return array<string, mixed> */
     private function snapshot(): array
@@ -26,19 +28,20 @@ class ClaudeSubscriptionPricingTest extends TestCase
         return ['country' => 'US', 'currency' => 'USD', 'tax_display' => ['show_included' => false], 'plans' => $plans];
     }
 
+    #[Test]
     public function test_it_reads_individual_us_prices_in_minor_units_and_keeps_the_annual_total(): void
     {
         $variants = (new ClaudeSubscriptionPricing)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
 
-        $this->assertCount(4, $variants);
-        $this->assertSame(2050, $variants['claude.pro.month']['amount_minor']);
-        $this->assertSame(20000, $variants['claude.pro.year']['amount_minor']);
-        $this->assertSame('P1Y', $variants['claude.pro.year']['period']);
-        $this->assertSame('max_5x_monthly', $variants['claude.max.month']['source_key']);
-        $this->assertSame(10000, $variants['claude.max.month']['amount_minor']);
-        $this->assertSame('max_20x_monthly', $variants['claude.ultra.month']['source_key']);
-        $this->assertSame('P1M', $variants['claude.ultra.month']['period']);
-        $this->assertSame('checkout', $variants['claude.ultra.month']['tax_behavior']);
+        Assert::count($variants, 4);
+        Assert::same($variants['claude.pro.month']['amount_minor'], 2050);
+        Assert::same($variants['claude.pro.year']['amount_minor'], 20000);
+        Assert::same($variants['claude.pro.year']['period'], 'P1Y');
+        Assert::same($variants['claude.max.month']['source_key'], 'max_5x_monthly');
+        Assert::same($variants['claude.max.month']['amount_minor'], 10000);
+        Assert::same($variants['claude.ultra.month']['source_key'], 'max_20x_monthly');
+        Assert::same($variants['claude.ultra.month']['period'], 'P1M');
+        Assert::same($variants['claude.ultra.month']['tax_behavior'], 'checkout');
     }
 
     /** @return array<string, array{array<string, mixed>}> */
@@ -56,14 +59,16 @@ class ClaudeSubscriptionPricingTest extends TestCase
     }
 
     /** @param  array<string, mixed>  $overrides */
+    #[Test]
     #[DataProvider('invalidPricing')]
     public function test_it_rejects_ambiguous_prices(array $overrides): void
     {
         $data = array_replace_recursive($this->snapshot(), $overrides);
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new ClaudeSubscriptionPricing)->parse(json_encode($data, JSON_THROW_ON_ERROR));
     }
 
+    #[Test]
     public function test_the_public_page_produces_the_same_prices_as_json(): void
     {
         $parser = new ClaudeSubscriptionPricing;
@@ -76,13 +81,13 @@ class ClaudeSubscriptionPricingTest extends TestCase
             <span data-plan="team_monthly_per_seat">$25</span>
             HTML);
 
-        $this->assertSame($parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR)), $actual);
+        Assert::same($actual, $parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR)));
     }
 
+    #[Test]
     public function test_a_monthly_equivalent_cannot_replace_the_annual_payment(): void
     {
-        $this->expectException(UnexpectedValueException::class);
-        $this->expectExceptionMessage('pro_annual');
+        Expect::exception(UnexpectedValueException::class)->withMessageContaining('pro_annual');
         (new ClaudeSubscriptionPricing)->parseFallback(<<<'HTML'
             <p data-plan="pro_annual" data-plan-field="amount_per_month">$17</p>
             <span data-plan="pro_monthly">$20</span>
@@ -91,10 +96,10 @@ class ClaudeSubscriptionPricingTest extends TestCase
             HTML);
     }
 
+    #[Test]
     public function test_it_does_not_choose_between_duplicate_page_prices(): void
     {
-        $this->expectException(UnexpectedValueException::class);
-        $this->expectExceptionMessage('Неоднозначная цена');
+        Expect::exception(UnexpectedValueException::class)->withMessageContaining('Неоднозначная цена');
         (new ClaudeSubscriptionPricing)->parseFallback('<p data-plan="pro_monthly">$20</p><p data-plan="pro_monthly">$21</p>');
     }
 }

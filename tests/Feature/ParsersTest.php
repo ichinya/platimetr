@@ -23,20 +23,21 @@ use App\Parsers\Services\GeminiPricing;
 use App\Parsers\Services\SunoUsagePlans;
 use App\Parsers\Support\ServicePricing;
 use Dom\HTMLDocument;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
+use Testo\Assert;
+use Testo\Test;
 use Tests\TestCase;
 
+#[RefreshDatabase]
 class ParsersTest extends TestCase
 {
-    use RefreshDatabase;
-
     private const PAGE = '/admin/page/parsers';
 
     private const CHECK = '/admin/parsers/suno.usage-plans/check';
@@ -79,10 +80,8 @@ class ParsersTest extends TestCase
         }
         JSON;
 
-    protected function setUp(): void
+    protected function setUpLaravel(): void
     {
-        parent::setUp();
-
         Http::preventStrayRequests();
     }
 
@@ -109,37 +108,40 @@ class ParsersTest extends TestCase
         ], JSON_THROW_ON_ERROR);
     }
 
+    #[Test]
     public function test_parser_page_and_download_are_restricted_to_administrators(): void
     {
         Http::fake();
-        $this->get(self::PAGE)->assertRedirectToRoute('moonshine.login');
-        $this->post(self::ALTYN_CHECK)->assertRedirectToRoute('moonshine.login');
+        $this->page(self::PAGE)->assertRedirect(route('moonshine.login'));
+        $this->post(self::ALTYN_CHECK)->assertRedirect(route('moonshine.login'));
         $this->actingAs(User::factory()->create(), 'web')
             ->post(self::CHECK)
-            ->assertRedirectToRoute('moonshine.login');
-        $this->post(self::ALTYN_CHECK)->assertRedirectToRoute('moonshine.login');
+            ->assertRedirect(route('moonshine.login'));
+        $this->post(self::ALTYN_CHECK)->assertRedirect(route('moonshine.login'));
         Http::assertNothingSent();
         $this->assertDatabaseCount('parser_runs', 0);
     }
 
+    #[Test]
     public function test_one_service_card_contains_both_altyn_sources_and_their_own_actions(): void
     {
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
-        $page = $this->get(self::PAGE)->assertOk();
+        $page = $this->page(self::PAGE)->assertOk();
         $document = HTMLDocument::createFromString($page->getContent(), LIBXML_NOERROR, 'UTF-8');
         $card = $document->querySelector('article#parsers-altyn');
 
-        $this->assertNotNull($card);
-        $this->assertSame('Алтын', $card->querySelector('h2')->textContent);
-        $this->assertCount(1, $document->querySelectorAll('form[action$="'.self::ALTYN_CHECK.'"]'));
-        $this->assertCount(2, $card->querySelectorAll('.badge-status'));
+        Assert::notNull($card);
+        Assert::same($card->querySelector('h2')->textContent, 'Алтын');
+        Assert::count($document->querySelectorAll('form[action$="'.self::ALTYN_CHECK.'"]'), 1);
+        Assert::count($card->querySelectorAll('.badge-status'), 2);
         foreach (['altyn.card-rules', 'altyn.card-terms'] as $key) {
-            $this->assertNotNull($card->querySelector('form[action$="/admin/parsers/'.$key.'/check"]'));
-            $this->assertNotNull($card->querySelector('a[href$="?history='.$key.'#parser-history"]'));
+            Assert::notNull($card->querySelector('form[action$="/admin/parsers/'.$key.'/check"]'));
+            Assert::notNull($card->querySelector('a[href$="?history='.$key.'#parser-history"]'));
         }
         $page->assertSeeText('Проверить всё')->assertDontSee('/admin/parsers/services/suno/check');
     }
 
+    #[Test]
     public function test_checking_a_service_runs_only_its_registered_sources_and_returns_to_its_card(): void
     {
         $this->fakeAltynSources();
@@ -150,7 +152,7 @@ class ParsersTest extends TestCase
         $this->post(self::ALTYN_CHECK, ['keys' => ['suno.usage-plans']])
             ->assertRedirect(self::PAGE.'#parsers-altyn');
 
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Успешно проверено 2 из 2.');
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Успешно проверено 2 из 2.');
         $this->assertDatabaseCount('parser_runs', 2);
         foreach (['altyn.card-rules', 'altyn.card-terms'] as $key) {
             $this->assertDatabaseHas('parser_runs', ['parser_key' => $key, 'origin' => 'admin', 'status' => 'baseline']);
@@ -158,6 +160,7 @@ class ParsersTest extends TestCase
         Http::assertSentCount(6);
     }
 
+    #[Test]
     public function test_unavailable_rules_do_not_block_the_card_terms_or_hide_the_failure(): void
     {
         $this->fakeAltynSources(rulesStatus: 503);
@@ -165,13 +168,14 @@ class ParsersTest extends TestCase
 
         $this->post(self::ALTYN_CHECK)->assertRedirect(self::PAGE.'#parsers-altyn');
 
-        $this->get(self::PAGE)->assertOk()
+        $this->page(self::PAGE)->assertOk()
             ->assertSeeTextInOrder(['Успешно проверено 1 из 2.', 'С ошибками — 1.', 'Правила карты и подписок', 'HTTP 503', 'Условия виртуальной карты USD', 'Первая загрузка']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => AltynCardRules::KEY, 'status' => 'failed']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline']);
         Http::assertSentCount(6);
     }
 
+    #[Test]
     public function test_group_check_skips_a_busy_source_and_reports_it_separately(): void
     {
         $this->fakeAltynSources();
@@ -181,17 +185,18 @@ class ParsersTest extends TestCase
             $this->post(self::ALTYN_CHECK)->assertRedirect(self::PAGE.'#parsers-altyn');
         });
 
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Уже выполняются — 1.')
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Уже выполняются — 1.')
             ->assertSeeText('Этот парсер уже выполняет проверку.');
         $this->assertDatabaseMissing('parser_runs', ['parser_key' => AltynCardRules::KEY]);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline']);
         Http::assertSentCount(5);
     }
 
+    #[Test]
     public function test_nested_parsers_keep_their_history_keys_and_service_groups(): void
     {
         $registry = app(ParserRegistry::class);
-        $this->assertSame([], $registry->errors());
+        Assert::same($registry->errors(), []);
         $groups = $registry->byService();
         $services = [
             'claude' => 'claude.subscription-pricing', 'chatgpt' => 'codex.pricing',
@@ -201,35 +206,37 @@ class ParsersTest extends TestCase
             'runway' => 'runway.pricing', 'suno' => 'suno.usage-plans',
         ];
         foreach ($services as $slug => $key) {
-            $this->assertInstanceOf(CatalogParser::class, $registry->find($key));
-            $this->assertSame($registry->find($key), $groups[$slug][$key]);
+            Assert::instanceOf($registry->find($key), CatalogParser::class);
+            Assert::same($groups[$slug][$key], $registry->find($key));
         }
 
-        $this->assertInstanceOf(LocalParser::class, $groups['boloto']['boloto.catalog']);
-        $this->assertInstanceOf(MerchantParser::class, $groups['boloto']['boloto.catalog']);
-        $this->assertInstanceOf(MerchantParser::class, $groups['lachuga']['lachuga.catalog']);
-        $this->assertNotInstanceOf(LocalParser::class, $groups['lachuga']['lachuga.catalog']);
-        $this->assertInstanceOf(AltynCardRules::class, $groups['altyn']['altyn.card-rules']);
-        $this->assertInstanceOf(AltynCardTerms::class, $groups['altyn']['altyn.card-terms']);
-        $this->assertInstanceOf(CbrUsdRate::class, $groups['usd-rub']['cbr.usd']);
+        Assert::instanceOf($groups['boloto']['boloto.catalog'], LocalParser::class);
+        Assert::instanceOf($groups['boloto']['boloto.catalog'], MerchantParser::class);
+        Assert::instanceOf($groups['lachuga']['lachuga.catalog'], MerchantParser::class);
+        Assert::false($groups['lachuga']['lachuga.catalog'] instanceof LocalParser);
+        Assert::instanceOf($groups['altyn']['altyn.card-rules'], AltynCardRules::class);
+        Assert::instanceOf($groups['altyn']['altyn.card-terms'], AltynCardTerms::class);
+        Assert::instanceOf($groups['usd-rub']['cbr.usd'], CbrUsdRate::class);
         $this->assertDatabaseCount('parser_runs', 0);
         Http::assertNothingSent();
     }
 
+    #[Test]
     public function test_discovery_works_before_the_first_run_and_links_the_service_by_slug(): void
     {
-        $this->assertInstanceOf(SunoUsagePlans::class, app(ParserRegistry::class)->find('suno.usage-plans'));
+        Assert::instanceOf(app(ParserRegistry::class)->find('suno.usage-plans'), SunoUsagePlans::class);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
-        $this->get('/admin')->assertOk()->assertSeeText('Парсеры')->assertSee(self::PAGE);
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Не найден в каталоге');
+        $this->page('/admin')->assertOk()->assertSeeText('Парсеры')->assertSee(self::PAGE);
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Не найден в каталоге');
         Product::factory()->create(['name' => 'Музыка Suno', 'slug' => 'suno']);
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Тарифы Suno')
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Тарифы Suno')
             ->assertSeeText('Музыка Suno')->assertSeeText('Ожидает проверки')
             ->assertSeeText('Проверить сейчас')->assertDontSee('type="file"', false)
             ->assertSee(SunoUsagePlans::SOURCE)->assertSee(self::CHECK);
         $this->assertDatabaseCount('parser_runs', 0);
     }
 
+    #[Test]
     public function test_changed_data_has_a_different_timestamp_from_a_check_and_survives_a_failure(): void
     {
         Http::fakeSequence(SunoUsagePlans::SOURCE)
@@ -242,9 +249,9 @@ class ParsersTest extends TestCase
         $product = Product::factory()->create(['slug' => 'suno']);
         $plan = ProductPlan::factory()->for($product)->create(['name' => 'Pro', 'price_cents' => 999]);
 
-        $this->travelTo(Carbon::parse('2026-12-01 10:00:00', 'UTC'));
+        Carbon::setTestNow(Carbon::parse('2026-12-01 10:00:00', 'UTC'));
         $this->post(self::CHECK)->assertRedirect(self::PAGE.'?history=suno.usage-plans');
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Изменений не было');
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Изменений не было');
         $this->travel(1)->hour();
         $this->post(self::CHECK)->assertRedirect();
         $this->travel(1)->hour();
@@ -252,21 +259,22 @@ class ParsersTest extends TestCase
         $this->travel(1)->hour();
         $this->post(self::CHECK)->assertRedirect();
 
-        $this->assertSame(['baseline', 'changed', 'unchanged', 'failed'], DB::table('parser_runs')->orderBy('id')->pluck('status')->all());
-        $this->assertSame(2, DB::table('parser_runs')->whereNotNull('snapshot')->count());
-        $this->assertStringNotContainsString('private raw data', DB::table('parser_runs')->value('snapshot'));
-        $this->assertSame(999, $plan->fresh()->price_cents);
-        $this->get(self::PAGE)->assertOk()
+        Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'changed', 'unchanged', 'failed']);
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 2);
+        Assert::string(DB::table('parser_runs')->value('snapshot'))->notContains('private raw data');
+        Assert::same($plan->fresh()->price_cents, 999);
+        $this->page(self::PAGE)->assertOk()
             ->assertSeeTextInOrder(['Последняя проверка', '01.12.2026 18:00:00', 'Последняя успешная', '01.12.2026 17:00:00', 'Изменение данных', '01.12.2026 16:00:00'])
             ->assertSeeText('Некорректный JSON');
-        $this->get(self::PAGE.'?history=suno.usage-plans')->assertOk()
+        $this->page(self::PAGE.'?history=suno.usage-plans')->assertOk()
             ->assertSeeText('suno.pro.month')->assertDontSeeText('suno.pro.year')->assertSeeText('Без изменений');
         $this->travel(1)->hour();
         $this->post(self::CHECK)->assertRedirect();
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Без изменений')->assertSeeText('01.12.2026 16:00:00');
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Без изменений')->assertSeeText('01.12.2026 16:00:00');
         Http::assertSentCount(5);
     }
 
+    #[Test]
     public function test_only_the_registered_source_can_supply_the_json(): void
     {
         Http::fake([SunoUsagePlans::SOURCE => Http::response($this->snapshot())]);
@@ -283,6 +291,7 @@ class ParsersTest extends TestCase
         $this->assertDatabaseHas('parser_runs', ['status' => 'baseline', 'origin' => 'admin', 'record_count' => 7]);
     }
 
+    #[Test]
     public function test_download_failures_are_logged_and_do_not_replace_the_last_successful_data(): void
     {
         Http::fakeSequence(SunoUsagePlans::SOURCE)
@@ -298,15 +307,16 @@ class ParsersTest extends TestCase
         foreach (['HTTP 302', 'HTTP 429', 'Не удалось подключиться', 'пустой ответ', 'превышает 2 МБ'] as $message) {
             $this->post(self::CHECK)->assertRedirect();
             $entry = DB::table('parser_runs')->latest('id')->first();
-            $this->assertSame('failed', $entry->status);
-            $this->assertStringContainsString($message, $entry->error);
-            $this->assertNull($entry->snapshot);
+            Assert::same($entry->status, 'failed');
+            Assert::string($entry->error)->contains($message);
+            Assert::null($entry->snapshot);
         }
         $this->post(self::CHECK)->assertRedirect();
-        $this->assertSame('unchanged', DB::table('parser_runs')->latest('id')->value('status'));
-        $this->assertSame(1, DB::table('parser_runs')->whereNotNull('snapshot')->count());
+        Assert::same(DB::table('parser_runs')->latest('id')->value('status'), 'unchanged');
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
     }
 
+    #[Test]
     public function test_parallel_checks_skip_the_download_while_the_same_parser_is_running(): void
     {
         $this->fakeServicePrices();
@@ -359,6 +369,7 @@ class ParsersTest extends TestCase
         }
     }
 
+    #[Test]
     public function test_the_scheduler_and_console_fetch_the_same_source_and_share_the_history(): void
     {
         $this->fakeServicePrices();
@@ -383,30 +394,30 @@ class ParsersTest extends TestCase
         $this->assertDatabaseCount('product_plans', 48);
         $this->assertDatabaseCount('plan_terms', 74);
         $this->assertDatabaseCount('sources', 23);
-        $this->assertSame(61, ProductPlan::where('channel', 'feed')->count());
-        $this->assertSame(74, ProductPlan::where('is_published', true)->count());
-        $catalog = $this->withoutVite()->get('/find')->assertOk()->viewData('products')->keyBy('slug');
-        $this->assertCount(4, $catalog['claude']['plans']);
-        $this->assertCount(6, $catalog['chatgpt']['plans']);
-        $this->assertCount(7, $catalog['suno']['plans']);
-        $this->assertSame('0.00', $catalog['chatgpt']['plans']->firstWhere('name', 'Free')['amount']);
-        $this->assertSame('96.00', $catalog['suno']['plans']->firstWhere('name', 'Pro (год)')['amount']);
+        Assert::same(ProductPlan::where('channel', 'feed')->count(), 61);
+        Assert::same(ProductPlan::where('is_published', true)->count(), 74);
+        $catalog = $this->withoutVite()->page('/find')->assertOk()->viewData('products')->keyBy('slug');
+        Assert::count($catalog['claude']['plans'], 4);
+        Assert::count($catalog['chatgpt']['plans'], 6);
+        Assert::count($catalog['suno']['plans'], 7);
+        Assert::same($catalog['chatgpt']['plans']->firstWhere('name', 'Free')['amount'], '0.00');
+        Assert::same($catalog['suno']['plans']->firstWhere('name', 'Pro (год)')['amount'], '96.00');
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x']);
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x-1m']);
-        $this->assertArrayNotHasKey('referenceInvoice', $catalog['claude']['plans']->firstWhere('name', 'Max'));
-        $this->assertSame(['EUR' => 900], $catalog['suno']['plans']->firstWhere('name', 'Pro')['regionalPrices']);
-        $this->assertSame(['EUR' => 8640], $catalog['suno']['plans']->firstWhere('name', 'Pro (год)')['regionalPrices']);
+        Assert::array($catalog['claude']['plans']->firstWhere('name', 'Max'))->doesNotHaveKeys('referenceInvoice');
+        Assert::same($catalog['suno']['plans']->firstWhere('name', 'Pro')['regionalPrices'], ['EUR' => 900]);
+        Assert::same($catalog['suno']['plans']->firstWhere('name', 'Pro (год)')['regionalPrices'], ['EUR' => 8640]);
         $this->assertPublishedPlanPrice('claude', 'max', 10000);
         $this->assertPublishedPlanPrice('claude', 'pro-1y', 20000, 12);
         $this->assertPublishedPlanPrice('suno', 'pro-1y', 9600, 12);
         $this->assertPublishedPlanPrice('chatgpt', 'free', 0);
         $this->assertPublishedPlanPrice('chatgpt', 'plus', 2000);
-        $this->assertTrue(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
+        Assert::true(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
         $this->assertDatabaseCount('card_plans', 6);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'official', 'currency' => 'USD']);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'currency' => 'USD']);
         $runs = DB::table('parser_runs')->where('origin', 'schedule')->orderBy('id')->pluck('parser_key')->all();
-        $this->assertSame(['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd'], array_slice($runs, 12));
+        Assert::same(array_slice($runs, 12), ['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd']);
         $count = DB::table('plan_prices')->count();
         $this->artisan('parsers:sync')->assertSuccessful();
         $this->assertDatabaseCount('plan_prices', $count);
@@ -415,9 +426,10 @@ class ParsersTest extends TestCase
         $this->assertDatabaseCount('sources', 23);
         Http::assertSentCount(21);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
-        $this->get(self::PAGE.'?history=suno.usage-plans')->assertOk()->assertSeeText('По расписанию');
+        $this->page(self::PAGE.'?history=suno.usage-plans')->assertOk()->assertSeeText('По расписанию');
     }
 
+    #[Test]
     public function test_codex_checks_both_sources_and_keeps_regional_prices_separate_from_usd(): void
     {
         Http::fakeSequence(CodexPricing::SOURCE)
@@ -434,7 +446,7 @@ class ParsersTest extends TestCase
         $plan = ProductPlan::factory()->for($product)->create(['name' => 'Plus', 'price_cents' => 1900]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $history = self::PAGE.'?history=codex.pricing';
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Тарифы Codex')->assertSeeText('ChatGPT / Codex')
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Тарифы Codex')->assertSeeText('ChatGPT / Codex')
             ->assertSee(CodexPricing::SOURCE)->assertSee(CodexPricing::REFERENCE);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://chatgpt.com/ru-RU/codex/pricing/'
@@ -446,24 +458,25 @@ class ParsersTest extends TestCase
             'source_url' => CodexPricing::SOURCE, 'reference_url' => CodexPricing::REFERENCE, 'record_count' => 6,
         ]);
         $prices = json_decode(DB::table('parser_runs')->value('snapshot'), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertSame(2000, $prices['chatgpt.plus.month']['amount_minor']);
-        $this->assertSame('USD', $prices['chatgpt.plus.month']['currency']);
-        $this->assertSame('EUR', $prices['chatgpt.plus.month']['page_price']['currency']);
-        $this->assertSame(2300, $prices['chatgpt.plus.month']['page_price']['amount_minor']);
-        $this->assertTrue($prices['chatgpt.pro_100.month']['page_price']['is_minimum']);
-        $this->assertNull($prices['chatgpt.pro_200.month']['page_price']);
-        $this->assertSame(50000, $prices['chatgpt.pro_500.month']['amount_minor']);
+        Assert::same($prices['chatgpt.plus.month']['amount_minor'], 2000);
+        Assert::same($prices['chatgpt.plus.month']['currency'], 'USD');
+        Assert::same($prices['chatgpt.plus.month']['page_price']['currency'], 'EUR');
+        Assert::same($prices['chatgpt.plus.month']['page_price']['amount_minor'], 2300);
+        Assert::true($prices['chatgpt.pro_100.month']['page_price']['is_minimum']);
+        Assert::null($prices['chatgpt.pro_200.month']['page_price']);
+        Assert::same($prices['chatgpt.pro_500.month']['amount_minor'], 50000);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
-        $this->get($history)->assertOk()->assertSeeText('HTTP 503');
+        $this->page($history)->assertOk()->assertSeeText('HTTP 503');
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
-        $this->assertSame(['baseline', 'failed', 'unchanged', 'changed'], DB::table('parser_runs')->orderBy('id')->pluck('status')->all());
-        $this->assertSame(2, DB::table('parser_runs')->whereNotNull('snapshot')->count());
-        $this->get($history)->assertOk()->assertSeeText('chatgpt.plus.month')->assertSeeText('learn.chatgpt.com');
-        $this->assertSame(1900, $plan->fresh()->price_cents);
+        Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'failed', 'unchanged', 'changed']);
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 2);
+        $this->page($history)->assertOk()->assertSeeText('chatgpt.plus.month')->assertSeeText('learn.chatgpt.com');
+        Assert::same($plan->fresh()->price_cents, 1900);
         Http::assertSentCount(8);
     }
 
+    #[Test]
     public function test_a_change_only_to_a_local_price_is_published_without_changing_usd_or_creating_a_plan(): void
     {
         Product::factory()->create(['slug' => 'suno']);
@@ -474,16 +487,17 @@ class ParsersTest extends TestCase
         $parser = app(SunoUsagePlans::class);
         $runner->check($parser, 'schedule');
         $plan = ProductPlan::where('slug', 'pro')->firstOrFail();
-        $this->assertSame(['EUR' => 900], $plan->regional_prices);
+        Assert::same($plan->regional_prices, ['EUR' => 900]);
 
         $result = $runner->check($parser, 'schedule');
-        $this->assertSame('changed', $result['status']);
-        $this->assertFalse($result['sync']['error']);
-        $this->assertSame(['EUR' => 925], $plan->refresh()->regional_prices);
-        $this->assertSame(1000, $plan->price_cents);
+        Assert::same($result['status'], 'changed');
+        Assert::false($result['sync']['error']);
+        Assert::same($plan->refresh()->regional_prices, ['EUR' => 925]);
+        Assert::same($plan->price_cents, 1000);
         $this->assertDatabaseCount('plan_terms', 7);
     }
 
+    #[Test]
     public function test_the_admin_can_edit_a_synchronized_free_plan_without_changing_its_zero_price(): void
     {
         Product::factory()->create(['slug' => 'suno']);
@@ -494,14 +508,15 @@ class ParsersTest extends TestCase
         $this->putJson('/admin/resource/product-plan-resource/crud/'.$free->id, [
             'name' => 'Бесплатный', 'price_usd' => '0.00', 'product_id' => $free->product_id,
             'source_id' => $free->source_id, 'period' => $free->period, 'is_published' => 0,
-        ])->assertSuccessful();
+        ])->assertOk();
         $this->artisan('parsers:sync', ['key' => 'suno.usage-plans'])->assertSuccessful();
         $this->assertDatabaseCount('plan_terms', 7);
-        $this->assertSame('Бесплатный', $free->refresh()->name);
-        $this->assertSame(0, $free->price_cents);
-        $this->assertFalse($free->is_published);
+        Assert::same($free->refresh()->name, 'Бесплатный');
+        Assert::same($free->price_cents, 0);
+        Assert::false($free->is_published);
     }
 
+    #[Test]
     public function test_local_codex_checks_require_both_files_and_never_request_the_site(): void
     {
         Http::fake();
@@ -515,6 +530,7 @@ class ParsersTest extends TestCase
         Http::assertNothingSent();
     }
 
+    #[Test]
     public function test_claude_prefers_us_json_and_tracks_the_fallback_without_reporting_a_price_change(): void
     {
         Http::fakeSequence(ClaudeSubscriptionPricing::SOURCE)
@@ -531,7 +547,7 @@ class ParsersTest extends TestCase
         Product::factory()->create(['name' => 'Сервис Claude', 'slug' => 'claude']);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $history = self::PAGE.'?history=claude.subscription-pricing';
-        $this->get(self::PAGE)->assertOk()->assertSeeText('Тарифы Claude')
+        $this->page(self::PAGE)->assertOk()->assertSeeText('Тарифы Claude')
             ->assertSeeText('Сервис Claude')->assertSee(ClaudeSubscriptionPricing::SOURCE);
         $this->post(self::CLAUDE_CHECK)->assertRedirect($history);
         Http::assertSentCount(1);
@@ -548,14 +564,15 @@ class ParsersTest extends TestCase
         $this->assertDatabaseHas('parser_runs', [
             'status' => 'unchanged', 'source_url' => ClaudeSubscriptionPricing::PRICING_PAGE, 'snapshot' => null,
         ]);
-        $this->get($history)->assertOk()->assertSeeText('HTTP 403')
+        $this->page($history)->assertOk()->assertSeeText('HTTP 403')
             ->assertSee(ClaudeSubscriptionPricing::PRICING_PAGE)->assertSeeText('Без изменений');
         $this->post(self::CLAUDE_CHECK)->assertRedirect($history);
-        $this->get(self::PAGE)->assertOk()->assertDontSeeText('HTTP 403');
-        $this->get($history)->assertOk()->assertSeeText('claude.pro.month')->assertSeeText('Данные изменились');
+        $this->page(self::PAGE)->assertOk()->assertDontSeeText('HTTP 403');
+        $this->page($history)->assertOk()->assertSeeText('claude.pro.month')->assertSeeText('Данные изменились');
         Http::assertSentCount(4);
     }
 
+    #[Test]
     public function test_claude_regional_data_or_an_unusable_fallback_cannot_overwrite_the_us_snapshot(): void
     {
         Http::fakeSequence(ClaudeSubscriptionPricing::SOURCE)
@@ -568,11 +585,12 @@ class ParsersTest extends TestCase
         for ($i = 0; $i < 4; $i++) {
             $this->post(self::CLAUDE_CHECK)->assertRedirect();
         }
-        $this->assertSame(['baseline', 'failed', 'failed', 'unchanged'], DB::table('parser_runs')->orderBy('id')->pluck('status')->all());
-        $this->assertSame(1, DB::table('parser_runs')->whereNotNull('snapshot')->count());
+        Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'failed', 'failed', 'unchanged']);
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
         Http::assertSentCount(5);
     }
 
+    #[Test]
     public function test_rechecking_a_local_snapshot_offline_records_no_changes(): void
     {
         Http::fake();
@@ -581,6 +599,6 @@ class ParsersTest extends TestCase
         $this->artisan('parsers:check', $args)->assertSuccessful();
         $this->artisan('parsers:check', $args)->assertSuccessful();
         Http::assertNothingSent();
-        $this->assertSame(['baseline', 'unchanged'], DB::table('parser_runs')->where('origin', 'cli')->orderBy('id')->pluck('status')->all());
+        Assert::same(DB::table('parser_runs')->where('origin', 'cli')->orderBy('id')->pluck('status')->all(), ['baseline', 'unchanged']);
     }
 }

@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Parsers\Services\CodexPricing;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Testo\Assert;
+use Testo\Data\DataProvider;
+use Testo\Expect;
+use Testo\Test;
 use UnexpectedValueException;
 
-class CodexPricingTest extends TestCase
+class CodexPricingTest
 {
     private const PAGE = <<<'HTML'
         <script id="classic-page-data" type="application/json">
@@ -35,20 +37,21 @@ class CodexPricingTest extends TestCase
         <PricingCard name="Business" price="$25" interval="/ user / month"></PricingCard>
         MDX;
 
+    #[Test]
     public function test_it_matches_usd_cards_by_name_and_expands_the_individual_pro_tiers(): void
     {
         $parser = new CodexPricing;
         $records = $parser->applyReference($parser->parse(self::PAGE), self::REFERENCE);
 
-        $this->assertSame([
+        Assert::same(array_keys($records), [
             'chatgpt.free.free', 'chatgpt.go.month', 'chatgpt.plus.month',
             'chatgpt.pro_100.month', 'chatgpt.pro_200.month', 'chatgpt.pro_500.month',
-        ], array_keys($records));
-        $this->assertSame(0, $records['chatgpt.free.free']['amount_minor']);
-        $this->assertNull($records['chatgpt.free.free']['period']);
-        $this->assertSame(825, $records['chatgpt.go.month']['amount_minor']);
-        $this->assertSame(20000, $records['chatgpt.pro_200.month']['amount_minor']);
-        $this->assertSame('P1M', $records['chatgpt.pro_500.month']['period']);
+        ]);
+        Assert::same($records['chatgpt.free.free']['amount_minor'], 0);
+        Assert::null($records['chatgpt.free.free']['period']);
+        Assert::same($records['chatgpt.go.month']['amount_minor'], 825);
+        Assert::same($records['chatgpt.pro_200.month']['amount_minor'], 20000);
+        Assert::same($records['chatgpt.pro_500.month']['period'], 'P1M');
     }
 
     /** @return array<string, array{string, string}> */
@@ -69,10 +72,11 @@ class CodexPricingTest extends TestCase
         ];
     }
 
+    #[Test]
     #[DataProvider('invalidPages')]
     public function test_ambiguous_cards_do_not_produce_prices(string $find, string $replace): void
     {
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         (new CodexPricing)->parse(str_replace($find, $replace, self::PAGE));
     }
 
@@ -91,12 +95,13 @@ class CodexPricingTest extends TestCase
         ];
     }
 
+    #[Test]
     #[DataProvider('invalidReferences')]
     public function test_incomplete_or_conflicting_usd_sources_require_review(string $find, string $replace): void
     {
         $parser = new CodexPricing;
         $records = $parser->parse(self::PAGE);
-        $this->expectException(UnexpectedValueException::class);
+        Expect::exception(UnexpectedValueException::class);
         $parser->applyReference($records, str_replace($find, $replace, self::REFERENCE));
     }
 }

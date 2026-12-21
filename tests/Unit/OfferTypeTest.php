@@ -6,10 +6,11 @@ namespace Tests\Unit;
 
 use App\Domains\Merchants\MerchantService;
 use App\Domains\Merchants\OfferType;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
+use Testo\Assert;
+use Testo\Data\DataProvider;
+use Testo\Test;
 
-final class OfferTypeTest extends TestCase
+final class OfferTypeTest
 {
     /** @return array<string,array{string,OfferType,?MerchantService}> */
     public static function offers(): array
@@ -24,14 +25,15 @@ final class OfferTypeTest extends TestCase
         ];
     }
 
+    #[Test]
     #[DataProvider('offers')]
     public function test_only_standalone_services_are_grouped_as_services(string $title, OfferType $expected, ?MerchantService $service): void
     {
         $type = OfferType::classify($title);
-        $this->assertSame($expected, $type);
-        $this->assertSame($service, MerchantService::forOffer([
+        Assert::same($type, $expected);
+        Assert::same(MerchantService::forOffer([
             'access' => $type->value,
             'kycIncluded' => $type->includesKyc($title),
-        ]));
+        ]), $service);
     }
 }

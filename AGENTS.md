@@ -139,18 +139,19 @@ Before relying on a package's API, confirm its installed version:
 - If you have modified any PHP files, you must run `vendor/bin/pint --dirty --format agent` before finalizing changes to ensure your code matches the project's expected style.
 - Do not run `vendor/bin/pint --test --format agent`, simply run `vendor/bin/pint --format agent` to fix any formatting issues.
 
-=== phpunit/core rules ===
+=== laratesto/core rules ===
 
-# PHPUnit
+# LaraTesto
 
-- This project uses PHPUnit. Create tests with `php artisan make:test --phpunit {name}`.
-- Do not include the test suite directory in `{name}`. Use `SomeFeatureTest`, not `Feature/SomeFeatureTest`.
+- Use Testo's `#[Test]` and `Assert::same($actual, $expected)`. Use `Testo\Data\DataProvider` for parameterized cases.
+- Feature tests extend `Tests\TestCase`. Use `#[RefreshDatabase]` from `Laratesto\Attribute` for database tests and `setUpLaravel()` for per-test setup.
+- Unit tests run without the Laravel application. Keep the JavaScript payment scenarios in `tests/Unit/payment-examples.mjs` so Testo runs each through Node.js.
 - Read the `testing-best-practices` skill for guidance on coverage, naming, structure, dependency isolation, and review.
 
 ## Running Tests
 
-- Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `php artisan test --compact`.
+- Run `composer test` to start the isolated MySQL test service and run both suites. Use `composer test -- --path=tests/Feature/ParsersTest.php` to target one file.
 - Rerun a test after each change to it.
-- Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
+- Use `php vendor/bin/testo run --suite=Unit` or `php artisan test --filter=testName` for focused runs.
 
 </laravel-boost-guidelines>

@@ -7,54 +7,56 @@ namespace Tests\Feature;
 use App\Parsers\Cards\AltynCardSnapshot;
 use App\Parsers\ParserRunner;
 use App\Parsers\Rates\CbrUsdRate;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
+use Testo\Assert;
+use Testo\Test;
 use Tests\TestCase;
 
+#[RefreshDatabase]
 class CbrUsdRateTest extends TestCase
 {
-    use RefreshDatabase;
-
     private string $xml;
 
-    protected function setUp(): void
+    protected function setUpLaravel(): void
     {
-        parent::setUp();
         $this->withoutVite();
-        $this->travelTo(Carbon::parse('2026-12-18 21:15:00', 'UTC'));
+        Carbon::setTestNow(Carbon::parse('2026-12-18 21:15:00', 'UTC'));
         $this->xml = file_get_contents(__DIR__.'/../Fixtures/cbr-usd.xml');
         Http::preventStrayRequests();
     }
 
+    #[Test]
     public function test_both_calculators_and_the_admin_use_the_same_estimated_altyn_rate(): void
     {
         Http::fake([CbrUsdRate::SOURCE.'*' => Http::response($this->xml)]);
-        $this->get('/find')->assertViewHas('altynRate', null);
+        $this->page('/find')->assertViewHas('altynRate', null);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->post('/admin/parsers/cbr.usd/check')->assertRedirect('/admin/page/parsers?history=cbr.usd');
         Http::assertSent(fn (Request $request): bool => $request->url() === CbrUsdRate::SOURCE.'?date_req=19/12/2026'
             && $request->hasHeader('Accept', 'application/xml'));
-        $this->get('/admin/page/parsers?history=cbr.usd')->assertOk()->assertSeeText('USD / RUB')
-            ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,32 ₽/$')
-            ->assertDontSeeText('3,45%');
-        $response = $this->get('/find')->assertOk();
+        $this->page('/admin/page/parsers?history=cbr.usd')->assertOk()->assertSeeText('USD / RUB')
+            ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,37 ₽/$')
+            ->assertDontSeeText('3,5%');
+        $response = $this->page('/find')->assertOk();
         $quote = $response->viewData('altynRate');
         $rates = $response->viewData('exchangeRates');
-        $this->assertSame(834458, $quote['cbr_units']);
-        $this->assertSame(641496, $rates['SGD']['rub_ten_thousandths']);
-        $this->assertSame(788485, $rates['SEK']['rub_ten_thousandths']);
-        $this->assertSame(10, $rates['SEK']['nominal']);
-        $this->assertArrayNotHasKey('markup_percent', $quote);
-        $this->assertSame(8632, $quote['kopecks']);
-        $this->assertSame('19.12.2026', $quote['effective_on']);
-        $this->get('/tools')->assertOk()->assertViewHas('altynRate', $quote)->assertViewHas('exchangeRates', $rates);
+        Assert::same($quote['cbr_units'], 834458);
+        Assert::same($rates['SGD']['rub_ten_thousandths'], 641496);
+        Assert::same($rates['SEK']['rub_ten_thousandths'], 788485);
+        Assert::same($rates['SEK']['nominal'], 10);
+        Assert::array($quote)->doesNotHaveKeys('markup_percent');
+        Assert::same($quote['kopecks'], 8637);
+        Assert::same($quote['effective_on'], '19.12.2026');
+        $this->page('/tools')->assertOk()->assertViewHas('altynRate', $quote)->assertViewHas('exchangeRates', $rates);
         Http::assertSentCount(1);
     }
 
+    #[Test]
     public function test_repeated_weekend_quote_and_errors_preserve_the_last_online_rate(): void
     {
         Http::fakeSequence(CbrUsdRate::SOURCE.'*')
@@ -63,19 +65,20 @@ class CbrUsdRateTest extends TestCase
         $runner = app(ParserRunner::class);
         $parser = app(CbrUsdRate::class);
         $card = app(AltynCardSnapshot::class);
-        $this->assertSame('baseline', $runner->check($parser, 'schedule')['status']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
         $this->travel(1)->day();
-        $this->assertSame('unchanged', $runner->check($parser, 'schedule')['status']);
-        $this->assertNull(DB::table('parser_runs')->latest('id')->value('snapshot'));
+        Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
+        Assert::null(DB::table('parser_runs')->latest('id')->value('snapshot'));
         $runner->check($parser, 'cli', str_replace('83,4458', '95,0000', $this->xml));
-        $this->assertSame('failed', $runner->check($parser, 'schedule')['status']);
-        $this->assertSame('19.12.2026', $card->rateEstimate()['effective_on']);
-        $this->assertSame(8632, $card->rateEstimate()['kopecks']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        Assert::same($card->rateEstimate()['effective_on'], '19.12.2026');
+        Assert::same($card->rateEstimate()['kopecks'], 8637);
         $this->travel(2)->days();
-        $this->assertSame('changed', $runner->check($parser, 'schedule')['status']);
-        $this->assertSame(8616, $card->rateEstimate()['kopecks']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
+        Assert::same($card->rateEstimate()['kopecks'], 8621);
     }
 
+    #[Test]
     public function test_invalid_or_future_quotes_do_not_produce_an_estimate(): void
     {
         $invalid = [
@@ -95,8 +98,8 @@ class CbrUsdRateTest extends TestCase
         foreach ($invalid as $xml) {
             $sequence->push($xml);
             $result = app(ParserRunner::class)->check(app(CbrUsdRate::class), 'schedule');
-            $this->assertSame('failed', $result['status']);
+            Assert::same($result['status'], 'failed');
         }
-        $this->assertNull(app(AltynCardSnapshot::class)->rateEstimate());
+        Assert::null(app(AltynCardSnapshot::class)->rateEstimate());
     }
 }

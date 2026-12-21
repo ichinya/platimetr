@@ -1,23 +1,59 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests;
 
 use App\Domains\Pricing\PriceHistory;
-use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Seeder;
+use Illuminate\Http\Request;
+use Laratesto\Testing\LaravelResponse;
+use Laratesto\Testing\LaravelTestCase;
 use LogicException;
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
+use Testo\Assert;
 
-abstract class TestCase extends BaseTestCase
+abstract class TestCase extends LaravelTestCase
 {
-    public function createApplication(): Application
+    public function setLaravelApplication(Application $application): void
     {
-        $app = parent::createApplication();
-        $db = $app['db']->connection();
-        if ($db->getDatabaseName() !== 'platimetr_testing' || $db->getConfig('username') !== 'platimetr_test') {
-            throw new LogicException('PHPUnit requires the isolated mysql-test database. Clear the Laravel config cache before running tests.');
+        $db = $application['db']->connection();
+        if (! $application->environment('testing') || $db->getDatabaseName() !== 'platimetr_testing'
+            || $db->getConfig('username') !== 'platimetr_test' || $db->getConfig('host') !== '127.0.0.1'
+            || (int) $db->getConfig('port') !== 13307 || $db->getConfig('unix_socket')) {
+            throw new LogicException('LaraTesto requires the isolated mysql-test database. Clear the Laravel config cache before running tests.');
         }
 
-        return $app;
+        parent::setLaravelApplication($application);
+    }
+
+    /** @param class-string<Seeder> $class */
+    protected function seed(string $class = DatabaseSeeder::class): void
+    {
+        $this->artisan('db:seed', ['--class' => $class, '--no-interaction' => true])->assertSuccessful();
+    }
+
+    protected function page(string $uri): PageResponse
+    {
+        return PageResponse::fromBaseResponse($this->get($uri)->response());
+    }
+
+    /** @param array<string, mixed> $data */
+    protected function putJson(string $uri, array $data): LaravelResponse
+    {
+        $request = Request::createFromBase(SymfonyRequest::create(
+            url($uri), 'PUT',
+            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            content: json_encode($data, JSON_THROW_ON_ERROR),
+        ));
+        $kernel = $this->app()->make(Kernel::class);
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+
+        return new LaravelResponse($response);
     }
 
     protected function assertPublishedPlanPrice(string $service, string $tariff, int $amount, ?int $months = null): void
@@ -31,9 +67,9 @@ abstract class TestCase extends BaseTestCase
             ->where('price.currency', 'USD')->where('price.market', '*');
 
         $row = $prices->select('price.amount_minor', 'term.months')->sole();
-        $this->assertSame($amount, $row->amount_minor, $service.'/'.$tariff);
+        Assert::same($row->amount_minor, $amount, $service.'/'.$tariff);
         if ($months !== null) {
-            $this->assertSame($months, $row->months);
+            Assert::same($row->months, $months);
         }
     }
 }

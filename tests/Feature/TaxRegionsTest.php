@@ -5,17 +5,20 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Pricing\TaxRegions;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Laratesto\Attribute\RefreshDatabase;
+use Testo\Assert;
+use Testo\Data\DataProvider;
+use Testo\Expect;
+use Testo\Test;
 use Tests\TestCase;
 use UnexpectedValueException;
 
+#[RefreshDatabase]
 class TaxRegionsTest extends TestCase
 {
-    use RefreshDatabase;
-
     private const array REGION = ['code' => 'SG', 'slug' => 'singapore', 'name' => 'Сингапур', 'currency' => 'SGD'];
 
     /** @return array<string,array{int|float|string}> */
@@ -28,6 +31,7 @@ class TaxRegionsTest extends TestCase
         ];
     }
 
+    #[Test]
     #[DataProvider('invalidRates')]
     public function test_invalid_tax_rate_rolls_back_the_whole_import(int|float|string $invalid): void
     {
@@ -38,8 +42,7 @@ class TaxRegionsTest extends TestCase
         $regions->sync();
         $this->travel(1)->day();
 
-        $this->expectException(UnexpectedValueException::class);
-        $this->expectExceptionMessage('Ставка налога для DE');
+        Expect::exception(UnexpectedValueException::class)->withMessageContaining('Ставка налога для DE');
         try {
             $regions->sync();
         } finally {
@@ -49,15 +52,15 @@ class TaxRegionsTest extends TestCase
         }
     }
 
+    #[Test]
     public function test_rate_cannot_be_closed_at_its_start_time(): void
     {
-        $this->freezeTime();
+        Carbon::setTestNow(now());
         File::partialMock()->shouldReceive('json')->andReturn([self::REGION + ['rate' => 9]], [self::REGION + ['rate' => 10]]);
         $regions = new TaxRegions;
         $regions->sync();
 
-        $this->expectException(UnexpectedValueException::class);
-        $this->expectExceptionMessage('Дата окончания ставки');
+        Expect::exception(UnexpectedValueException::class)->withMessageContaining('Дата окончания ставки');
         try {
             $regions->sync();
         } finally {
@@ -66,6 +69,7 @@ class TaxRegionsTest extends TestCase
         }
     }
 
+    #[Test]
     public function test_zero_and_full_rates_have_consecutive_periods_and_unknown_rate_ends_the_last_one(): void
     {
         File::partialMock()->shouldReceive('json')->andReturn(
@@ -79,8 +83,8 @@ class TaxRegionsTest extends TestCase
         $regions->sync();
 
         $rates = DB::table('tax_rates')->orderBy('effective_from')->get();
-        $this->assertSame([0, 1_000_000], $rates->pluck('rate_ppm')->all());
-        $this->assertSame($rates[0]->effective_to, $rates[1]->effective_from);
-        $this->assertGreaterThan($rates[1]->effective_from, $rates[1]->effective_to);
+        Assert::same($rates->pluck('rate_ppm')->all(), [0, 1_000_000]);
+        Assert::same($rates[1]->effective_from, $rates[0]->effective_to);
+        Assert::true($rates[1]->effective_to > $rates[1]->effective_from);
     }
 }

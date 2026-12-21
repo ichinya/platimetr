@@ -9,18 +9,21 @@ use App\Models\Source;
 use Database\Seeders\Examples\ExampleCatalogSeeder;
 use Database\Seeders\Examples\ExamplePlanSeeder;
 use Database\Seeders\Examples\PaymentExampleSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laratesto\Attribute\RefreshDatabase;
+use Testo\Assert;
+use Testo\Test;
 use Tests\TestCase;
 
+#[RefreshDatabase]
 class CatalogTest extends TestCase
 {
-    use RefreshDatabase;
-
+    #[Test]
     public function test_the_home_page_loads_before_the_catalog_is_populated(): void
     {
-        $this->withoutVite()->get('/')->assertOk()->assertDontSee('/find/suno');
+        $this->withoutVite()->page('/')->assertOk()->assertDontSee('/find/suno');
     }
 
+    #[Test]
     public function test_only_published_answers_and_the_first_five_services_appear_in_order(): void
     {
         Product::factory()->create(['name' => 'Hidden', 'sort_order' => 0, 'is_published' => false]);
@@ -31,12 +34,13 @@ class CatalogTest extends TestCase
         Faq::factory()->create(['answer' => '<b>Ответ</b>', 'sort_order' => 10]);
         Faq::factory()->create(['answer' => 'До ответа', 'sort_order' => 5]);
 
-        $this->withoutVite()->get('/')->assertOk()
+        $this->withoutVite()->page('/')->assertOk()
             ->assertSeeTextInOrder(['Product10', 'Product20', 'Product30', 'Product40', 'Product50', 'Все сервисы', 'До ответа'])
             ->assertDontSee('Product60')->assertDontSee('Hidden')->assertDontSee('Секрет')
             ->assertSee('<b>Ответ</b>')->assertDontSee('<b>Ответ</b>', false);
     }
 
+    #[Test]
     public function test_the_picker_only_receives_public_data_and_preserves_an_unknown_price(): void
     {
         $source = Source::factory()->create(['notes' => 'private memo']);
@@ -46,15 +50,16 @@ class CatalogTest extends TestCase
         ProductPlan::factory()->for($product)->create(['name' => 'Secret', 'is_published' => false]);
         Product::factory()->create(['name' => 'Invisible', 'is_published' => false]);
 
-        $response = $this->withoutVite()->get('/find')->assertOk()
+        $response = $this->withoutVite()->page('/find')->assertOk()
             ->assertDontSee('Secret')->assertDontSee('Invisible')->assertDontSee('private memo');
         $products = $response->viewData('products');
-        $this->assertCount(1, $products);
-        $this->assertSame('чай', $products[0]['aliases']);
-        $this->assertSame(['10.09', null], $products[0]['plans']->pluck('amount')->all());
-        $this->assertSame($source->url, $products[0]['plans'][0]['url']);
+        Assert::count($products, 1);
+        Assert::same($products[0]['aliases'], 'чай');
+        Assert::same($products[0]['plans']->pluck('amount')->all(), ['10.09', null]);
+        Assert::same($products[0]['plans'][0]['url'], $source->url);
     }
 
+    #[Test]
     public function test_legacy_claude_invoice_is_only_a_source_after_reseeding(): void
     {
         $this->seed(ExamplePlanSeeder::class);
@@ -66,10 +71,11 @@ class CatalogTest extends TestCase
 
         $this->assertDatabaseMissing('plan_terms', ['source_id' => $source->id]);
         $this->assertModelExists($source);
-        $this->assertSame(1, $claude->plans()->count());
-        $this->assertSame(10000, $max->refresh()->price_cents);
+        Assert::same($claude->plans()->count(), 1);
+        Assert::same($max->refresh()->price_cents, 10000);
     }
 
+    #[Test]
     public function test_reseeding_preserves_edited_tariffs(): void
     {
         $this->seed(ExamplePlanSeeder::class);
@@ -77,24 +83,25 @@ class CatalogTest extends TestCase
         $plan->update(['price_usd' => '12.30']);
         $this->seed(ExamplePlanSeeder::class);
 
-        $this->assertSame(1230, $plan->fresh()->price_cents);
+        Assert::same($plan->fresh()->price_cents, 1230);
         $this->assertDatabaseCount('product_plans', 2);
         $this->assertDatabaseCount('faqs', 4);
     }
 
+    #[Test]
     public function test_payment_examples_use_distinct_monthly_plans_and_preserve_admin_edits(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
         $chatgpt = Product::where('slug', 'chatgpt')->firstOrFail();
         $suno = Product::where('slug', 'suno')->firstOrFail();
-        $this->assertSame(20000, $chatgpt->plans()->where('name', 'Pro 200')->firstOrFail()->price_cents);
-        $this->assertSame(12000, $suno->plans()->where('name', 'Platinum')->firstOrFail()->price_cents);
+        Assert::same($chatgpt->plans()->where('name', 'Pro 200')->firstOrFail()->price_cents, 20000);
+        Assert::same($suno->plans()->where('name', 'Platinum')->firstOrFail()->price_cents, 12000);
         $chatgpt->plans()->where('name', 'Plus')->update(['is_published' => false, 'price_cents' => 1900]);
         $this->seed(PaymentExampleSeeder::class);
 
-        $this->assertSame(5, $chatgpt->plans()->count());
-        $this->assertSame(3, $suno->plans()->count());
+        Assert::same($chatgpt->plans()->count(), 5);
+        Assert::same($suno->plans()->count(), 3);
         $this->assertDatabaseHas('plan_terms', ['name' => 'Plus', 'price_cents' => 1900, 'is_published' => false]);
-        $this->withoutVite()->get('/find')->assertSee('Pro 200')->assertSee('Platinum')->assertDontSee('Plus');
+        $this->withoutVite()->page('/find')->assertSee('Pro 200')->assertSee('Platinum')->assertDontSee('Plus');
     }
 }

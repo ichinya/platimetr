@@ -3,22 +3,22 @@
 namespace Tests\Feature;
 
 use Database\Seeders\Examples\ExamplePlanSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laratesto\Attribute\RefreshDatabase;
+use Testo\Test;
 use Tests\TestCase;
 
+#[RefreshDatabase]
 class HomePageTest extends TestCase
 {
-    use RefreshDatabase;
-
-    protected function setUp(): void
+    protected function setUpLaravel(): void
     {
-        parent::setUp();
         $this->seed(ExamplePlanSeeder::class);
     }
 
+    #[Test]
     public function test_visitors_can_search_or_choose_a_subscription_from_the_home_page(): void
     {
-        $response = $this->withoutVite()->get('/');
+        $response = $this->withoutVite()->page('/');
 
         $response->assertOk()
             ->assertSeeTextInOrder(['Нужная подписка.', 'Понятная цена.', 'Что хотите оплатить?'])
@@ -31,9 +31,10 @@ class HomePageTest extends TestCase
             ->assertDontSee('/find?product=');
     }
 
+    #[Test]
     public function test_the_comparison_uses_the_published_max_plan_without_the_example(): void
     {
-        $response = $this->withoutVite()->get('/');
+        $response = $this->withoutVite()->page('/');
 
         $response->assertSeeTextInOrder([
             'Сравнение карт', 'Claude Max', 'Все варианты',
@@ -41,24 +42,26 @@ class HomePageTest extends TestCase
             ->assertDontSee('example=1')->assertDontSeeText('Исторический пример');
 
         $response->viewData('featuredPlan')->update(['is_published' => false]);
-        $this->get('/')->assertDontSee('/find/claude/max');
+        $this->page('/')->assertDontSee('/find/claude/max');
     }
 
+    #[Test]
     public function test_the_subscription_picker_has_a_way_back_to_the_home_page(): void
     {
-        $this->withoutVite()->get('/find/claude/max')
+        $this->withoutVite()->page('/find/claude/max')
             ->assertOk()
             ->assertSeeText('Подобрать оплату')
             ->assertSee('href="'.url('/').'"', false);
     }
 
+    #[Test]
     public function test_visitors_can_open_the_top_up_and_travel_calculators(): void
     {
-        $this->withoutVite()->get('/')
+        $this->withoutVite()->page('/')
             ->assertSee(url('/tools#topup'))
             ->assertSee(url('/tools#travel'));
 
-        $this->get('/tools')
+        $this->page('/tools')
             ->assertOk()
             ->assertSeeText('Калькуляторы')
             ->assertSeeText('Источники данных');

@@ -8,24 +8,24 @@ use App\Domains\Cards\CardSynchronizer;
 use App\Parsers\Cards\AltynCardSnapshot;
 use App\Parsers\Cards\AltynCardTerms;
 use App\Parsers\ParserRunner;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
+use Testo\Assert;
+use Testo\Test;
 use Tests\TestCase;
 
+#[RefreshDatabase]
 class AltynCardTermsTest extends TestCase
 {
-    use RefreshDatabase;
-
     private string $card;
 
     private string $faq;
 
-    protected function setUp(): void
+    protected function setUpLaravel(): void
     {
-        parent::setUp();
         Http::preventStrayRequests();
         $this->withoutVite();
         $this->card = file_get_contents(__DIR__.'/../Fixtures/altyn-card.html');
@@ -40,6 +40,7 @@ class AltynCardTermsTest extends TestCase
         Http::fakeSequence(AltynCardTerms::SECONDARY_REFERENCE)->push($this->faq)->push($this->faq);
     }
 
+    #[Test]
     public function test_admin_checks_both_sources_and_only_card_calculators_receive_the_terms(): void
     {
         $this->matchingMirror();
@@ -49,13 +50,13 @@ class AltynCardTermsTest extends TestCase
         ]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $history = '/admin/page/parsers?history=altyn.card-terms';
-        $this->get('/find')->assertViewHas('altynCard', null);
+        $this->page('/find')->assertViewHas('altynCard', null);
         $this->post('/admin/parsers/altyn.card-terms/check')->assertRedirect($history);
         Http::assertSentCount(5);
         foreach ([AltynCardTerms::SOURCE, AltynCardTerms::REFERENCE, AltynCardTerms::SECONDARY_SOURCE, AltynCardTerms::SECONDARY_REFERENCE, AltynCardTerms::ARTICLE] as $source) {
             Http::assertSent(fn (Request $request): bool => $request->url() === $source && $request->hasHeader('Accept', 'text/html'));
         }
-        $this->get($history)->assertOk()->assertSeeText('Выпуск 2 990 ₽')->assertSeeText('50 000 USD')
+        $this->page($history)->assertOk()->assertSeeText('Выпуск 2 990 ₽')->assertSeeText('50 000 USD')
             ->assertSeeText('1,50% + комиссия сети')->assertSeeText('Сингапур')->assertSee(AltynCardTerms::REFERENCE)
             ->assertSeeText('Расхождение лимитов')->assertSeeText('16 000 USD')->assertSee(AltynCardTerms::SECONDARY_REFERENCE)
             ->assertSeeText('Госуслуги')->assertSeeText('Эмитент карты RUB')->assertSeeText('Банк Пэйджин')
@@ -64,33 +65,34 @@ class AltynCardTermsTest extends TestCase
         $this->assertDatabaseCount('product_plans', 0);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline', 'catalog_sync' => null]);
 
-        $snapshot = $this->get('/find')->assertOk()->viewData('altynCard');
-        $this->get('/tools')->assertOk()->assertViewHas('altynCard', $snapshot);
+        $snapshot = $this->page('/find')->assertOk()->viewData('altynCard');
+        $this->page('/tools')->assertOk()->assertViewHas('altynCard', $snapshot);
         $terms = $snapshot['terms'];
-        $this->assertTrue($terms['comparison']['domains_agree']);
-        $this->assertSame(16000, $terms['article_limits']['per_payment_usd']);
-        $this->assertSame(299000, $terms['issue']['kopecks']);
-        $this->assertSame(0, $terms['purchase']['bps']);
-        $this->assertSame(0, $terms['maintenance']['kopecks']);
-        $this->assertSame(100, $terms['transfer']['bps']);
-        $this->assertSame(150, $terms['stablecoin_withdrawal']['bps']);
-        $this->assertSame(200000, $terms['limits']['per_day_usd']);
-        $this->assertSame(300, $terms['third_currency']['max_bps']);
-        $this->assertSame(200, $terms['third_currency']['average_max_bps']);
-        $this->assertSame(['СБП', 'Банковские реквизиты', 'Стейблкоины'], $terms['topup']['methods']);
-        $this->assertTrue($terms['topup']['own_accounts_only']);
-        $this->assertSame('«Карта» → «Онлайн оплата»', $terms['card']['billing_path']);
-        $this->assertSame('Telegram', $terms['card']['confirmation']);
-        $this->assertTrue($terms['verification']['required']);
-        $this->assertSame(['Госуслуги', 'фото паспорта и селфи'], $terms['verification']['methods']);
-        $this->assertSame(['issuer' => 'Банк Пэйджин', 'network' => 'МИР'], $terms['rub_card']);
-        $this->assertArrayNotHasKey('issuer', $terms['card']);
-        $this->assertTrue($terms['card']['nfc']);
-        $this->assertSame('Черноморский банк развития', $terms['wallet_bank']['name']);
-        $this->assertSame('011', $terms['wallet_bank']['license']);
-        $this->assertArrayNotHasKey('rate', $terms);
+        Assert::true($terms['comparison']['domains_agree']);
+        Assert::same($terms['article_limits']['per_payment_usd'], 16000);
+        Assert::same($terms['issue']['kopecks'], 299000);
+        Assert::same($terms['purchase']['bps'], 0);
+        Assert::same($terms['maintenance']['kopecks'], 0);
+        Assert::same($terms['transfer']['bps'], 100);
+        Assert::same($terms['stablecoin_withdrawal']['bps'], 150);
+        Assert::same($terms['limits']['per_day_usd'], 200000);
+        Assert::same($terms['third_currency']['max_bps'], 300);
+        Assert::same($terms['third_currency']['average_max_bps'], 200);
+        Assert::same($terms['topup']['methods'], ['СБП', 'Банковские реквизиты', 'Стейблкоины']);
+        Assert::true($terms['topup']['own_accounts_only']);
+        Assert::same($terms['card']['billing_path'], '«Карта» → «Онлайн оплата»');
+        Assert::same($terms['card']['confirmation'], 'Telegram');
+        Assert::true($terms['verification']['required']);
+        Assert::same($terms['verification']['methods'], ['Госуслуги', 'фото паспорта и селфи']);
+        Assert::same($terms['rub_card'], ['issuer' => 'Банк Пэйджин', 'network' => 'МИР']);
+        Assert::array($terms['card'])->doesNotHaveKeys('issuer');
+        Assert::true($terms['card']['nfc']);
+        Assert::same($terms['wallet_bank']['name'], 'Черноморский банк развития');
+        Assert::same($terms['wallet_bank']['license'], '011');
+        Assert::array($terms)->doesNotHaveKeys('rate');
     }
 
+    #[Test]
     public function test_unrecognised_faq_answers_do_not_confirm_services_or_discard_prices(): void
     {
         $parser = app(AltynCardTerms::class);
@@ -99,13 +101,14 @@ class AltynCardTermsTest extends TestCase
             ['Нет, карту USD', 'q-other-answer', 'по карте RUB приходят', 'Обновление'],
             $this->faq,
         ));
-        $this->assertArrayNotHasKey('nfc', $terms['card']);
-        $this->assertArrayNotHasKey('billing_path', $terms['card']);
-        $this->assertArrayNotHasKey('confirmation', $terms['card']);
-        $this->assertSame(['bps' => 0], $terms['topup']);
-        $this->assertSame(299000, $terms['issue']['kopecks']);
+        Assert::array($terms['card'])->doesNotHaveKeys('nfc');
+        Assert::array($terms['card'])->doesNotHaveKeys('billing_path');
+        Assert::array($terms['card'])->doesNotHaveKeys('confirmation');
+        Assert::same($terms['topup'], ['bps' => 0]);
+        Assert::same($terms['issue']['kopecks'], 299000);
     }
 
+    #[Test]
     public function test_verification_and_issuer_are_read_only_from_their_own_sections(): void
     {
         $parser = app(AltynCardTerms::class);
@@ -115,11 +118,12 @@ class AltynCardTermsTest extends TestCase
             $this->faq,
         );
         $terms = $parser->applyReference($parser->parse($this->card), $faq);
-        $this->assertArrayNotHasKey('verification', $terms);
-        $this->assertArrayNotHasKey('rub_card', $terms);
-        $this->assertSame('Другой банк', $terms['card']['issuer']);
+        Assert::array($terms)->doesNotHaveKeys('verification');
+        Assert::array($terms)->doesNotHaveKeys('rub_card');
+        Assert::same($terms['card']['issuer'], 'Другой банк');
     }
 
+    #[Test]
     public function test_incomplete_or_conflicting_conditions_keep_the_previous_online_snapshot(): void
     {
         $this->matchingMirror();
@@ -134,20 +138,21 @@ class AltynCardTermsTest extends TestCase
             ->pushStatus(503)->push($this->faq);
         $parser = app(AltynCardTerms::class);
         $runner = app(ParserRunner::class);
-        $this->assertSame('baseline', $runner->check($parser, 'schedule')['status']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
         $previous = app(AltynCardSnapshot::class)->latest();
         for ($i = 0; $i < 6; $i++) {
-            $this->assertSame('failed', $runner->check($parser, 'schedule')['status']);
-            $this->assertSame($previous, app(AltynCardSnapshot::class)->latest());
+            Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+            Assert::same(app(AltynCardSnapshot::class)->latest(), $previous);
         }
         $this->travel(1)->day();
-        $this->assertSame('unchanged', $runner->check($parser, 'schedule')['status']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
         $current = app(AltynCardSnapshot::class)->latest();
-        $this->assertNotSame($previous['checked_on'], $current['checked_on']);
-        $this->assertSame($previous['terms'], $current['terms']);
-        $this->assertSame(1, DB::table('parser_runs')->whereNotNull('snapshot')->count());
+        Assert::notSame($current['checked_on'], $previous['checked_on']);
+        Assert::same($current['terms'], $previous['terms']);
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
     }
 
+    #[Test]
     public function test_local_checks_do_not_publish_terms_or_hide_a_change_on_the_website(): void
     {
         $other = str_replace('2990', '3200.50', $this->card);
@@ -159,15 +164,16 @@ class AltynCardTermsTest extends TestCase
         $parser = app(AltynCardTerms::class);
         $runner = app(ParserRunner::class);
         $runner->check($parser, 'schedule');
-        $this->assertNull($runner->check($parser, 'cli', $other, $faq)['error']);
-        $this->assertSame(299000, app(AltynCardSnapshot::class)->latest()['terms']['issue']['kopecks']);
-        $this->assertSame('changed', $runner->check($parser, 'admin')['status']);
+        Assert::null($runner->check($parser, 'cli', $other, $faq)['error']);
+        Assert::same(app(AltynCardSnapshot::class)->latest()['terms']['issue']['kopecks'], 299000);
+        Assert::same($runner->check($parser, 'admin')['status'], 'changed');
         $terms = app(AltynCardSnapshot::class)->latest()['terms'];
-        $this->assertSame(320050, $terms['issue']['kopecks']);
-        $this->assertSame(75, $terms['topup']['bps']);
-        $this->assertSame(['issue', 'topup'], json_decode(DB::table('parser_runs')->latest('id')->value('changed_keys'), true));
+        Assert::same($terms['issue']['kopecks'], 320050);
+        Assert::same($terms['topup']['bps'], 75);
+        Assert::same(json_decode(DB::table('parser_runs')->latest('id')->value('changed_keys'), true), ['issue', 'topup']);
     }
 
+    #[Test]
     public function test_different_fees_and_missing_mirror_leave_confirmed_terms_in_place(): void
     {
         Http::fakeSequence(AltynCardTerms::SOURCE)->push($this->card)->push($this->card)->push($this->card);
@@ -177,18 +183,19 @@ class AltynCardTermsTest extends TestCase
             ->push(str_replace('кошелька</th><td>0%', 'кошелька</th><td>2%', $this->faq));
         $parser = app(AltynCardTerms::class);
         $runner = app(ParserRunner::class);
-        $this->assertSame('baseline', $runner->check($parser, 'schedule')['status']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
         $original = app(AltynCardSnapshot::class)->latest();
         $this->travel(1)->day();
-        $this->assertSame('failed', $runner->check($parser, 'schedule')['status']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
-        $this->get('/admin/page/parsers?history=altyn.card-terms')->assertOk()
+        $this->page('/admin/page/parsers?history=altyn.card-terms')->assertOk()
             ->assertSeeText('Расхождение условий altyn.one / altyn.in')->assertSeeText('0,00% / 2,00%');
-        $this->assertStringContainsString('altyn.in', $runner->check($parser, 'schedule')['error']);
-        $this->assertSame($original, app(AltynCardSnapshot::class)->latest());
-        $this->assertSame(1, DB::table('parser_runs')->whereNotNull('snapshot')->count());
+        Assert::string($runner->check($parser, 'schedule')['error'])->contains('altyn.in');
+        Assert::same(app(AltynCardSnapshot::class)->latest(), $original);
+        Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
     }
 
+    #[Test]
     public function test_warning_disappears_when_both_sites_adopt_the_limits_in_the_article(): void
     {
         $revised = str_replace('До 50\u00a0000 $ на одну операцию и до 200 000 $ в сутки.', '16 000 $ на одну операцию, дневного и месячного лимита нет.', $this->card);
@@ -201,15 +208,16 @@ class AltynCardTermsTest extends TestCase
         $runner = app(ParserRunner::class);
         $parser = app(AltynCardTerms::class);
         $runner->check($parser, 'schedule');
-        $this->get('/cards/altyn')->assertSeeText('Источники указывают разные лимиты');
+        $this->page('/cards/altyn')->assertSeeText('Источники указывают разные лимиты');
         $result = $runner->check($parser, 'schedule');
-        $this->assertSame('changed', $result['status']);
-        $this->assertTrue($result['records']['article_limits']['agree']);
-        $this->assertNull($result['records']['limits']['per_day_usd']);
-        $this->get('/cards/altyn')->assertOk()->assertSeeText('16 000 $ на операцию')
+        Assert::same($result['status'], 'changed');
+        Assert::true($result['records']['article_limits']['agree']);
+        Assert::null($result['records']['limits']['per_day_usd']);
+        $this->page('/cards/altyn')->assertOk()->assertSeeText('16 000 $ на операцию')
             ->assertDontSeeText('Источники указывают разные лимиты')->assertDontSeeText('50 000 $');
     }
 
+    #[Test]
     public function test_legacy_online_snapshot_is_still_available_before_first_dual_check(): void
     {
         $parser = app(AltynCardTerms::class);
@@ -220,7 +228,7 @@ class AltynCardTermsTest extends TestCase
             'snapshot' => json_encode($terms, JSON_THROW_ON_ERROR), 'checked_at' => now(),
         ]);
         app(CardSynchronizer::class)->sync();
-        $this->assertSame($terms, app(AltynCardSnapshot::class)->latest()['terms']);
-        $this->get('/cards/altyn')->assertOk()->assertSeeText('2 990 ₽')->assertDontSeeText('совпали на обоих доменах');
+        Assert::same(app(AltynCardSnapshot::class)->latest()['terms'], $terms);
+        $this->page('/cards/altyn')->assertOk()->assertSeeText('2 990 ₽')->assertDontSeeText('совпали на обоих доменах');
     }
 }
