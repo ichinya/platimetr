@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasPricingReference;
 use UnexpectedValueException;
 
+/** @implements HasPricingReference<array<string,mixed>,PlanData> */
 final class CodexPricing implements CatalogParser, HasPricingReference
 {
     public const string ACCEPT = 'text/html';
@@ -75,7 +78,7 @@ final class CodexPricing implements CatalogParser, HasPricingReference
 
     /**
      * @param  array<string, array<string, mixed>>  $records
-     * @return array<string, array<string, mixed>>
+     * @return array<string, PlanData>
      */
     public function applyReference(array $records, string $reference): array
     {
@@ -100,14 +103,15 @@ final class CodexPricing implements CatalogParser, HasPricingReference
                 $code = $name === 'Pro' ? 'pro_'.intdiv($cents, 100) : strtolower($name);
                 $free = $name === 'Free';
                 $key = 'chatgpt.'.$code.($free ? '.free' : '.month');
-                $variants[$key] = [
-                    'source_key' => $name === 'Pro' ? $code : self::TOKENS[$name],
-                    'amount_minor' => $cents,
-                    'currency' => 'USD',
-                    'period' => $free ? null : 'P1M',
-                    'tax_behavior' => $free ? 'not_applicable' : 'unknown',
-                    'page_price' => $index === 0 ? $records[$name] : null,
-                ];
+                $variants[$key] = new PlanData(
+                    name: $this->catalogPlanName($key),
+                    price: new PlanPriceData($cents, $free ? null : 'P1M'),
+                    metadata: [
+                        'source_key' => $name === 'Pro' ? $code : self::TOKENS[$name],
+                        'tax_behavior' => $free ? 'not_applicable' : 'unknown',
+                        'page_price' => $index === 0 ? $records[$name] : null,
+                    ],
+                );
             }
         }
 

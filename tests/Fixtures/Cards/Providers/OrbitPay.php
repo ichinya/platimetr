@@ -6,6 +6,9 @@ namespace Tests\Fixtures\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardData;
+use App\Domains\Cards\Data\CardFeesData;
+use App\Domains\Cards\Data\CardFundingData;
 use App\Parsers\Contracts\Parser;
 use Illuminate\Support\Facades\DB;
 
@@ -22,18 +25,24 @@ class OrbitPay extends CardProvider
 
     public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
     {
-        $plan = $writer->ensurePlan($service, [
-            'id' => 'orbit-pay-basic',
-            'plan' => 'Basic',
-            'sourceDate' => '2026-12-01',
-            'issueRub' => 1350,
-            'monthlyUsd' => 0,
-            'purchasePercent' => 0.75,
-            'topupPercent' => 1,
-            'transferPercent' => 0,
-            'rate' => 91.25,
-            'rateDate' => '2026-12-01',
-        ]);
+        $plan = $writer->ensurePlan($service, new CardData(
+            slug: 'orbit-pay-basic',
+            name: 'Basic',
+            fees: new CardFeesData(
+                issueRub: 1350,
+                purchasePercent: 0.75,
+                monthlyUsd: 0,
+            ),
+            funding: new CardFundingData(
+                topupPercent: 1,
+                transferPercent: 0,
+                rate: 91.25,
+                rateDate: '2026-12-01',
+            ),
+            options: [
+                'sourceDate' => '2026-12-01',
+            ],
+        ));
         $json = DB::table('parser_runs')->where('parser_key', 'orbit-pay.terms')
             ->whereNotNull('source_url')->whereNotNull('snapshot')->latest('id')->value('snapshot');
         if (is_string($json)) {

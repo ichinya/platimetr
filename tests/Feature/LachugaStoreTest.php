@@ -124,6 +124,25 @@ class LachugaStoreTest extends TestCase
     }
 
     #[Test]
+    public function test_variants_with_the_same_slug_keep_separate_prices_and_are_not_linked_to_one_plan(): void
+    {
+        $this->seed(ExampleCatalogSeeder::class);
+        $variant = '\"id\":\"variant-1\"';
+        $second = '\"id\":\"variant-6\",\"name\":\"1 месяц\",\"durationDays\":30,\"priceCents\":1500000,\"cryptoPriceCents\":1425000,\"available\":true';
+        Http::fakeSequence(LachugaStore::SOURCE)->push(str_replace($variant, $second.'},{'.$variant, $this->html()));
+
+        $result = app(ParserRunner::class)->check(new LachugaStore, 'schedule');
+        Assert::same($result['status'], 'baseline');
+        $items = $this->page('/tools')->assertOk()->merchants()['lachuga']['items'];
+        $prices = array_column($items, 'priceKop', 'slug');
+        Assert::same($prices['claude-max-5x-variant-1'], 1_596_000);
+        Assert::same($prices['claude-max-5x-variant-6'], 1_500_000);
+        $this->page(self::STORE.'/claude-max-5x-variant-1')->assertOk()->assertViewHas('comparison', null);
+        $this->page(self::STORE.'/claude-max-5x-variant-6')->assertOk()->assertViewHas('comparison', null);
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
     public function test_a_change_of_duration_or_plan_name_excludes_the_offer_from_comparison(): void
     {
         $this->seed(ExampleCatalogSeeder::class);

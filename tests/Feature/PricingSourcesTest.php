@@ -42,9 +42,9 @@ class PricingSourcesTest extends ParserTestCase
         $this->page(self::PAGE)->assertOk()->assertSeeText('Тарифы Codex')->assertSeeText('ChatGPT / Codex')
             ->assertSee(CodexPricing::SOURCE)->assertSee(CodexPricing::REFERENCE);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://chatgpt.com/ru-RU/codex/pricing/'
+        Http::assertSent(static fn (Request $request): bool => $request->url() === 'https://chatgpt.com/ru-RU/codex/pricing/'
             && $request->hasHeader('Accept', 'text/html'));
-        Http::assertSent(fn (Request $request): bool => $request->url() === CodexPricing::REFERENCE
+        Http::assertSent(static fn (Request $request): bool => $request->url() === CodexPricing::REFERENCE
             && $request->hasHeader('Accept', 'text/markdown'));
         $this->assertDatabaseHas('parser_runs', [
             'origin' => 'admin', 'parser_key' => 'codex.pricing', 'product_slug' => 'chatgpt',
@@ -146,7 +146,7 @@ class PricingSourcesTest extends ParserTestCase
             ->assertSeeText('Сервис Claude')->assertSee(ClaudeSubscriptionPricing::SOURCE);
         $this->post(self::CLAUDE_CHECK)->assertRedirect($history);
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://claude.ai/api/billing/subscription_pricing?country=US'
+        Http::assertSent(static fn (Request $request): bool => $request->url() === 'https://claude.ai/api/billing/subscription_pricing?country=US'
             && $request->method() === 'GET' && $request->hasHeader('Accept', 'application/json'));
         $this->assertDatabaseHas('parser_runs', [
             'parser_key' => 'claude.subscription-pricing', 'status' => 'baseline', 'source_url' => ClaudeSubscriptionPricing::SOURCE,
@@ -154,7 +154,7 @@ class PricingSourcesTest extends ParserTestCase
         ]);
         $this->post(self::CLAUDE_CHECK)->assertRedirect($history);
         Http::assertSentCount(3);
-        Http::assertSent(fn (Request $request): bool => $request->url() === ClaudeSubscriptionPricing::PRICING_PAGE
+        Http::assertSent(static fn (Request $request): bool => $request->url() === ClaudeSubscriptionPricing::PRICING_PAGE
             && $request->hasHeader('Accept', 'text/html'));
         $this->assertDatabaseHas('parser_runs', [
             'status' => 'unchanged', 'source_url' => ClaudeSubscriptionPricing::PRICING_PAGE, 'snapshot' => null,
@@ -181,6 +181,7 @@ class PricingSourcesTest extends ParserTestCase
             $this->post(self::CLAUDE_CHECK)->assertRedirect();
         }
         Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'failed', 'failed', 'unchanged']);
+        Assert::same(DB::table('parser_runs')->where('status', 'failed')->latest('id')->value('error'), 'Нет корректной цены Claude для pro_monthly.');
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
         Http::assertSentCount(5);
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
+use App\Domains\Services\Data\PlanData;
 use App\Parsers\Contracts\HasHtmlFallback;
 use App\Parsers\Contracts\HasJsonRequest;
 use App\Parsers\Contracts\HasPricingReference;
@@ -18,7 +19,7 @@ final class ParserInput
 
     /**
      * @param  array{source_url:?string,reference_url:?string,fallback_reason:?string}  $source
-     * @return array<string,array<string,mixed>>
+     * @return array<string,array<string,mixed>>|array<string,PlanData>
      */
     public function read(Parser $parser, string $origin, ?string $snapshot, ?string $reference, array &$source): array
     {
@@ -61,6 +62,9 @@ final class ParserInput
             $records = $parser->applyReference($records, $reference);
         }
         if ($source['source_url'] !== null && $parser instanceof HasSourceComparison) {
+            if (! array_all($records, static fn (array|PlanData $record): bool => is_array($record))) {
+                throw new UnexpectedValueException('Сравнение источников требует исходных записей.');
+            }
             $records = $parser->compareSources($records, $this->downloader);
         }
 

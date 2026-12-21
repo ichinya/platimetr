@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Support\ServicePricing;
 use Dom\Element;
 use UnexpectedValueException;
 
+/** @implements HasPricingReference<PlanData,PlanData> */
 final class GeminiPricing extends ServicePricing implements HasPricingReference
 {
     public const string ACCEPT = 'text/html';
@@ -35,6 +38,10 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
         return $variant === 'gemini.pro.year' ? 'Pro (год)' : parent::catalogPlanName($variant);
     }
 
+    /**
+     * @param  array<string,PlanData>  $records
+     * @return array<string,PlanData>
+     */
     public function applyReference(array $records, string $reference): array
     {
         $switches = $this->document($reference)->querySelectorAll('input#tabs-calc-ai-pro-billing');
@@ -45,15 +52,16 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
         if (count($switches) !== 1 || $monthly?->getAttribute('for') !== 'tabs-calc-ai-pro-billing'
             || ! preg_match('/^Monthly \(\$([\d.]+)\)$/D', $this->text($monthly->textContent), $month)
             || ! preg_match('/^Annual \(\$([\d.]+)\)$/D', $this->text($annual?->textContent), $year)
-            || $this->cents($month[1]) !== ($records['gemini.pro.month']['amount_minor'] ?? null)
+            || $this->cents($month[1]) !== ($records['gemini.pro.month']->price->cents ?? null)
             || $this->cents($year[1]) <= $this->cents($month[1])) {
             throw new UnexpectedValueException('Проверьте месячную и годовую цены Google AI Pro в Google One.');
         }
 
-        $records['gemini.pro.year'] = [
-            'amount_minor' => $this->cents($year[1]), 'currency' => 'USD', 'period' => 'P1Y',
-            'from_reference' => true,
-        ];
+        $records['gemini.pro.year'] = new PlanData(
+            name: $this->catalogPlanName('gemini.pro.year'),
+            price: new PlanPriceData($this->cents($year[1]), 'P1Y'),
+            fromReference: true,
+        );
 
         return $records;
     }

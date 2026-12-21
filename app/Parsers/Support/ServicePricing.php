@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use Dom\HTMLDocument;
 use Illuminate\Support\Str;
@@ -46,6 +48,7 @@ abstract class ServicePricing implements CatalogParser
     /** @return iterable<array{string, 'free'|'month'|'year', int}> */
     abstract protected function prices(string $snapshot): iterable;
 
+    /** @return array<string,PlanData> */
     final public function parse(string $snapshot): array
     {
         $expected = $this->variants();
@@ -56,15 +59,14 @@ abstract class ServicePricing implements CatalogParser
                 || $amount < 0 || $amount > 99_999_999 || ($amount === 0) !== ($period === 'free')) {
                 throw new UnexpectedValueException('Проверьте название, период, сумму и отсутствие дублей в тарифах '.static::SERVICE.'.');
             }
-            $records[$key] = [
-                'amount_minor' => $amount,
-                'currency' => 'USD',
-                'period' => match ($period) {
+            $records[$key] = new PlanData(
+                name: $expected[$key],
+                price: new PlanPriceData($amount, match ($period) {
                     'month' => 'P1M',
                     'year' => 'P1Y',
                     'free' => null,
-                },
-            ];
+                }),
+            );
         }
         $missing = array_diff_key($expected, $records);
         if ($missing !== []) {

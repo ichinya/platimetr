@@ -7,6 +7,7 @@ namespace App\Domains\Cards\Providers;
 use App\Domains\Cards\CardCatalog;
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardData;
 use App\Parsers\Cards\Zarub as ZarubParser;
 use App\Parsers\Contracts\Parser;
 use Illuminate\Support\Carbon;
@@ -51,15 +52,22 @@ final class Zarub extends CardProvider
         $terms = $snapshot['terms'];
         $date = $snapshot['checked_on'];
         $checked = (Carbon::createFromFormat('!d.m.Y', $date) ?? throw new UnexpectedValueException('Некорректная дата.'))->toDateString();
-        $plan = $writer->ensurePlan($service, [
-            'id' => self::slug(), 'plan' => 'Виртуальная Visa', 'network' => 'Visa',
-            'sourceDate' => $checked, 'color' => '#2866e7', 'walletSupport' => false,
-            'fieldStepKop' => 100, 'bankFeeStepKop' => 100,
-            'notes' => [
-                'Сумму пополнения и комиссию СБП округляем вверх до рубля. Правило провайдера не подтверждено.',
-                'Срок действия карты не подтверждён. Выпуск оплачивается со счёта.',
+        $plan = $writer->ensurePlan($service, new CardData(
+            slug: self::slug(),
+            name: 'Виртуальная Visa',
+            network: 'Visa',
+            walletSupport: false,
+            options: [
+                'sourceDate' => $checked,
+                'color' => '#2866e7',
+                'fieldStepKop' => 100,
+                'bankFeeStepKop' => 100,
+                'notes' => [
+                    'Сумму пополнения и комиссию СБП округляем вверх до рубля. Правило провайдера не подтверждено.',
+                    'Срок действия карты не подтверждён. Выпуск оплачивается со счёта.',
+                ],
             ],
-        ]);
+        ));
         foreach (['issue', 'maintenance', 'purchase'] as $operation) {
             $writer->fee($plan->id, $plan->source_id, $operation, 'USD', $terms[$operation]['cents']);
         }

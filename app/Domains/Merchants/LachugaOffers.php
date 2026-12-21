@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domains\Merchants;
 
+use App\Domains\Merchants\Data\OfferData;
+use App\Domains\Merchants\Data\OfferTermsData;
 use App\Parsers\Merchants\LachugaStore;
 use Illuminate\Support\Str;
 
 /**
- * @phpstan-import-type Offer from MerchantContract
  * @phpstan-import-type Variant from Providers\Lachuga
  */
 final class LachugaOffers
@@ -42,9 +43,8 @@ final class LachugaOffers
 
     /**
      * @param  Variant  $item
-     * @return Offer
      */
-    public static function offer(array $item): array
+    public static function offer(array $item): OfferData
     {
         $slug = $item['sourceSlug'];
         $service = Str::slug($item['category']);
@@ -52,7 +52,6 @@ final class LachugaOffers
         if ($type === OfferType::Account && ! isset($item['kycIncluded'])) {
             $type = OfferType::classify($item['title'], $type);
         }
-        $item['access'] = $type->value;
         $item['kycIncluded'] ??= $type->includesKyc($item['title']);
         $mapping = self::PLANS[$slug] ?? null;
         $plan = null;
@@ -66,20 +65,34 @@ final class LachugaOffers
             throw new \UnexpectedValueException('У доступного предложения нет цены.');
         }
 
-        return $item + [
-            'slug' => $slug, 'service' => $service, 'plan' => $plan,
-            'label' => $plan === null ? $item['title'] : $item['category'].' '.match ([$service, $plan]) {
-                ['claude', 'Max'] => 'Max 5×',default => $plan
+        return new OfferData(
+            slug: $slug,
+            title: $item['title'],
+            service: $service,
+            category: $item['category'],
+            plan: $plan,
+            access: $type,
+            terms: new OfferTermsData(
+                priceKop: $item['priceKop'],
+                quote: $item['available'] ? self::quote($item['priceKop'], $item['cryptoKop']) : null,
+                kycIncluded: $item['kycIncluded'],
+                days: $item['days'],
+                requirement: $item['requirement'],
+                source: LachugaStore::SOURCE.'/'.$item['sourceSlug'].'?variant='.$item['variant'],
+            ),
+            variant: $item['variant'],
+            label: $plan === null ? $item['title'] : $item['category'].' '.match ([$service, $plan]) {
+                ['claude', 'Max'] => 'Max 5×', default => $plan,
             },
-            'source' => LachugaStore::SOURCE.'/'.$item['sourceSlug'].'?variant='.$item['variant'],
-            'format' => $type->label(),
-            'warning' => match ($item['requirement']) {
-                'session' => 'Для активации магазин запрашивает данные сессии. Их передача может дать третьим лицам доступ к аккаунту.',
-                'login' => 'По условиям магазина оператору может потребоваться вход в ваш аккаунт.',
-                default => null,
-            },
-            'quote' => $item['available'] ? self::quote($item['priceKop'], $item['cryptoKop']) : null,
-        ];
+            details: [
+                'sourceSlug' => $item['sourceSlug'], 'available' => $item['available'], 'cryptoKop' => $item['cryptoKop'],
+                'warning' => match ($item['requirement']) {
+                    'session' => 'Для активации магазин запрашивает данные сессии. Их передача может дать третьим лицам доступ к аккаунту.',
+                    'login' => 'По условиям магазина оператору может потребоваться вход в ваш аккаунт.',
+                    default => null,
+                },
+            ],
+        );
     }
 
     /** @return array{sbp:int,sbpFee:int,card:int,cardFee:int,crypto:?int} */

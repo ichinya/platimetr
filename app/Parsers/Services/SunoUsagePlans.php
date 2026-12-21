@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use UnexpectedValueException;
 
@@ -54,9 +56,7 @@ final class SunoUsagePlans implements CatalogParser
         };
     }
 
-    /**
-     * @return array<string, array{source_key: string, amount_minor: int, currency: string, period: ?string, tax_behavior: string, regional_prices: ?array<string, int>}>
-     */
+    /** @return array<string,PlanData> */
     public function parse(string $json): array
     {
         $payload = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
@@ -86,14 +86,11 @@ final class SunoUsagePlans implements CatalogParser
                 }
 
                 $regional = SunoRegionalPrices::forPeriod($byCurrency, $period);
-                $variants[$variant] = [
-                    'source_key' => $key,
-                    'amount_minor' => $cents,
-                    'currency' => 'USD',
-                    'regional_prices' => $regional ?: null,
-                    'period' => self::PERIODS[$period],
-                    'tax_behavior' => $key === 'free' ? 'not_applicable' : 'checkout',
-                ];
+                $variants[$variant] = new PlanData(
+                    name: $this->catalogPlanName($variant),
+                    price: new PlanPriceData($cents, self::PERIODS[$period], $regional),
+                    metadata: ['source_key' => $key, 'tax_behavior' => $key === 'free' ? 'not_applicable' : 'checkout'],
+                );
             }
         }
 

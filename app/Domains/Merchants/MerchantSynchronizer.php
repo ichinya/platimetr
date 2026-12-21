@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domains\Merchants;
 
+use App\Domains\Merchants\Data\OfferData;
 use App\Domains\Pricing\PriceHistory;
 use App\Models\Source;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/** @phpstan-import-type Offer from \App\Domains\Merchants\MerchantContract */
 final class MerchantSynchronizer
 {
     public function __construct(
@@ -33,7 +33,7 @@ final class MerchantSynchronizer
         }
     }
 
-    /** @param array{date:?string,source:string,items:list<Offer>,fees?:array<string,int|float>,...} $snapshot */
+    /** @param array{date:?string,source:string,items:list<OfferData>,fees?:array<string,int|float>,...} $snapshot */
     private function publish(MerchantContract $merchant, array $snapshot): void
     {
         $shop = $merchant::slug();
@@ -58,8 +58,7 @@ final class MerchantSynchronizer
         $offers->update(['is_published' => false, 'available' => false, 'stock' => null]);
         $publication = new OfferPublication($merchantId, $source, $snapshot['source']);
         foreach ($snapshot['items'] as $position => $item) {
-            $key = $item['variant'] ?? $item['slug'];
-            $id = $publication->save($ids->pull($key), $key, $position, $item);
+            $id = $publication->save($ids->pull($item->key()), $position, $item);
             $prices = $merchant->prices($item);
             $this->history->close(DB::table('merchant_offer_prices')->where('offer_id', $id)
                 ->whereNotIn('method', array_keys($prices)));

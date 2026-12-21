@@ -12,6 +12,7 @@ use Dom\HTMLDocument;
 use JsonException;
 use UnexpectedValueException;
 
+/** @implements HasPricingReference<array<string,mixed>,array<string,mixed>> */
 final class Altyn implements HasPricingReference, HasSourceComparison
 {
     public const string KEY = 'altyn.card-terms';
@@ -82,6 +83,10 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         return $records;
     }
 
+    /**
+     * @param  array<string,array<string,mixed>>  $records
+     * @return array<string,array<string,mixed>>
+     */
     public function applyReference(array $records, string $reference): array
     {
         $document = HTMLDocument::createFromString($reference, LIBXML_NOERROR, 'UTF-8');
@@ -318,9 +323,11 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         if (preg_match('/выберите способ: ([^.]+)\./u', $text, $options)) {
             $names = ['переводом из банка по СБП' => 'СБП', 'по банковским реквизитам' => 'Банковские реквизиты', 'в стейблкоинах' => 'Стейблкоины'];
             foreach (preg_split('/, | или | и /u', $options[1]) as $method) {
-                if (isset($names[$method])) {
-                    $funding['methods'][] = $names[$method];
+                if (! (isset($names[$method]))) {
+                    continue;
                 }
+
+                $funding['methods'][] = $names[$method];
             }
         }
         if (str_contains($text, 'только с банковских счетов, открытых на ваше имя')) {

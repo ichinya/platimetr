@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Domains\Services;
 
 use App\Domains\Merchants\MerchantOfferLinks;
+use App\Domains\Services\Data\ManualPlanData;
+use App\Domains\Services\Data\PlanData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Support\ManualPricing;
+use App\Parsers\SyncMode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -21,16 +24,15 @@ final class ServiceSynchronizer
      *
      * @return array{message: string, error: bool}
      */
-    public function syncLatest(CatalogParser $parser, bool $relink = true): array
+    public function syncLatest(CatalogParser $parser, SyncMode $mode = SyncMode::Immediate): array
     {
         $runs = DB::table('parser_runs')
             ->where('parser_key', $parser->key())
-            ->where('product_slug', $parser->productSlug());
+            ->where('product_slug', $parser->productSlug())
+            ->whereNull('source_url', not: ! $parser instanceof ManualPricing);
 
         if ($parser instanceof ManualPricing) {
-            $runs->whereNull('source_url')->whereIn('origin', ['admin', 'schedule']);
-        } else {
-            $runs->whereNotNull('source_url');
+            $runs->whereIn('origin', ['admin', 'schedule']);
         }
 
         /** @var object{id:int,checked_at:string,record_count:int}|null $run */
@@ -43,7 +45,7 @@ final class ServiceSynchronizer
         }
 
         try {
-            return DB::transaction(function () use ($parser, $runs, $run, $relink): array {
+            return DB::transaction(function () use ($parser, $runs, $run, $mode): array {
                 $snapshot = $runs->where('id', '<=', $run->id)
                     ->whereNotNull('snapshot')->latest('id')->value('snapshot');
                 if (! is_string($snapshot)) {
@@ -55,9 +57,18 @@ final class ServiceSynchronizer
                     throw new UnexpectedValueException('Снимок не соответствует результату проверки.');
                 }
 
-                /** @var array<string,array<string,mixed>> $records */
-                $result = $this->publication->apply($parser, $records, Carbon::parse($run->checked_at, 'UTC')->toDateString());
-                if ($relink) {
+                $plans = [];
+                foreach ($records as $key => $record) {
+                    if (! is_string($key) || ! is_array($record)) {
+                        throw new UnexpectedValueException('Некорректная запись в снимке тарифов.');
+                    }
+                    $name = $parser->catalogPlanName($key);
+                    /** @var array<string,mixed> $record */
+                    $manual = $parser instanceof ManualPricing ? ManualPlanData::fromRecord($record, $name) : null;
+                    $plans[] = PlanData::fromRecord($name, $record, $manual);
+                }
+                $result = $this->publication->apply($parser, $plans, Carbon::parse($run->checked_at, 'UTC')->toDateString());
+                if ($mode === SyncMode::Immediate) {
                     $this->links->relink();
                 }
                 $this->saveResult($run->id, $result);

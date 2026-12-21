@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasHtmlFallback;
 use UnexpectedValueException;
@@ -62,7 +64,7 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
         };
     }
 
-    /** @return array<string, array<string, int|string>> */
+    /** @return array<string, PlanData> */
     public function parse(string $snapshot): array
     {
         $data = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
@@ -83,7 +85,7 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
         return $this->variants($amounts);
     }
 
-    /** @return array<string, array<string, int|string>> */
+    /** @return array<string, PlanData> */
     public function parseFallback(string $html): array
     {
         return $this->variants(ClaudePricingPage::amounts($html, self::PLANS));
@@ -91,24 +93,22 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
 
     /**
      * @param  array<string, mixed>  $amounts
-     * @return array<string, array{source_key: string, amount_minor: int, currency: string, period: string, tax_behavior: string}>
+     * @return array<string, PlanData>
      */
     private function variants(array $amounts): array
     {
         $variants = [];
         foreach (self::PLANS as $key => [$variant, $interval]) {
-            $amount = $amounts[$key];
+            $amount = $amounts[$key] ?? null;
             if (! is_int($amount) || $amount <= 0 || $amount > 9_999_999_999) {
                 throw new UnexpectedValueException("Нет корректной цены Claude для {$key}.");
             }
 
-            $variants[$variant] = [
-                'source_key' => $key,
-                'amount_minor' => $amount,
-                'currency' => 'USD',
-                'period' => $interval === 'year' ? 'P1Y' : 'P1M',
-                'tax_behavior' => 'checkout',
-            ];
+            $variants[$variant] = new PlanData(
+                name: $this->catalogPlanName($variant),
+                price: new PlanPriceData($amount, $interval === 'year' ? 'P1Y' : 'P1M'),
+                metadata: ['source_key' => $key, 'tax_behavior' => 'checkout'],
+            );
         }
 
         ksort($variants);

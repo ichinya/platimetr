@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Fixtures\Merchants\Providers;
 
+use App\Domains\Merchants\Data\OfferData;
+use App\Domains\Merchants\Data\OfferTermsData;
 use App\Domains\Merchants\MerchantProvider;
 use App\Domains\Merchants\OfferType;
 
 final class SampleStore extends MerchantProvider
 {
-    public function name(bool $genitive = false): string
+    public function name(): string
     {
         return 'Sample Store';
     }
@@ -19,20 +21,21 @@ final class SampleStore extends MerchantProvider
         return [
             'date' => '20.12.2026',
             'source' => 'https://store.example/shop',
-            'items' => [[
-                'slug' => 'kling-standard',
-                'title' => 'Kling Standard',
-                'category' => 'Kling',
-                'service' => 'kling',
-                'plan' => 'Standard',
-                'access' => OfferType::Own->value,
-                'format' => OfferType::Own->label(),
-                'kycIncluded' => false,
-                'available' => true,
-                'days' => 30,
-                'priceKop' => 123_000,
-                'quote' => ['sbp' => 123_000],
-            ]],
+            'items' => [new OfferData(
+                slug: 'kling-standard',
+                title: 'Kling Standard',
+                category: 'Kling',
+                service: 'kling',
+                plan: 'Standard',
+                access: OfferType::Own,
+                terms: new OfferTermsData(
+                    kycIncluded: false,
+                    days: 30,
+                    priceKop: 123_000,
+                    quote: ['sbp' => 123_000],
+                ),
+                details: ['available' => true],
+            )],
         ];
     }
 }

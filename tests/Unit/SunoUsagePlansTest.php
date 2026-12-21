@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Domains\Services\Data\PlanData;
 use App\Parsers\Services\SunoUsagePlans;
 use Testo\Assert;
 use Testo\Expect;
@@ -38,16 +39,25 @@ class SunoUsagePlansTest
         $variants = (new SunoUsagePlans)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
 
         Assert::count($variants, 7);
-        Assert::same($variants['suno.free.free']['amount_minor'], 0);
-        Assert::null($variants['suno.free.free']['period']);
-        Assert::same($variants['suno.pro.month']['amount_minor'], 1025);
-        Assert::same($variants['suno.pro.month']['regional_prices'], ['EUR' => 900]);
-        Assert::null($variants['suno.pro.year']['regional_prices']);
-        Assert::same($variants['suno.pro.year']['amount_minor'], 9600);
-        Assert::same($variants['suno.platinum.year']['amount_minor'], 120_000);
-        Assert::same($variants['suno.platinum.year']['period'], 'P1Y');
-        Assert::same($variants['suno.platinum.month']['source_key'], 'artist');
-        Assert::same($variants['suno.platinum.month']['tax_behavior'], 'checkout');
+        Assert::instanceOf($variants['suno.pro.year'], PlanData::class);
+        Assert::same($variants['suno.pro.month']->slug, 'pro');
+        Assert::same($variants['suno.pro.year']->slug, 'pro-1y');
+        $record = $variants['suno.pro.year']->toRecord();
+        Assert::same($record, [
+            'slug' => 'pro-1y', 'amount_minor' => 9600, 'currency' => 'USD', 'period' => 'P1Y',
+            'regional_prices' => null, 'source_key' => 'pro', 'tax_behavior' => 'checkout',
+        ]);
+        Assert::same(PlanData::fromRecord('Pro (год)', $record)->toRecord(), $record);
+        Assert::same($variants['suno.free.free']->price->cents, 0);
+        Assert::null($variants['suno.free.free']->price->interval);
+        Assert::same($variants['suno.pro.month']->price->cents, 1025);
+        Assert::same($variants['suno.pro.month']->price->regionalPrices, ['EUR' => 900]);
+        Assert::null($variants['suno.pro.year']->price->regionalPrices);
+        Assert::same($variants['suno.pro.year']->price->cents, 9600);
+        Assert::same($variants['suno.platinum.year']->price->cents, 120_000);
+        Assert::same($variants['suno.platinum.year']->price->interval, 'P1Y');
+        Assert::same($variants['suno.platinum.month']->metadata['source_key'] ?? null, 'artist');
+        Assert::same($variants['suno.platinum.month']->metadata['tax_behavior'] ?? null, 'checkout');
     }
 
     #[Test]

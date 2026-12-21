@@ -10,6 +10,8 @@ use Dom\HTMLDocument;
 use UnexpectedValueException;
 
 /**
+ * @implements HasPricingReference<array<string,mixed>,array<string,mixed>>
+ *
  * @phpstan-type Restrictions array{
  *     cards: array<string,string>, blocked_countries: list<string>, conditional_countries: list<string>,
  *     blocked_mcc: list<array{code:string,name:string}>

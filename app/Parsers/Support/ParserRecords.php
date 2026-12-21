@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
-use App\Models\ProductPlan;
+use App\Domains\Services\Data\PlanData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\Parser;
 use UnexpectedValueException;
@@ -23,16 +23,14 @@ final class ParserRecords
         ksort($records);
         $prepared = [];
         foreach ($records as $key => $record) {
+            if ($parser instanceof CatalogParser) {
+                if (! $record instanceof PlanData) {
+                    throw new UnexpectedValueException('Парсер тарифов должен вернуть PlanData.');
+                }
+                $record = $record->toRecord();
+            }
             if (! is_string($key) || $key === '' || ! is_array($record) || $record === []) {
                 throw new UnexpectedValueException('Результат не соответствует формату записей парсера.');
-            }
-            if ($parser instanceof CatalogParser) {
-                $period = match ($record['period'] ?? null) {
-                    'P1Y' => 'год',
-                    'P1M' => 'месяц',
-                    default => 'бессрочно',
-                };
-                $record['slug'] ??= ProductPlan::catalogSlug($parser->catalogPlanName($key), $period);
             }
             /** @var array<string,mixed> $record */
             $prepared[$key] = $this->normalize($record);
@@ -53,9 +51,11 @@ final class ParserRecords
             ksort($record);
         }
         foreach ($record as $key => $value) {
-            if (is_array($value)) {
-                $record[$key] = $this->normalize($value);
+            if (! (is_array($value))) {
+                continue;
             }
+
+            $record[$key] = $this->normalize($value);
         }
 
         return $record;

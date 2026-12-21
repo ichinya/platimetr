@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Domains\Cards;
 
 use App\Domains\Cards\Contracts\CardContract;
+use App\Domains\Cards\Data\CardData;
 use App\Domains\Pricing\Currency;
 use App\Domains\Pricing\PriceHistory;
 use App\Models\Source;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
@@ -16,7 +16,6 @@ use UnexpectedValueException;
 /**
  * @phpstan-import-type Service from CardContract
  * @phpstan-import-type RegisteredService from CardContract
- * @phpstan-import-type PlanData from CardContract
  */
 final class CardWriter
 {
@@ -50,30 +49,20 @@ final class CardWriter
 
     /**
      * @param  RegisteredService  $service
-     * @param  array{id:string,plan:string,...<string,mixed>}  $entry
      * @return object{id:int,provider_id:int,source_id:int,options:string}
      */
-    public function ensurePlan(array $service, array $entry): object
+    public function ensurePlan(array $service, CardData $plan): object
     {
-        $key = ['provider_id' => $service['id'], 'slug' => $entry['id']];
+        $key = ['provider_id' => $service['id'], 'slug' => $plan->slug];
         /** @var object{id:int,provider_id:int,source_id:int,options:?string}|null $row */
         $row = DB::table('card_plans')->where($key)->first(['id', 'provider_id', 'source_id', 'options']);
         if ($row?->options !== null) {
             return $row;
         }
-        /** @var PlanData $plan */
-        $plan = $entry + [
-            'currency' => 'USD', 'country' => null, 'network' => null,
-            'walletSupport' => null, 'lifeMonths' => null, 'fundingMethods' => ['sbp'],
-            'fieldStepKop' => 1, 'bankFeeStepKop' => 1, 'minTransferBasis' => null,
-            'renewalRub' => null, 'renewalUsd' => null, 'affiliateUrl' => null, 'sourceDate' => null,
-            'dateLabel' => $entry['sourceDate'] ?? 'Дата не указана', 'sourceUrl' => $service['url'],
-            'sourceLabel' => $service['name'], 'status' => 'estimate',
-        ];
-        $json = $this->options($plan);
-        $checked = $plan['sourceDate'] ?? $plan['rateDate'] ?? now()->toDateString();
+        $json = json_encode($plan->calculatorOptions($service['name']), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $checked = $plan->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
         if ($row === null) {
-            $sourceId = Source::firstOrCreate(['url' => $plan['sourceUrl']], ['name' => 'Условия карты · '.$service['name'].' · '.$plan['plan']])->id;
+            $sourceId = Source::firstOrCreate(['url' => $plan->sourceUrl ?? $service['url']], ['name' => 'Условия карты · '.$service['name'].' · '.$plan->name])->id;
             $id = $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
             $this->seedConditions($id, $sourceId, $checked, $plan);
         } else {
@@ -87,89 +76,72 @@ final class CardWriter
         return (object) ['id' => $id, 'provider_id' => $service['id'], 'source_id' => $sourceId, 'options' => $json];
     }
 
-    /** @param PlanData $plan */
-    private function options(array $plan): string
+    private function insertPlan(CardData $plan, int $providerId, int $sourceId, string $json, string $checked): int
     {
-        $options = Arr::only($plan, [
-            'color', 'fundingMethods', 'dateLabel', 'sourceLabel', 'sourceDate', 'notes', 'fieldStepKop', 'bankFeeStepKop',
-            'directToCard', 'freeIssueCalendarMonth', 'freeActiveFirstYear', 'minTransferBasis',
-            'renewalRub', 'renewalUsd', 'affiliateUrl', 'status', 'compareSubscriptions', 'featured',
-        ]);
-
-        return json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    }
-
-    /** @param PlanData $plan */
-    private function insertPlan(array $plan, int $providerId, int $sourceId, string $json, string $checked): int
-    {
-        Currency::validate($plan['currency']);
-        if (isset($plan['lifeMonths']) && (! is_int($plan['lifeMonths']) || $plan['lifeMonths'] <= 0)) {
-            throw new UnexpectedValueException("Проверьте срок действия карты {$plan['id']}.");
-        }
-
         return DB::table('card_plans')->insertGetId([
-            'provider_id' => $providerId, 'slug' => $plan['id'],
-            'name' => $plan['plan'], 'source_id' => $sourceId, 'options' => $json,
-            'issuer_country' => $plan['country'], 'billing_country' => $plan['country'],
-            'currency' => $plan['currency'], 'network' => $plan['network'], 'validity_months' => $plan['lifeMonths'],
-            'apple_pay' => $plan['walletSupport'], 'google_pay' => $plan['walletSupport'],
+            'provider_id' => $providerId, 'slug' => $plan->slug,
+            'name' => $plan->name, 'source_id' => $sourceId, 'options' => $json,
+            'issuer_country' => $plan->country, 'billing_country' => $plan->country,
+            'currency' => $plan->currency, 'network' => $plan->network, 'validity_months' => $plan->lifeMonths,
+            'apple_pay' => $plan->walletSupport, 'google_pay' => $plan->walletSupport,
             'is_published' => true, 'checked_at' => $checked,
         ]);
     }
 
-    /** @param PlanData $plan */
-    private function seedConditions(int $id, int $sourceId, string $checked, array $plan): void
+    private function seedConditions(int $id, int $sourceId, string $checked, CardData $plan): void
     {
+        $fees = $plan->fees;
+        $funding = $plan->funding;
         $minor = static fn (int|float $value): int => (int) round($value * 100);
-        $this->issue($id, $sourceId, $plan['issueRub'] ?? null, $plan['issueUsd'] ?? null);
+        $this->issue($id, $sourceId, $fees->issueRub, $fees->issueUsd);
 
-        if (isset($plan['purchaseFeeUsd']) || isset($plan['purchasePercent'])) {
-            $this->fee($id, $sourceId, 'purchase', 'USD', $minor($plan['purchaseFeeUsd'] ?? 0), $minor($plan['purchasePercent'] ?? 0));
+        if ($fees->purchaseFeeUsd !== null || $fees->purchasePercent !== null) {
+            $this->fee($id, $sourceId, 'purchase', 'USD', $minor($fees->purchaseFeeUsd ?? 0), $minor($fees->purchasePercent ?? 0));
         }
-        if (isset($plan['topupPercent'])) {
-            $this->fee($id, $sourceId, 'topup', 'RUB', 0, $minor($plan['topupPercent']), minimum: isset($plan['minBankFeeRub']) ? $minor($plan['minBankFeeRub']) : null);
+        if ($funding->topupPercent !== null) {
+            $this->fee($id, $sourceId, 'topup', 'RUB', 0, $minor($funding->topupPercent), minimum: $funding->minBankFeeRub !== null ? $minor($funding->minBankFeeRub) : null);
         }
-        if (isset($plan['transferPercent'])) {
-            $this->fee($id, $sourceId, 'transfer', 'USD', 0, $minor($plan['transferPercent']));
+        if ($funding->transferPercent !== null) {
+            $this->fee($id, $sourceId, 'transfer', 'USD', 0, $minor($funding->transferPercent));
         }
-        foreach (['monthlyUsd' => 'standard', 'inactiveMonthlyUsd' => 'inactive', 'afterFirstYearMonthlyUsd' => 'after_first_year'] as $field => $condition) {
-            if (isset($plan[$field])) {
-                $this->fee($id, $sourceId, 'maintenance', 'USD', $minor($plan[$field]), condition: $condition);
+        foreach (['standard' => $fees->monthlyUsd, 'inactive' => $fees->inactiveMonthlyUsd, 'after_first_year' => $fees->afterFirstYearMonthlyUsd] as $condition => $amount) {
+            if ($amount === null) {
+                continue;
             }
+
+            $this->fee($id, $sourceId, 'maintenance', 'USD', $minor($amount), condition: $condition);
         }
-        if (isset($plan['conversionBps'])) {
-            $this->fee($id, $sourceId, 'conversion', 'USD', $minor($plan['conversionFeeUsd']), $plan['conversionBps']);
+        if ($fees->conversionBps !== null && $fees->conversionFeeUsd !== null) {
+            $this->fee($id, $sourceId, 'conversion', 'USD', $minor($fees->conversionFeeUsd), $fees->conversionBps);
         }
         $this->seedLimits($id, $sourceId, $checked, $plan);
     }
 
-    /** @param PlanData $plan */
-    private function seedLimits(int $id, int $sourceId, string $checked, array $plan): void
+    private function seedLimits(int $id, int $sourceId, string $checked, CardData $plan): void
     {
         $minor = static fn (int|float $value): int => (int) round($value * 100);
-        if (isset($plan['minFundingRub'])) {
-            $this->limit($id, $sourceId, $checked, 'topup', 'operation', 'RUB', $minor($plan['minFundingRub']), null);
+        if ($plan->funding->minFundingRub !== null) {
+            $this->limit($id, $sourceId, $checked, 'topup', 'operation', 'RUB', $minor($plan->funding->minFundingRub), null);
         }
-        if (isset($plan['minTransferUsd'])) {
-            $this->limit($id, $sourceId, $checked, 'transfer', 'operation', 'USD', $minor($plan['minTransferUsd']), null);
+        if ($plan->funding->minTransferUsd !== null) {
+            $this->limit($id, $sourceId, $checked, 'transfer', 'operation', 'USD', $minor($plan->funding->minTransferUsd), null);
         }
-        if (isset($plan['monthlyLimitUsd'])) {
-            $this->limit($id, $sourceId, $checked, 'purchase', 'month', 'USD', null, $minor($plan['monthlyLimitUsd']));
+        if ($plan->fees->monthlyLimitUsd !== null) {
+            $this->limit($id, $sourceId, $checked, 'purchase', 'month', 'USD', null, $minor($plan->fees->monthlyLimitUsd));
         }
     }
 
-    /** @param PlanData $plan */
-    private function seedRate(int $id, int $sourceId, array $plan, string $checked): void
+    private function seedRate(int $id, int $sourceId, CardData $plan, string $checked): void
     {
-        if (isset($plan['rateDate'], $plan['rate']) && ! DB::table('exchange_rates')->where('card_plan_id', $id)->where('currency', 'USD')->exists()) {
-            $rate = (int) round($plan['rate'] * 10_000);
+        if ($plan->funding->rateDate !== null && $plan->funding->rate !== null && ! DB::table('exchange_rates')->where('card_plan_id', $id)->where('currency', 'USD')->exists()) {
+            $rate = (int) round($plan->funding->rate * 10_000);
             if ($rate <= 0) {
-                throw new UnexpectedValueException("Курс для карты {$plan['id']} должен быть положительным.");
+                throw new UnexpectedValueException("Курс для карты {$plan->slug} должен быть положительным.");
             }
             DB::table('exchange_rates')->insert([
                 'card_plan_id' => $id, 'source_id' => $sourceId, 'currency' => 'USD', 'kind' => 'card',
                 'nominal' => 1, 'rub_ten_thousandths' => $rate,
-                'effective_at' => $plan['rateDate'], 'checked_at' => $checked,
+                'effective_at' => $plan->funding->rateDate, 'checked_at' => $checked,
             ]);
         }
     }

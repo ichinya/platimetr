@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Merchants\Providers;
 
+use App\Domains\Merchants\Data\OfferData;
 use App\Domains\Merchants\LachugaOffers;
 use App\Domains\Merchants\MerchantProvider;
 use App\Parsers\Merchants\LachugaStore;
@@ -11,8 +12,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * @phpstan-import-type Offer from \App\Domains\Merchants\MerchantContract
- *
  * @phpstan-type Variant array{
  *     variant:string,sourceSlug:string,days:?int,category:string,title:string,access:string,kycIncluded?:bool,available:bool,
  *     requirement:?string,priceKop:?int,cryptoKop:?int
@@ -20,9 +19,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class Lachuga extends MerchantProvider
 {
-    public function name(bool $genitive = false): string
+    public function name(): string
     {
-        return $genitive ? 'Лачуги' : 'Лачуга';
+        return 'Лачуга';
+    }
+
+    public function genitiveName(): string
+    {
+        return 'Лачуги';
     }
 
     public function metadata(): array
@@ -33,15 +37,15 @@ final class Lachuga extends MerchantProvider
         ]];
     }
 
-    public function prices(array $item): array
+    public function prices(OfferData $item): array
     {
         return array_filter([
-            'base' => $item['priceKop'],
-            'crypto' => $item['quote']['crypto'] ?? null,
+            'base' => $item->terms->priceKop,
+            'crypto' => $item->terms->quote['crypto'] ?? null,
         ], is_int(...));
     }
 
-    /** @return array{date: ?string, items: list<Offer>, source: string} */
+    /** @return array{date: ?string, items: list<OfferData>, source: string} */
     public function snapshot(): array
     {
         $runs = DB::table('parser_runs')->where('parser_key', LachugaStore::KEY)
@@ -58,12 +62,11 @@ final class Lachuga extends MerchantProvider
         $items = array_map(LachugaOffers::offer(...), array_values($records));
         $counts = array_count_values(array_column($items, 'slug'));
         foreach ($items as $index => $item) {
-            $slug = $item['slug'];
-            if ($counts[$slug] > 1) {
-                $slug .= '-'.$item['variant'];
-                $items[$index]['plan'] = null;
+            if ($counts[$item->slug] <= 1) {
+                continue;
             }
-            $items[$index]['slug'] = $slug;
+
+            $items[$index] = $item->asSeparateVariant();
         }
         usort($items, self::compareOffers(...));
 
@@ -73,12 +76,8 @@ final class Lachuga extends MerchantProvider
         ];
     }
 
-    /**
-     * @param  Offer  $a
-     * @param  Offer  $b
-     */
-    private static function compareOffers(array $a, array $b): int
+    private static function compareOffers(OfferData $a, OfferData $b): int
     {
-        return strnatcasecmp($a['category'].' '.($a['label'] ?? $a['title']), $b['category'].' '.($b['label'] ?? $b['title']));
+        return strnatcasecmp($a->category.' '.($a->label ?? $a->title), $b->category.' '.($b->label ?? $b->title));
     }
 }

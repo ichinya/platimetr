@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Domains\Services\Data\PlanData;
 use App\Parsers\Services\ClaudeSubscriptionPricing;
 use Testo\Assert;
 use Testo\Data\DataProvider;
@@ -34,14 +35,14 @@ class ClaudeSubscriptionPricingTest
         $variants = (new ClaudeSubscriptionPricing)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
 
         Assert::count($variants, 4);
-        Assert::same($variants['claude.pro.month']['amount_minor'], 2050);
-        Assert::same($variants['claude.pro.year']['amount_minor'], 20_000);
-        Assert::same($variants['claude.pro.year']['period'], 'P1Y');
-        Assert::same($variants['claude.max.month']['source_key'], 'max_5x_monthly');
-        Assert::same($variants['claude.max.month']['amount_minor'], 10_000);
-        Assert::same($variants['claude.ultra.month']['source_key'], 'max_20x_monthly');
-        Assert::same($variants['claude.ultra.month']['period'], 'P1M');
-        Assert::same($variants['claude.ultra.month']['tax_behavior'], 'checkout');
+        Assert::same($variants['claude.pro.month']->price->cents, 2050);
+        Assert::same($variants['claude.pro.year']->price->cents, 20_000);
+        Assert::same($variants['claude.pro.year']->price->interval, 'P1Y');
+        Assert::same($variants['claude.max.month']->metadata['source_key'] ?? null, 'max_5x_monthly');
+        Assert::same($variants['claude.max.month']->price->cents, 10_000);
+        Assert::same($variants['claude.ultra.month']->metadata['source_key'] ?? null, 'max_20x_monthly');
+        Assert::same($variants['claude.ultra.month']->price->interval, 'P1M');
+        Assert::same($variants['claude.ultra.month']->metadata['tax_behavior'] ?? null, 'checkout');
     }
 
     /** @return array<string, array{array<string, mixed>}> */
@@ -81,7 +82,9 @@ class ClaudeSubscriptionPricingTest
             <span data-plan="team_monthly_per_seat">$25</span>
             HTML);
 
-        Assert::same($actual, $parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR)));
+        $expected = $parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
+        $serialize = static fn (PlanData $plan): array => $plan->toRecord();
+        Assert::same(array_map($serialize, $actual), array_map($serialize, $expected));
     }
 
     #[Test]

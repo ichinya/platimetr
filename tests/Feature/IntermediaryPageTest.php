@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Merchants\MerchantCatalog;
+use App\Domains\Merchants\OfferVisibility;
 use App\Domains\Merchants\Providers\Boloto;
 use App\Models\ProductPlan;
 use App\Parsers\Merchants\BolotoStore;
@@ -37,9 +38,9 @@ class IntermediaryPageTest extends TestCase
     {
         $this->page('/shops')->assertRedirect(route('tools').'#shops');
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»');
-        $items = app(MerchantCatalog::class)->get(app(Boloto::class), includeUnavailable: true)['items'];
+        $items = app(MerchantCatalog::class)->get(app(Boloto::class), OfferVisibility::AllPublished)['items'];
         Assert::count(array_unique(array_column($items, 'path')), 41);
-        Assert::same($this->page('/tools')->assertOk()->merchants()['boloto']['items'], array_values(array_filter($items, fn (array $item): bool => $item['stock'] > 0)));
+        Assert::same($this->page('/tools')->assertOk()->merchants()['boloto']['items'], array_values(array_filter($items, static fn (array $item): bool => $item['stock'] > 0)));
         $store->assertDontSeeText('Muse AI')->assertDontSeeText('Нет в наличии');
         foreach ($items as $item) {
             Assert::string($item['path'])->matchesRegex('~^/shops/boloto/[a-z0-9]+(?:-[a-z0-9]+)*$~D');
@@ -49,9 +50,10 @@ class IntermediaryPageTest extends TestCase
                 $store->assertDontSee('href="'.$item['path'].'"', false);
                 $page->assertSeeText('Нет в наличии')->assertDontSeeText('Цена витрины')->assertDontSee('t.me/');
                 Assert::null($item['quote']);
-            } else {
-                $store->assertSee('href="'.$item['path'].'"', false);
+                continue;
             }
+
+            $store->assertSee('href="'.$item['path'].'"', false);
         }
         $this->page(self::STORE.'/unknown')->assertNotFound();
         $this->page('/shops/other/chatgpt-pro')->assertNotFound();
@@ -162,7 +164,7 @@ class IntermediaryPageTest extends TestCase
         $terms = $this->page(self::STORE.'/gemini-pro')->assertOk()->terms();
         Assert::same($terms->pluck('months')->all(), [1, 3, 7]);
         $allTerms = collect(app(Boloto::class)->snapshot()['items'])->where('service', 'gemini')->where('plan', 'Pro');
-        Assert::same($allTerms->pluck('months')->sort()->values()->all(), [1, 3, 7, 12, 18, 24]);
+        Assert::same($allTerms->pluck('terms.months')->sort()->values()->all(), [1, 3, 7, 12, 18, 24]);
         $quarter = $terms[1];
         Assert::same($quarter['quote']['sbp'], 530_000);
         Assert::same($quarter['quote']['card'], 535_000);

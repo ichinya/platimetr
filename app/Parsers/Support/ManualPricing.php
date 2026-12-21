@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
+use App\Domains\Services\Data\ManualPlanData;
+use App\Domains\Services\Data\PlanData;
+use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
 use Illuminate\Support\Facades\Validator;
@@ -37,11 +40,13 @@ abstract class ManualPricing implements CatalogParser, LocalParser
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
+    /** @return array<string,PlanData> */
     public function parseLocal(?string $snapshot, string $origin): array
     {
         return $this->parse($snapshot ?? $this->localSnapshot());
     }
 
+    /** @return array<string,PlanData> */
     public function parse(string $snapshot): array
     {
         $data = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
@@ -74,20 +79,21 @@ abstract class ManualPricing implements CatalogParser, LocalParser
                 || str_ends_with($slug, '-1y') !== ($period === 'год') || str_ends_with($slug, '-1m')) {
                 throw new UnexpectedValueException('Проверьте название, срок и цену тарифа '.$slug.'.');
             }
-            $records[$slug] = [
-                'slug' => $slug,
-                'amount_minor' => $cents,
-                'currency' => 'USD',
-                'period' => match ($period) {
+            $records[$slug] = new PlanData(
+                name: $row['name'],
+                slug: $slug,
+                price: new PlanPriceData($cents, match ($period) {
                     'месяц' => 'P1M',
                     'год' => 'P1Y',
                     'бессрочно' => null,
                     default => throw new UnexpectedValueException('Неизвестный срок тарифа '.$slug.'.'),
-                },
-                'verified_on' => $data['verified_on'],
-                'note' => $row['note'] ?? null,
-                'input_hash' => hash('sha256', json_encode([$row, $data['url'], $data['verified_on']], JSON_THROW_ON_ERROR)),
-            ];
+                }),
+                manual: new ManualPlanData(
+                    hash: hash('sha256', json_encode([$row, $data['url'], $data['verified_on']], JSON_THROW_ON_ERROR)),
+                    verifiedOn: $data['verified_on'],
+                    note: $row['note'] ?? null,
+                ),
+            );
         }
 
         return $records;

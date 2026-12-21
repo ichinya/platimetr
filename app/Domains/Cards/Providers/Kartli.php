@@ -6,6 +6,9 @@ namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardData;
+use App\Domains\Cards\Data\CardFeesData;
+use App\Domains\Cards\Data\CardFundingData;
 use App\Parsers\Contracts\Parser;
 
 /** @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract */
@@ -52,87 +55,93 @@ final class Kartli extends CardProvider
         ];
     }
 
-    /** @return non-empty-list<array{id:string,plan:string,sourceUrl:string,...<string,mixed>}> */
+    /** @return non-empty-list<CardData> */
     private static function plans(): array
     {
         $common = [
-            'minFundingRub' => 1500,
-            'directToCard' => true,
-            'rate' => 95.75,
-            'lifeMonths' => 36,
-            'country' => 'Сингапур',
-            'rateDate' => '2026-10',
-            'network' => 'Visa',
-            'topupPercent' => 0,
-            'transferPercent' => 0,
+            'country' => 'Сингапур', 'network' => 'Visa', 'lifeMonths' => 36,
+            'funding' => new CardFundingData(
+                minFundingRub: 1500, rate: 95.75, rateDate: '2026-10', topupPercent: 0, transferPercent: 0,
+            ),
         ];
 
         return [
-            [
+            new CardData(
                 ...$common,
-                'id' => 'kartli-basic',
-                'conversionFeeUsd' => 0.5,
-                'conversionBps' => 110,
-                'monthlyLimitUsd' => 10_000,
-                'plan' => 'Для подписок',
-                'color' => '#4165ad',
-                'issueRub' => 990,
-                'monthlyUsd' => 1,
-                'inactiveMonthlyUsd' => 2,
-                'purchaseFeeUsd' => 0.25,
-                'walletSupport' => false,
-                'freeIssueCalendarMonth' => true,
-                'sourceUrl' => 'https://kartli.io/legal/rules/',
-                'sourceLabel' => 'Правила Kartli · 18.12.2026',
-                'dateLabel' => 'Курс из видео · октябрь 2026',
-                'notes' => [
-                    'Курс взят из исторического примера пополнения.',
+                slug: 'kartli-basic',
+                name: 'Для подписок',
+                walletSupport: false,
+                fees: new CardFeesData(
+                    issueRub: 990,
+                    purchaseFeeUsd: 0.25,
+                    monthlyUsd: 1,
+                    inactiveMonthlyUsd: 2,
+                    conversionBps: 110,
+                    conversionFeeUsd: 0.5,
+                    monthlyLimitUsd: 10_000,
+                ),
+                options: [
+                    'sourceUrl' => 'https://kartli.io/legal/rules/',
+                    'directToCard' => true,
+                    'color' => '#4165ad',
+                    'freeIssueCalendarMonth' => true,
+                    'sourceLabel' => 'Правила Kartli · 18.12.2026',
+                    'dateLabel' => 'Курс из видео · октябрь 2026',
+                    'notes' => [
+                        'Курс взят из исторического примера пополнения.',
+                    ],
                 ],
-            ],
-            [
+            ),
+            new CardData(
                 ...$common,
-                'id' => 'kartli-travel',
-                'conversionFeeUsd' => 0.5,
-                'conversionBps' => 110,
-                'monthlyLimitUsd' => 50_000,
-                'renewalRub' => 0,
-                'renewalUsd' => 0,
-                'plan' => 'Для путешествий',
-                'color' => '#303845',
-                'issueRub' => 2990,
-                'monthlyUsd' => 0,
-                'afterFirstYearMonthlyUsd' => 1,
-                'inactiveMonthlyUsd' => 1,
-                'purchaseFeeUsd' => 0.25,
-                'walletSupport' => true,
-                'freeActiveFirstYear' => true,
-                'sourceUrl' => 'https://kartli.io/tarify/',
-                'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
-                'dateLabel' => 'Курс из видео · допущение',
-                'notes' => [
-                    'Курс для примера перенесён с базового тарифа.',
-                    'В расчёте для существующей карты принят возраст менее года.',
+                slug: 'kartli-travel',
+                name: 'Для путешествий',
+                walletSupport: true,
+                fees: new CardFeesData(
+                    issueRub: 2990,
+                    purchaseFeeUsd: 0.25,
+                    monthlyUsd: 0,
+                    inactiveMonthlyUsd: 1,
+                    afterFirstYearMonthlyUsd: 1,
+                    conversionBps: 110,
+                    conversionFeeUsd: 0.5,
+                    monthlyLimitUsd: 50_000,
+                ),
+                options: [
+                    'sourceUrl' => 'https://kartli.io/tarify/', 'directToCard' => true,
+                    'renewalRub' => 0, 'renewalUsd' => 0,
+                    'color' => '#303845',
+                    'freeActiveFirstYear' => true,
+                    'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
+                    'dateLabel' => 'Курс из видео · допущение',
+                    'notes' => [
+                        'Курс для примера перенесён с базового тарифа.',
+                        'В расчёте для существующей карты принят возраст менее года.',
+                    ],
                 ],
-            ],
-            [
+            ),
+            new CardData(
                 ...$common,
-                'id' => 'kartli-premium',
-                'monthlyLimitUsd' => 200_000,
-                'renewalRub' => 0,
-                'renewalUsd' => 0,
-                'plan' => 'Premium',
-                'color' => '#b98b2e',
-                'issueRub' => 9990,
-                'walletSupport' => true,
-                'sourceUrl' => 'https://kartli.io/tarify/',
-                'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
-                'dateLabel' => 'Курс из видео · допущение',
-                'notes' => [
-                    'Курс для примера перенесён с базового тарифа.',
+                slug: 'kartli-premium',
+                name: 'Premium',
+                walletSupport: true,
+                fees: new CardFeesData(
+                    issueRub: 9990,
+                    purchaseFeeUsd: 0,
+                    monthlyUsd: 0,
+                    monthlyLimitUsd: 200_000,
+                ),
+                options: [
+                    'sourceUrl' => 'https://kartli.io/tarify/', 'directToCard' => true,
+                    'renewalRub' => 0, 'renewalUsd' => 0,
+                    'color' => '#b98b2e',
+                    'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
+                    'dateLabel' => 'Курс из видео · допущение',
+                    'notes' => [
+                        'Курс для примера перенесён с базового тарифа.',
+                    ],
                 ],
-                'monthlyUsd' => 0,
-                'purchaseFeeUsd' => 0,
-            ],
+            ),
         ];
     }
 

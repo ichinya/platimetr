@@ -6,6 +6,9 @@ namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardData;
+use App\Domains\Cards\Data\CardFeesData;
+use App\Domains\Cards\Data\CardFundingData;
 use App\Parsers\Contracts\Parser;
 
 /** @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract */
@@ -40,27 +43,33 @@ final class Pipl extends CardProvider
 
     public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
     {
-        $writer->ensurePlan($service, [
-            'id' => 'pipl',
-            'plan' => 'Универсальная Visa',
-            'color' => '#7852df',
-            'issueRub' => 1848,
-            'monthlyUsd' => 5,
-            'purchaseFeeUsd' => 0.25,
-            'rate' => 97.6,
-            'country' => 'Сингапур',
-            'walletSupport' => null,
-            'sourceLabel' => 'Котировка $25 → 2 440 ₽',
-            'notes' => [
-                'Эффективный курс рассчитан по примеру пополнения на 25 $. Для других сумм принято линейное масштабирование.',
-                'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.',
+        $writer->ensurePlan($service, new CardData(
+            slug: 'pipl',
+            name: 'Универсальная Visa',
+            country: 'Сингапур',
+            network: 'Visa',
+            walletSupport: null,
+            fees: new CardFeesData(
+                issueRub: 1848,
+                purchaseFeeUsd: 0.25,
+                monthlyUsd: 5,
+            ),
+            funding: new CardFundingData(
+                topupPercent: 0,
+                transferPercent: 0,
+                rate: 97.6,
+                rateDate: '2026-11',
+            ),
+            options: [
+                'color' => '#7852df',
+                'sourceLabel' => 'Котировка $25 → 2 440 ₽',
+                'notes' => [
+                    'Эффективный курс рассчитан по примеру пополнения на 25 $. Для других сумм принято линейное масштабирование.',
+                    'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.',
+                ],
+                'dateLabel' => 'Материалы пользователя · ноябрь 2026',
             ],
-            'rateDate' => '2026-11',
-            'dateLabel' => 'Материалы пользователя · ноябрь 2026',
-            'network' => 'Visa',
-            'topupPercent' => 0,
-            'transferPercent' => 0,
-        ]);
+        ));
     }
 
     /**

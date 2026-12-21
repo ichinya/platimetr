@@ -7,6 +7,7 @@ namespace App\Domains\Cards\Providers;
 use App\Domains\Cards\CardCatalog;
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardData;
 use App\Parsers\Cards\Altyn as AltynParser;
 use App\Parsers\Cards\AltynRules;
 use App\Parsers\Contracts\Parser;
@@ -73,23 +74,25 @@ final class Altyn extends CardProvider
 
     public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
     {
-        $plan = $writer->ensurePlan($service, [
-            'id' => 'altyn',
-            'plan' => 'Виртуальная USD',
-            'country' => 'Сингапур',
-            'color' => '#e4b323',
-            'network' => null,
-            'walletSupport' => true,
-            'sourceDate' => '2026-12-03',
-            'dateLabel' => '03.12.2026 · личный кабинет',
-            'sourceLabel' => 'Скриншот кабинета',
-            'notes' => [
-                'Курс 85,91 ₽/$ из предоставленного скриншота 03.12.2026; это не текущая котировка.',
-                'Поддержка Apple Pay / Google Pay указана в кабинете карты; приём у конкретного продавца не гарантируется.',
-                'Баланс в рублях. Конвертация в момент оплаты по курсу кабинета. Для третьей валюты возможны ещё 1–3%.',
-                'Минимумы, срок действия и будущая стоимость перевыпуска не подтверждены.',
+        $plan = $writer->ensurePlan($service, new CardData(
+            slug: 'altyn',
+            name: 'Виртуальная USD',
+            country: 'Сингапур',
+            network: null,
+            walletSupport: true,
+            options: [
+                'sourceDate' => '2026-12-03',
+                'color' => '#e4b323',
+                'dateLabel' => '03.12.2026 · личный кабинет',
+                'sourceLabel' => 'Скриншот кабинета',
+                'notes' => [
+                    'Курс 85,91 ₽/$ из предоставленного скриншота 03.12.2026; это не текущая котировка.',
+                    'Поддержка Apple Pay / Google Pay указана в кабинете карты; приём у конкретного продавца не гарантируется.',
+                    'Баланс в рублях. Конвертация в момент оплаты по курсу кабинета. Для третьей валюты возможны ещё 1–3%.',
+                    'Минимумы, срок действия и будущая стоимость перевыпуска не подтверждены.',
+                ],
             ],
-        ]);
+        ));
 
         if ($parser === null || $parser instanceof AltynParser) {
             self::syncTerms($plan, $writer);

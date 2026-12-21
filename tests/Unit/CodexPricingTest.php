@@ -47,11 +47,11 @@ class CodexPricingTest
             'chatgpt.free.free', 'chatgpt.go.month', 'chatgpt.plus.month',
             'chatgpt.pro_100.month', 'chatgpt.pro_200.month', 'chatgpt.pro_500.month',
         ]);
-        Assert::same($records['chatgpt.free.free']['amount_minor'], 0);
-        Assert::null($records['chatgpt.free.free']['period']);
-        Assert::same($records['chatgpt.go.month']['amount_minor'], 825);
-        Assert::same($records['chatgpt.pro_200.month']['amount_minor'], 20_000);
-        Assert::same($records['chatgpt.pro_500.month']['period'], 'P1M');
+        Assert::same($records['chatgpt.free.free']->price->cents, 0);
+        Assert::null($records['chatgpt.free.free']->price->interval);
+        Assert::same($records['chatgpt.go.month']->price->cents, 825);
+        Assert::same($records['chatgpt.pro_200.month']->price->cents, 20_000);
+        Assert::same($records['chatgpt.pro_500.month']->price->interval, 'P1M');
     }
 
     /** @return array<string, array{string, string}> */

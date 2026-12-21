@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Domains\Services;
+namespace App\Domains\Services\Data;
 
-use App\Models\ProductPlan;
 use UnexpectedValueException;
 
-final class ManualPlanData
+final readonly class ManualPlanData
 {
-    private function __construct(public readonly string $hash, public readonly string $verifiedOn, public readonly ?string $note) {}
+    public function __construct(public string $hash, public string $verifiedOn, public ?string $note) {}
 
     /** @param array<string,mixed> $record */
     public static function fromRecord(array $record, string $name): self
@@ -20,10 +19,5 @@ final class ManualPlanData
         }
 
         return new self($record['input_hash'], $record['verified_on'], $record['note'] ?? null);
-    }
-
-    public function skip(?ProductPlan $plan): bool
-    {
-        return $plan !== null && ($plan->input_hash === null || $plan->input_hash === $this->hash);
     }
 }

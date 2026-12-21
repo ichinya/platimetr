@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Merchants;
 
+use App\Domains\Merchants\Data\OfferData;
 use App\Models\Product;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -19,30 +20,34 @@ use Illuminate\Support\Str;
  */
 final class MerchantCatalog
 {
-    public function __construct(
-        private readonly MerchantRegistry $registry,
-        private readonly MerchantOfferLinks $links,
-    ) {}
+    public function __construct(private readonly MerchantRegistry $registry) {}
 
     /** @return array<string,Catalog> */
-    public function all(bool $includeUnavailable = false): array
+    public function all(OfferVisibility $visibility = OfferVisibility::Available): array
     {
         $catalogs = [];
         foreach ($this->registry->all() as $slug => $provider) {
-            $catalogs[$slug] = $this->get($provider, $includeUnavailable);
+            $catalogs[$slug] = $this->get($provider, $visibility);
         }
 
         return $catalogs;
     }
 
     /** @return Catalog */
-    public function get(MerchantContract $provider, bool $includeUnavailable = false): array
+    public function get(MerchantContract $provider, OfferVisibility $visibility = OfferVisibility::Available): array
     {
         $slug = $provider::slug();
-        $data = $this->stored($slug, $includeUnavailable) ?? $provider->snapshot();
-        $data['items'] = $this->links->catalogItems($slug, $data['items'], $includeUnavailable);
+        $data = $this->stored($slug, $visibility);
+        if ($data === null) {
+            $data = $provider->snapshot();
+            $data['items'] = array_map(static fn (OfferData $offer): array => $offer->toArray(), $data['items']);
+        }
+        if ($visibility === OfferVisibility::Available) {
+            $data['items'] = array_values(array_filter($data['items'], static fn (array $item): bool => $item['quote'] !== null));
+        }
+        $data['items'] = CatalogLinks::attach($slug, $data['items']);
         $data['name'] = $provider->name();
-        $data['storeName'] = $provider->name(genitive: true);
+        $data['storeName'] = $provider->genitiveName();
         $data['storeUrl'] = route('intermediaries.store', $slug, false);
 
         return $data + $provider->metadata();
@@ -59,19 +64,17 @@ final class MerchantCatalog
     }
 
     /** @return array{date:?string,source:string,items:list<Offer>}|null */
-    private function stored(string $shop, bool $includeUnavailable): ?array
+    private function stored(string $shop, OfferVisibility $visibility): ?array
     {
         /** @var object{id:int,snapshot_date:?string,url:string}|null $merchant */
         $merchant = DB::table('merchants')->where('slug', $shop)->first();
         if (! $merchant) {
             return null;
         }
-        $offers = $includeUnavailable ? DB::table('merchant_offers')->where('is_published', true) : self::availableOffers();
+        $offers = $visibility === OfferVisibility::AllPublished ? DB::table('merchant_offers')->where('is_published', true) : self::availableOffers();
+        /** @var Collection<int,Offer> $items */
         $items = $offers->where('merchant_id', $merchant->id)->orderBy('sort_order')
-            ->pluck('details')->map(static function (string $json): array {
-                /** @var Offer */
-                return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
-            });
+            ->pluck('details')->map(static fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR));
 
         return ['date' => $merchant->snapshot_date, 'items' => array_values($items->all()), 'source' => $merchant->url];
     }
@@ -93,22 +96,25 @@ final class MerchantCatalog
                     continue;
                 }
                 $kind = MerchantService::forOffer($item);
+                if ($kind === null) {
+                    continue;
+                }
                 if ($kind === MerchantService::Kyc) {
                     $item['label'] = Str::of($item['title'])->replaceStart($item['category'].' Верификация личности ', 'KYC · ')->toString();
                 }
-                if ($kind !== null) {
-                    $groups[$kind->value][] = $item + ['merchant' => $name, 'checked' => $catalog['date']];
-                }
+                $groups[$kind->value][] = $item + ['merchant' => $name, 'checked' => $catalog['date']];
             }
         }
 
         /** @var Collection<string,Collection<int,array<string,mixed>>> $services */
         $services = collect();
         foreach (MerchantService::cases() as $kind) {
-            if (isset($groups[$kind->value])) {
-                $services->put($kind->value, collect($groups[$kind->value])
-                    ->sortBy('quote.sbp')->values());
+            if (! isset($groups[$kind->value])) {
+                continue;
             }
+
+            $services->put($kind->value, collect($groups[$kind->value])
+                ->sortBy('quote.sbp')->values());
         }
 
         return $services;
