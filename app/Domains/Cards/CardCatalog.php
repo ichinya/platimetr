@@ -40,7 +40,9 @@ final class CardCatalog
         return $data + ['altynCard' => null, 'altynRate' => null, 'altynRules' => null];
     }
 
-    /** @return array<string,CardContract> */
+    /** @return array<string,CardContract>
+     * @throws \ReflectionException|\JsonException
+     */
     private function providers(): array
     {
         $classes = $this->registry->all();
@@ -51,11 +53,29 @@ final class CardCatalog
             return [];
         }
 
+        $query = DB::table('card_plans as c')->whereIn('c.provider_id', $providers->pluck('id'))->where('c.is_published', true);
+        $grouped = $this->plans($query);
+
+        $result = [];
+        foreach ($providers as $provider) {
+            if (! isset($grouped[$provider->id])) {
+                continue;
+            }
+
+            $class = $classes[$provider->slug];
+            $result[$provider->slug] = new \ReflectionClass($class)->newInstance($provider, $grouped[$provider->id]);
+        }
+
+        return $result;
+    }
+
+    /** @return array<int,non-empty-list<Plan>> */
+    public function plans(Builder $query): array
+    {
         $latestQuote = DB::table('exchange_rates')->select('id')->whereColumn('card_plan_id', 'c.id')
             ->where('currency', 'USD')->orderByDesc('effective_at')->orderByDesc('id')->limit(1);
         /** @var Collection<int,object{id:int,provider_id:int,options:?string,quote_id:?int}> $plans */
-        $plans = DB::table('card_plans as c')->join('sources as s', 's.id', '=', 'c.source_id')
-            ->whereIn('c.provider_id', $providers->pluck('id'))->where('c.is_published', true)
+        $plans = $query->join('sources as s', 's.id', '=', 'c.source_id')
             ->select(['c.*', 's.url as source_url'])->selectSub($latestQuote, 'quote_id')->orderBy('c.id')->get();
         $ids = $plans->pluck('id');
         $fees = DB::table('card_fees')->whereIn('card_plan_id', $ids)->whereNull('closed_at')
@@ -89,17 +109,7 @@ final class CardCatalog
             $grouped[$plan->provider_id][] = $plan;
         }
 
-        $result = [];
-        foreach ($providers as $provider) {
-            if (! isset($grouped[$provider->id])) {
-                continue;
-            }
-
-            $class = $classes[$provider->slug];
-            $result[$provider->slug] = new \ReflectionClass($class)->newInstance($provider, $grouped[$provider->id]);
-        }
-
-        return $result;
+        return $grouped;
     }
 
     /** @return array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}> */

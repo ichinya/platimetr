@@ -6,6 +6,7 @@ use App\Domains\Cards\CardCatalog;
 use App\Domains\Merchants\MerchantCatalog;
 use App\Domains\Merchants\MerchantRegistry;
 use App\Domains\Merchants\OfferType;
+use App\Domains\Pricing\TaxRegions;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\View as Template;
@@ -30,6 +31,10 @@ class AppServiceProvider extends ServiceProvider
                 'id' => $type->value, 'label' => $type->label(), 'description' => $type->description(),
             ], OfferType::cases()));
             $view->with('merchants', app(MerchantCatalog::class)->all());
+        });
+
+        View::composer(['home', 'find', 'tools'], static function (Template $view): void {
+            $view->with('taxRegions', TaxRegions::all());
         });
 
         View::composer(['home', 'find', 'tools', 'moonshine.parsers'], static function (Template $view): void {

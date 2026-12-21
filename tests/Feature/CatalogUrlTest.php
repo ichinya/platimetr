@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Merchants\MerchantOfferLinks;
+use App\Domains\Pricing\TaxRegions;
 use App\Models\Product;
 use App\Models\ProductPlan;
 use Database\Seeders\Examples\ExampleCatalogSeeder;
@@ -21,6 +22,7 @@ class CatalogUrlTest extends TestCase
     {
         $this->withoutVite();
         $this->seed(ExampleCatalogSeeder::class);
+        app(TaxRegions::class)->sync();
     }
 
     #[Test]

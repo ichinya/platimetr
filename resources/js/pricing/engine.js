@@ -1,25 +1,42 @@
 import { taxExemptionForCard, taxRegionForCard } from './taxes.js';
 
 /**
- * Demonstration pricing engine. All provider quotes are historical scenario inputs.
- * Internal calculations use BigInt ratios; public monetary fields are integer cents/kopeks.
- * A quoted result is an estimate, never a claim of current provider availability.
+ * @typedef {import('../cards/providers.js').CardPlan} CardPlan
+ * @typedef {import('./taxes.js').TaxRegion} TaxRegion
+ * @typedef {{effective_on: string, rub_ten_thousandths: number, nominal: number}} ExchangeRate
+ * @typedef {Record<string, ExchangeRate>} Rates
+ * @typedef {number|string} Amount
+ * @typedef {{n: bigint, d: bigint}} Ratio
+ * @typedef {{amount?:Amount, taxMode?:string, taxPercent?:Amount, currency?:string,
+ *   region?:TaxRegion|null, rates?:Rates, regionalPrices?:Record<string,number>|null}} Invoice
+ * @typedef {Invoice & {productSlug?:string, method?:string, rateOverride?:Amount|null,
+ *   purchaseCount?:number, newCard?:boolean, cardAgeMonths?:number, includeMaintenance?:boolean,
+ *   maintenanceOverrideCents?:number, cardBalance?:Amount, walletBalance?:Amount,
+ *   minTransferOverride?:Amount|null}} PaymentOptions
+ * @typedef {PaymentOptions & {startDate?:string, months?:number, lifeMonthsOverride?:Amount|null,
+ *   renewalAssumption?:boolean, subscriptions?:Array<Invoice & {name?:string, count?:number, period?:string}>}} Horizon
  */
 export const DATA_VERSION = 'scenario-2026-12-18-v3';
 
+/** @type {(a:bigint, b:bigint) => bigint} */
 const max = (a, b) => (a > b ? a : b);
+/** @type {(a:bigint, b:bigint) => bigint} */
 const ceilDiv = (a, b) => {
     if (b <= 0n || a < 0n) throw new Error('Некорректная дробь');
     return (a + b - 1n) / b;
 };
+/** @type {(a:bigint, b:bigint) => bigint} */
 const halfUp = (a, b) => (a < 0n ? -halfUp(-a, b) : (2n * a + b) / (2n * b));
+/** @type {(amount:bigint, step:bigint) => bigint} */
 const roundStep = (amount, step) => ceilDiv(amount, step) * step;
+/** @param {bigint} n */
 const num = (n) => {
     const v = Number(n);
     if (!Number.isSafeInteger(v)) throw new Error('Сумма слишком велика для этого прототипа');
     return v;
 };
 
+/** @param {unknown} value */
 function decimal(value, name = 'Сумма') {
     const s = String(value ?? 0)
         .trim()
@@ -29,32 +46,40 @@ function decimal(value, name = 'Сумма') {
     const [whole, fractional = ''] = s.split('.');
     return { n: BigInt(whole + fractional), d: 10n ** BigInt(fractional.length) };
 }
+/** @param {Amount} value @param {string} [name] */
 function cents(value, name) {
     const v = decimal(value, name);
     return halfUp(v.n * 100n, v.d);
 }
+/** @param {Amount} value */
 function pct(value, name = 'Процент') {
     const v = decimal(value, name);
     return { n: v.n, d: v.d * 100n };
 }
+/** @param {bigint} usdCents @param {Ratio} rate */
 function priceKop(usdCents, rate, rounding = 'ceil') {
     const n = usdCents * rate.n;
     return rounding === 'half' ? halfUp(n, rate.d) : ceilDiv(n, rate.d);
 }
+/** @param {unknown} value */
 function integerCount(value, name = 'Число платежей', allowZero = true) {
     const n = Number(value);
     if (!Number.isInteger(n) || n < (allowZero ? 0 : 1) || n > 100000)
         throw new Error(`${name}: укажите целое число от ${allowZero ? 0 : 1} до 100 000`);
     return n;
 }
+/** @param {number} v */
 const moneyString = (v, sign = '$') =>
     sign === '$'
         ? `$${(v / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
         : `${(v / 100).toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₽`;
+/** @param {number} value */
 const usdString = (value) => `${value / 100}`;
+/** @param {string[]} arr */
 const dedupe = (arr) => [...new Set(arr.filter(Boolean))];
 
 /** Return the merchant invoice in cents for the specified tax rule. */
+/** @param {Amount} amount @param {string} [taxMode] @param {Amount} [taxPercent] */
 export function invoiceCents(amount, taxMode = 'included', taxPercent) {
     const base = cents(amount, 'Сумма счёта');
     if (taxMode === 'included') return num(base);
@@ -72,6 +97,7 @@ export function invoiceCents(amount, taxMode = 'included', taxPercent) {
     return num(base + halfUp(base * tax.n, tax.d));
 }
 
+/** @param {number} amount @param {ExchangeRate} from @param {ExchangeRate} to */
 function convertCents(amount, from, to) {
     if (!from || !to || from.effective_on !== to.effective_on)
         throw new Error('Нет курсов на одну дату. Укажите итог в USD.');
@@ -81,11 +107,13 @@ function convertCents(amount, from, to) {
     return num(halfUp(BigInt(amount) * numerator, denominator));
 }
 
+/** @param {number} cents @param {string} currency */
 export function localMoney(cents, currency) {
     return `${(cents / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2 })} ${currency}`;
 }
 
 /** Amounts entered as a final invoice take precedence over catalogue prices and tax rules. */
+/** @param {Invoice} options */
 export function billingInvoice({
     amount = 0, taxMode = 'included', taxPercent, region = null,
     currency = 'USD', rates = {}, regionalPrices = null,
@@ -93,8 +121,8 @@ export function billingInvoice({
     const estimate = taxMode === 'estimate';
     const mode = estimate ? (region ? 'add' : 'included') : taxMode;
     const rate = region?.rate ?? taxPercent;
-    const local = mode === 'add' ? region?.currency : null;
-    const hasRate = local && local !== 'USD' && rates[local] && rates.USD;
+    const local = mode === 'add' ? region?.currency ?? 'USD' : 'USD';
+    const hasRate = local !== 'USD' && rates[local] && rates.USD;
     const price = hasRate ? regionalPrices?.[local] : null;
     const billed = mode === 'included' && !estimate ? currency : price ? local : 'USD';
     const base = price ?? invoiceCents(amount);
@@ -127,6 +155,7 @@ export function billingInvoice({
     return { total, base, gross, billed, conversion, estimatedTax, detail };
 }
 
+/** @param {CardPlan} card @param {PaymentOptions} options */
 function cardInvoice(card, options) {
     if (options.taxMode !== 'estimate') return billingInvoice(options);
 
@@ -137,6 +166,7 @@ function cardInvoice(card, options) {
     return billingInvoice({ ...options, region: taxRegionForCard(card) });
 }
 
+/** @param {ReturnType<typeof billingInvoice>} bill @param {Rates} rates */
 function invoiceSteps(bill, rates) {
     const { conversion, total, detail } = bill;
     const usd = moneyString(total);
@@ -158,6 +188,7 @@ function invoiceSteps(bill, rates) {
 }
 
 /** Distribute whole cents without inflating a budget (50000 / 3 = 16667,16667,16666). */
+/** @param {number} total @param {number} count */
 export function splitCents(total, count) {
     if (!Number.isSafeInteger(total) || total < 0) throw new Error('Бюджет должен быть целым числом центов');
     const n = integerCount(count, 'Число частей', false);
@@ -166,6 +197,7 @@ export function splitCents(total, count) {
     return Array.from({ length: n }, (_, i) => base + (i < remainder ? 1 : 0));
 }
 
+/** @param {CardPlan} card @param {PaymentOptions} [options] */
 function maintenanceCents(
     card,
     {
@@ -183,17 +215,22 @@ function maintenanceCents(
     }
     if (!includeMaintenance) return 0n;
     if (newCard && card.freeIssueCalendarMonth) return 0n;
-    if (purchaseCount === 0 && card.inactiveMonthlyUsd !== undefined) return cents(card.inactiveMonthlyUsd);
-    if (card.freeActiveFirstYear) return cardAgeMonths < 12 ? 0n : cents(card.afterFirstYearMonthlyUsd ?? 1);
+    if (purchaseCount === 0 && card.inactiveMonthlyUsd != null) return cents(card.inactiveMonthlyUsd);
+    if (card.freeActiveFirstYear) {
+        if (cardAgeMonths < 12) return 0n;
+        if (card.afterFirstYearMonthlyUsd == null) throw new Error('Неизвестна комиссия после первого года');
+        return cents(card.afterFirstYearMonthlyUsd);
+    }
     if (card.monthlyUsd === null || card.monthlyUsd === undefined)
         throw new Error('Неизвестна комиссия обслуживания');
     return cents(card.monthlyUsd);
 }
 
+/** @param {CardPlan} card @param {string} reason @param {string[]} [notes] */
 function unavailable(card, reason, notes = []) {
     return {
         cardId: card?.id,
-        status: 'unavailable',
+        status: /** @type {const} */ ('unavailable'),
         failureReason: reason,
         newCard: false,
         invoiceCents: null,
@@ -227,6 +264,7 @@ function unavailable(card, reason, notes = []) {
  * amount is the TOTAL invoice, not the amount of every purchase.
  * issuance in USD is paid from the provider wallet and already included in bankTotalKop.
  */
+/** @param {CardPlan} card @param {PaymentOptions} [options] */
 export function calculateTopup(card, options = {}) {
     const notes = [...(card?.notes ?? [])];
     try {
@@ -239,7 +277,7 @@ export function calculateTopup(card, options = {}) {
                 notes,
             );
         }
-        if (card.maintenanceRub > 0)
+        if ((card.maintenanceRub ?? 0) > 0)
             return unavailable(card, 'Проверьте период списания платы за обслуживание в рублях.', notes);
         if (card.purchaseFeeUsd === null || card.purchaseFeeUsd === undefined)
             throw new Error('Неизвестна комиссия покупки');
@@ -259,20 +297,23 @@ export function calculateTopup(card, options = {}) {
         const purchaseCount = integerCount(options.purchaseCount ?? (invoice > 0n ? 1 : 0));
         if (invoice > 0n && purchaseCount === 0)
             throw new Error('Для ненулевого счёта нужна хотя бы одна покупка');
-        if (card.monthlyLimitUsd && invoice > cents(card.monthlyLimitUsd)) {
+        if (card.monthlyLimitUsd != null && invoice > cents(card.monthlyLimitUsd)) {
             return unavailable(card, 'Превышен месячный лимит покупок.', notes);
         }
-        if (card.paymentLimitUsd && purchaseCount === 1 && invoice > cents(card.paymentLimitUsd)) {
+        const largestPayment = purchaseCount ? ceilDiv(invoice, BigInt(purchaseCount)) : 0n;
+        if (card.paymentLimitUsd != null && largestPayment > cents(card.paymentLimitUsd)) {
             return unavailable(card, 'Превышен лимит на одну оплату.', notes);
         }
-        if (card.dailyLimitUsd && invoice > cents(card.dailyLimitUsd)) {
+        if (card.dailyLimitUsd != null && invoice > cents(card.dailyLimitUsd)) {
             notes.push('Сумма превышает суточный лимит карты. Проверьте даты платежей.');
         }
         const purchaseRate = pct(card.purchasePercent ?? 0, 'Комиссия покупки');
         const fee = cents(card.purchaseFeeUsd) * BigInt(purchaseCount) + ceilDiv(invoice * purchaseRate.n, purchaseRate.d);
         const maintenance = maintenanceCents(card, { ...options, purchaseCount });
+        if (bill.billed !== 'USD' && (card.conversionFeeUsd == null || card.conversionBps == null))
+            notes.push('Комиссия за конвертацию неизвестна. В расчёт она не включена.');
         const conversionFee = bill.billed === 'USD' ? 0n
-            : cents(card.conversionFeeUsd) * BigInt(purchaseCount) + ceilDiv(invoice * BigInt(card.conversionBps ?? 0), 10000n);
+            : cents(card.conversionFeeUsd ?? 0) * BigInt(purchaseCount) + ceilDiv(invoice * BigInt(card.conversionBps ?? 0), 10000n);
         const needed = invoice + fee + conversionFee + maintenance;
         const cardBalance = cents(options.cardBalance ?? 0, 'Остаток на карте');
         const walletBalance = cents(options.walletBalance ?? 0, 'Остаток на счёте');
@@ -312,8 +353,8 @@ export function calculateTopup(card, options = {}) {
         const net = (gross * (transfer.d - transfer.n)) / transfer.d; // conservative credit rounded down to cents
         if (isNew && (card.issueUsd == null || card.issueRub == null))
             throw new Error('Неизвестна стоимость выпуска карты');
-        const issueUsd = isNew ? cents(card.issueUsd) : 0n;
-        const issueRub = isNew ? cents(card.issueRub) : 0n;
+        const issueUsd = isNew && card.issueUsd != null ? cents(card.issueUsd) : 0n;
+        const issueRub = isNew && card.issueRub != null ? cents(card.issueRub) : 0n;
         const walletRequired = gross + issueUsd;
         const depositNeeded = max(0n, walletRequired - walletBalance);
         const fieldStep = BigInt(card.fieldStepKop ?? 1);
@@ -328,10 +369,8 @@ export function calculateTopup(card, options = {}) {
                 bankMinimumApplied = true;
             }
         }
-        if (card.monthlyLimitUsd && field > 1000000n) {
-            notes.push(
-                'У Kartli дневной лимит пополнения 10 000 ₽ без подтверждения телефона и 100 000 ₽ с подтверждением. Месячный лимит 600 000 ₽.',
-            );
+        if (card.fundingWarning && card.fundingWarningRub != null && field > cents(card.fundingWarningRub)) {
+            notes.push(card.fundingWarning);
         }
         const bankFee =
             field === 0n
@@ -361,22 +400,24 @@ export function calculateTopup(card, options = {}) {
         if (
             options.includeMaintenance === false &&
             options.maintenanceOverrideCents === undefined &&
-            (card.monthlyUsd > 0 || card.freeActiveFirstYear)
+            ((card.monthlyUsd ?? 0) > 0 || card.freeActiveFirstYear)
         )
             notes.push('Обслуживание в этот платёж не включено; при необходимости включите его отдельно.');
         const steps = [
-            ...invoiceSteps(bill, options.rates),
+            ...invoiceSteps(bill, options.rates ?? {}),
             {
                 label: 'Комиссия покупки',
                 value: moneyString(num(fee)),
-                detail: card.purchasePercent
-                    ? `${card.purchasePercent}% от суммы покупок`
-                    : `${purchaseCount} ${purchaseCount === 1 ? 'платёж' : 'платежей'} × ${moneyString(num(cents(card.purchaseFeeUsd)))}`,
+                detail: [
+                    card.purchaseFeeUsd || !card.purchasePercent
+                        ? `${purchaseCount} × ${moneyString(num(cents(card.purchaseFeeUsd)))}` : '',
+                    card.purchasePercent ? `${card.purchasePercent}% от суммы покупок` : '',
+                ].filter(Boolean).join(' + '),
             },
             ...(conversionFee > 0n ? [{
                 label: 'Конвертация в USD',
                 value: moneyString(num(conversionFee)),
-                detail: `${moneyString(num(cents(card.conversionFeeUsd)))} за платёж + ${(card.conversionBps / 100).toLocaleString('ru-RU')}%`,
+                detail: `${moneyString(num(cents(card.conversionFeeUsd ?? 0)))} за платёж + ${((card.conversionBps ?? 0) / 100).toLocaleString('ru-RU')}%`,
             }] : []),
             {
                 label: 'Обслуживание',
@@ -495,7 +536,7 @@ export function calculateTopup(card, options = {}) {
             rateTitle,
             steps,
             notes: dedupe(notes),
-            status: 'estimate',
+            status: /** @type {const} */ ('estimate'),
             failureReason: null,
             minApplied: minApplied || bankMinimumApplied,
             minimumTransferAppliedCents: minApplied ? num(minimum) : 0,
@@ -505,10 +546,11 @@ export function calculateTopup(card, options = {}) {
                 'Десятичный расчёт; зачисление округлено вниз до центов. Правила сценария указаны в источниках.',
         };
     } catch (e) {
-        return unavailable(card, e.message || 'Не удалось рассчитать сценарий', notes);
+        return unavailable(card, e instanceof Error ? e.message : 'Не удалось рассчитать сценарий', notes);
     }
 }
 
+/** @param {string} [input] */
 function parseDate(input) {
     const s = String(input ?? '2026-12-01');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД');
@@ -517,16 +559,20 @@ function parseDate(input) {
         throw new Error('Некорректная дата');
     return d;
 }
+/** @param {Date} date */
 const dateString = (date) => date.toISOString().slice(0, 10);
+/** @param {Date} date @param {number} months */
 function addMonths(date, months) {
     const first = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
     const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
     first.setUTCDate(Math.min(last, date.getUTCDate()));
     return first;
 }
+/** @param {Date} start @param {Date} date */
 function monthDifference(start, date) {
     return (date.getUTCFullYear() - start.getUTCFullYear()) * 12 + date.getUTCMonth() - start.getUTCMonth();
 }
+/** @param {CardPlan} card @param {Date} start @param {Date} end @param {Date} initialDate @param {boolean} active @param {boolean} newCard */
 function maintenanceInInterval(card, start, end, initialDate, active, newCard) {
     let due = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
     if (due < start) due = addMonths(due, 1);
@@ -551,6 +597,7 @@ function maintenanceInInterval(card, start, end, initialDate, active, newCard) {
 }
 
 /** Monthly funding simulation. A row amount is its total budget, split across count purchases. */
+/** @param {CardPlan} card @param {Horizon} [options] */
 export function simulateHorizon(card, options = {}) {
     const notes = [...(card?.notes ?? [])];
     const rows = [],
@@ -642,6 +689,9 @@ export function simulateHorizon(card, options = {}) {
                 const count = integerCount(sub.count ?? 1, 'Количество покупок', false);
                 if (amount === 0) continue;
                 const pieces = splitCents(amount, count);
+                // Rows represent distinct subscriptions. An average across rows can conceal an oversized charge.
+                if (card.paymentLimitUsd != null && BigInt(pieces[0]) > cents(card.paymentLimitUsd))
+                    throw new Error('Превышен лимит на одну оплату.');
                 purchases += pieces.reduce((a, b) => a + b, 0);
                 purchaseCount += pieces.filter((n) => n > 0).length;
                 dueSubscriptions.push({
@@ -734,7 +784,7 @@ export function simulateHorizon(card, options = {}) {
                     type: 'maintenance',
                     label: 'Конец бесплатного года',
                     amountKop: null,
-                    detail: 'Далее обслуживание $1 в месяц при покупках по условиям сценария.',
+                    detail: 'Далее обслуживание ' + moneyString(maintenanceTotal) + ' в месяц при покупках.',
                 });
             if (card.freeIssueCalendarMonth && index === 1 && newCard)
                 events.push({
@@ -743,7 +793,7 @@ export function simulateHorizon(card, options = {}) {
                     type: 'maintenance',
                     label: 'Обслуживание карты',
                     amountKop: null,
-                    detail: '$1 в календарный месяц с покупками; $2 без покупок.',
+                    detail: 'Обслуживание в этом месяце — ' + moneyString(maintenanceTotal) + '.',
                 });
             if (result.bankTotalKop > 0)
                 events.push({
@@ -817,8 +867,8 @@ export function simulateHorizon(card, options = {}) {
             months: rows,
             events,
             notes: dedupe(notes),
-            status: 'unavailable',
-            failureReason: e.message,
+            status: /** @type {const} */ ('unavailable'),
+            failureReason: e instanceof Error ? e.message : 'Не удалось рассчитать сценарий',
             coverageMonths: rows.length,
             requestedMonths,
             newCard: options.newCard !== false,

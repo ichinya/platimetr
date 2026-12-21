@@ -190,7 +190,7 @@ function payment() {
     let note = 'По вашим данным';
     if (state.tax === 'estimate') note = 'Цена тарифа до налога';
     else if (state.tax === 'included') note = 'Итог из счёта';
-    else if (region) note = `${region.name} · ${region.rate.toLocaleString('ru-RU')}%`;
+    else if (region) note = `${region.name} · ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}%`;
     else if (mode === 'add') note = `По вашей ставке · ${state.taxValue.trim().replace('.', ',')}%`;
     const money = (value) => billed === 'USD' ? usd(value / 100) : localMoney(value, billed);
     let breakdown = mode === 'included' ? note : `${note} · ${money(base)} + ${money(gross - base)} налога`;
@@ -282,7 +282,7 @@ function offerTax(calc) {
     const fx = calc.conversion;
     const amount = fx ? `${localMoney(fx.gross, fx.currency)} → ${total}` : total;
     const tax = fx?.kind === 'catalog' ? localMoney(fx.gross - fx.base, fx.currency) : usd(cents / 100);
-    return `<p class="offer-tax"><strong>≈ ${amount}</strong> · ${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU')}% (+${tax})</p>`;
+    return `<p class="offer-tax"><strong>≈ ${amount}</strong> · ${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}% (+${tax})</p>`;
 }
 
 function shopDescription({ shop, listing }) {
@@ -527,7 +527,7 @@ function sources() {
                     `<h3><a href="${esc(provider.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(provider.provider)} · ${esc(provider.plan)}</a></h3><p>${esc(provider.dateLabel)}. ${esc(provider.notes.join(' '))} ${provider.referenceUrl ? `<a href="${esc(provider.referenceUrl)}" target="_blank" rel="noopener noreferrer">Комиссии в FAQ</a>` : ''} ${provider.rulesUrl ? `<a href="${esc(provider.rulesUrl)}" target="_blank" rel="noopener noreferrer">Правила подписок</a>` : ''} ${provider.rateSourceUrl ? `<a href="${esc(provider.rateSourceUrl)}" target="_blank" rel="noopener noreferrer">Курс ЦБ</a>` : ''} </p>`,
             )
             .join('')}
-        ${[...regions].map((region) => `<h3>${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU')}%</h3><p>${taxHint(region.code)}</p>`).join('')}
+        ${[...regions].map((region) => `<h3>${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}%</h3><p>${taxHint(region.code)}</p>`).join('')}
         ${state.tax !== 'included' && state.tax !== 'estimate' ? `<h3>Налог</h3><p>${taxHint(state.tax)}</p>` : ''}
         ${storeListing(state.product.slug, state.plan) ? '<h3>Болото</h3><p>Кнопки каталога @BolotoStore_bot. Ставки рассчитаны по экрану оплаты Gemini Pro и чеку СБП за ChatGPT Pro 200.</p>' : ''}
         ${offers.filter((offer) => offer.kind === 'shop' && offer.shop !== 'boloto').map(({ name, source, date }) =>

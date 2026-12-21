@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Layouts;
 
+use App\MoonShine\Pages\CardPlans;
 use App\MoonShine\Pages\Parsers;
 use App\MoonShine\Resources\Faq\FaqResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -23,6 +24,7 @@ final class MoonShineLayout extends AppLayout
             MenuItem::make(ProductResource::class)->icon('rectangle-stack'),
             MenuItem::make(ProductPlanResource::class)->icon('banknotes'),
             MenuItem::make(SourceResource::class)->icon('link'),
+            MenuItem::make(CardPlans::class, 'Тарифы карт')->icon('credit-card'),
             MenuItem::make(Parsers::class, 'Парсеры')->icon('code-bracket'),
             MenuItem::make(FaqResource::class)->icon('question-mark-circle'),
             MenuItem::make(MoonShineUserResource::class)->icon('users'),

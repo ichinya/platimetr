@@ -21,9 +21,7 @@
     <main id="main" tabindex="-1"
           data-exchange-rates="{{ json_encode($exchangeRates, JSON_THROW_ON_ERROR) }}"
           data-card-plans="{{ json_encode($cardPlans, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
-          data-altyn="{{ json_encode($altynCard, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
-          data-altyn-rules="{{ json_encode($altynRules, JSON_THROW_ON_ERROR) }}"
-          data-altyn-rate="{{ json_encode($altynRate, JSON_THROW_ON_ERROR) }}">
+          data-tax-regions="{{ json_encode($taxRegions, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}">
         <section class="hero wrap" aria-labelledby="hero-title">
             <div class="hero-copy">
                 <p class="eyebrow">ПОДПИСКИ И СПОСОБЫ ОПЛАТЫ</p>

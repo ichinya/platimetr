@@ -281,25 +281,69 @@ final class Altyn extends CardProvider
 
     public function calculatorData(array $rates): array
     {
-        return parent::calculatorData($rates) + [
-            'altynCard' => $this->snapshot(),
-            'altynRate' => $this->storedEstimate($rates['USD'] ?? null),
-            'altynRules' => $this->rules(),
+        $snapshot = $this->snapshot();
+        $estimate = $this->storedEstimate($rates['USD'] ?? null);
+        $rules = $this->rules();
+        /** @var array{free_trial?:bool,zero_authorization?:bool} $subscriptions */
+        $subscriptions = $rules['terms']['subscriptions'] ?? [];
+        $warnings = [];
+        if (($subscriptions['free_trial'] ?? null) === false) {
+            $warnings[] = 'Бесплатный пробный период недоступен.';
+        }
+        if (($subscriptions['zero_authorization'] ?? null) === false) {
+            $warnings[] = 'Проверка карты на 0 $ отклоняется.';
+        }
+
+        $card = $this->calculatorPlan($this->plans[0]);
+        unset($card['promoIssueRub'], $card['promoCode']);
+        $card['availableForCalculator'] = $snapshot !== null;
+        $card['taxExemptions'] = ['suno' => 'Suno через Алтын — без налога'];
+        $card['transferPercent'] = 0;
+        $card['directToCard'] = true;
+        $card['freeTrial'] = $subscriptions['free_trial'] ?? null;
+        $card['zeroAuthorization'] = $subscriptions['zero_authorization'] ?? null;
+        $card['subscriptionWarning'] = implode(' ', $warnings);
+        $card['rulesUrl'] = $rules ? AltynRules::SOURCE : null;
+        $card['rateIsEstimated'] = $estimate !== null;
+        $card['rateSourceUrl'] = $estimate['url'] ?? null;
+        $card['rateLabel'] = $estimate ? 'примерный курс на '.$estimate['effective_on'] : 'курс ещё не загружен';
+        $card['notes'] = ['Уточните курс в разделе «Тарифы и лимиты» кошелька перед оплатой.', ...$warnings];
+        if ($snapshot) {
+            /** @var Terms $terms */
+            $terms = $snapshot['terms'];
+            $card = $this->withConditions($card, $terms, $snapshot['checked_on']);
+        }
+
+        return [
+            'cardPlans' => [$card], 'altynCard' => $snapshot,
+            'altynRate' => $estimate, 'altynRules' => $rules,
         ];
     }
 
     /**
-     * @param  Plan  $plan
+     * @param  array{rateLabel:string,notes:list<string>,...<string,mixed>}  $card
+     * @param  Terms  $terms
+     * @return array<string,mixed>
      */
-    protected function calculatorPlan(object $plan): array
+    private function withConditions(array $card, array $terms, string $checked): array
     {
-        $data = parent::calculatorPlan($plan);
-        unset($data['promoIssueRub'], $data['promoCode']);
-        $data['notes'] = [];
-        $data['monthlyUsd'] = 0;
-        $data['transferPercent'] = 0;
+        $domain = ($terms['comparison']['domains_agree'] ?? false) ? 'https://altyn.one' : 'https://altyn.in';
+        $card['sourceLabel'] = 'Алтын · карта и FAQ';
+        $card['sourceUrl'] = $domain.'/card/';
+        $card['referenceUrl'] = $domain.'/faq/';
+        $card['dateLabel'] = 'Условия на '.$checked.' · '.$card['rateLabel'];
+        $card['monthlyUsd'] = 0;
+        $card['maintenanceRub'] = $terms['maintenance']['kopecks'] / 100;
+        $card['notes'][] = 'По условиям карты — '.$this->limits($terms['limits']).'.';
+        $article = $terms['article_limits'] ?? null;
+        $limit = $terms['limits']['per_payment_usd'];
+        if (($article['verified'] ?? false) && isset($article['per_payment_usd']) && $article['per_payment_usd'] !== $limit) {
+            $card['paymentLimitUsd'] = min($limit, $article['per_payment_usd']);
+            $card['notes'][] = 'В статье Алтына указан другой лимит на операцию — '.$this->number($article['per_payment_usd']).' $. В расчёте используем меньший лимит.';
+        }
+        $card['notes'][] = 'Оплата в третьей валюте — '.$this->details($terms)['Оплата в третьей валюте'].'.';
 
-        return $data;
+        return $card;
     }
 
     /**

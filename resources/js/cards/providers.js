@@ -1,91 +1,77 @@
 import { calculateTopup } from '../pricing/engine.js';
 
-function cardConditions(snapshot) {
-    const { terms, checked_on } = snapshot;
-    const fx = terms.third_currency;
-    const number = (value) => value.toLocaleString('ru-RU');
-    const percent = (bps) => number(bps / 100);
-    const limits = (value) => value.per_day_usd === null
-        ? `${number(value.per_payment_usd)} USD за операцию без суточного и месячного ограничения`
-        : `${number(value.per_payment_usd)} USD за операцию, ${number(value.per_day_usd)} USD в сутки`;
-    return {
-        issueRub: terms.issue.kopecks / 100,
-        maintenanceRub: terms.maintenance.kopecks / 100,
-        purchasePercent: terms.purchase.bps / 100,
-        topupPercent: terms.topup.bps / 100,
-        paymentLimitUsd: terms.limits.per_payment_usd,
-        dailyLimitUsd: terms.limits.per_day_usd,
-        country: terms.card.country,
-        walletSupport: terms.card.nfc ? true : null,
-        sourceLabel: 'Алтын · карта и FAQ',
-        referenceUrl: terms.comparison?.domains_agree ? 'https://altyn.one/faq/' : 'https://altyn.in/faq/',
-        sourceUrl: terms.comparison?.domains_agree ? 'https://altyn.one/card/' : 'https://altyn.in/card/',
-        dateLabel: `Условия на ${checked_on}`,
-        notes: Object.freeze([
-            `Выпуск ${number(terms.issue.kopecks / 100)} ₽, обслуживание ${number(terms.maintenance.kopecks / 100)} ₽. Пополнение ${percent(terms.topup.bps)}%, оплата ${percent(terms.purchase.bps)}%, вывод себе ${percent(terms.withdrawal.bps)}%.`,
-            `По условиям карты — ${limits(terms.limits)}.`,
-            ...(terms.article_limits?.verified && !terms.article_limits.agree
-                ? [`В статье Алтына указаны другие лимиты — ${limits(terms.article_limits)}.`]
-                : []),
-            'Перед оплатой проверьте «Тарифы и лимиты» в приложении.',
-            `Для третьей валюты указано ${percent(fx.min_bps)}–${percent(fx.max_bps)}%, в среднем по FAQ ${percent(fx.average_min_bps)}–${percent(fx.average_max_bps)}%. Для оплаты в USD эта надбавка не применяется.`,
-        ]),
-    };
-}
-
-export function withAltynTerms(card, snapshot, estimate = null, rules = null) {
-    if (card.id !== 'altyn' || (!snapshot && !estimate && !rules)) return card;
-    const subscriptions = rules?.terms.subscriptions;
-    const restrictions = [];
-    if (subscriptions?.free_trial === false) restrictions.push('Бесплатный пробный период недоступен.');
-    if (subscriptions?.zero_authorization === false) restrictions.push('Проверка карты на 0 $ отклоняется.');
-    const conditions = snapshot ? cardConditions(snapshot) : {
-        dateLabel: 'Условия на 03.12.2026',
-        notes: ['Выпуск и комиссии взяты из исторического примера от 03.12.2026.'],
-    };
-    const rate = estimate ? estimate.kopecks / 100 : card.rate;
-    const rateLabel = estimate
-        ? `примерный курс на ${estimate.effective_on}`
-        : card.rate ? 'курс из исторического примера' : 'курс ещё не загружен';
-    const rateNote = estimate
-        ? 'Фактический курс оплаты смотрите в кошельке Алтына в разделе «Тарифы и лимиты».'
-        : 'Уточните курс в кошельке перед оплатой.';
-    return Object.freeze({
-        ...card,
-        ...conditions,
-        rate,
-        rateIsEstimated: Boolean(estimate),
-        rateLabel,
-        rateSourceUrl: estimate?.url,
-        freeTrial: subscriptions?.free_trial ?? null,
-        zeroAuthorization: subscriptions?.zero_authorization ?? null,
-        subscriptionWarning: restrictions.join(' '),
-        rulesUrl: rules ? 'https://altyn.one/service-rules.html' : null,
-        dateLabel: `${conditions.dateLabel} · ${rateLabel}`,
-        notes: Object.freeze([rateNote, ...restrictions, ...conditions.notes]),
-    });
-}
+/**
+ * @typedef {object} CardPlan
+ * @property {string} id
+ * @property {string} provider
+ * @property {string} service
+ * @property {string} plan
+ * @property {string|null} country
+ * @property {string|null} billingCountry
+ * @property {string} [estimatedTaxRegion]
+ * @property {Record<string, string>} [taxExemptions]
+ * @property {boolean} compareSubscriptions
+ * @property {boolean} [availableForCalculator]
+ * @property {string[]} notes
+ * @property {number|null} rate
+ * @property {boolean} [rateIsEstimated]
+ * @property {string[]} fundingMethods
+ * @property {number|null} issueRub
+ * @property {number|null} issueUsd
+ * @property {number|null} monthlyUsd
+ * @property {number} [maintenanceRub]
+ * @property {number|null} inactiveMonthlyUsd
+ * @property {number|null} afterFirstYearMonthlyUsd
+ * @property {number|null} purchaseFeeUsd
+ * @property {number|null} purchasePercent
+ * @property {boolean} [purchaseFrom]
+ * @property {number|null} topupPercent
+ * @property {number|null} transferPercent
+ * @property {number|null} minFundingRub
+ * @property {number|null} minBankFeeRub
+ * @property {number|null} minTransferUsd
+ * @property {string|null} minTransferBasis
+ * @property {number|null} conversionFeeUsd
+ * @property {number|null} conversionBps
+ * @property {number|null} paymentLimitUsd
+ * @property {number|null} dailyLimitUsd
+ * @property {number} [fundingWarningRub]
+ * @property {string} [fundingWarning]
+ * @property {number|null} monthlyLimitUsd
+ * @property {string[]} unlimitedPeriods
+ * @property {boolean} [directToCard]
+ * @property {boolean} [freeIssueCalendarMonth]
+ * @property {boolean} [freeActiveFirstYear]
+ * @property {number|null} lifeMonths
+ * @property {number|null} renewalRub
+ * @property {number|null} renewalUsd
+ * @property {number} fieldStepKop
+ * @property {number} bankFeeStepKop
+ */
 
 const data = globalThis.document?.getElementById('main')?.dataset;
 
+/** @param {CardPlan} provider */
 export function cardUrl(provider) {
     const anchor = provider.service === provider.id ? '' : '#' + provider.id;
-    return data.cardsUrl + '/' + provider.service + anchor;
+    return (data?.cardsUrl ?? '/cards') + '/' + provider.service + anchor;
 }
 
-const snapshot = JSON.parse(data?.altyn ?? 'null');
-const estimate = JSON.parse(data?.altynRate ?? 'null');
+/** @type {import('../pricing/engine.js').Rates} */
 export const exchangeRates = JSON.parse(data?.exchangeRates ?? '{}');
+/** @param {string} selected */
 export function invoiceCurrencies(selected) {
     return ['USD', ...Object.keys(exchangeRates).filter((code) => code !== 'USD')]
         .map((code) => `<option value="${code}" ${code === selected ? 'selected' : ''}>${code}</option>`).join('');
 }
-const rules = JSON.parse(data?.altynRules ?? 'null');
+/** @type {CardPlan[]} */
 const plans = JSON.parse(data?.cardPlans ?? '[]');
-export const PROVIDERS = plans
-    .filter((card) => card.id !== 'altyn' || snapshot)
-    .map((card) => withAltynTerms(card, snapshot, estimate, rules));
+export const PROVIDERS = plans.filter((card) => card.availableForCalculator !== false);
 
+/**
+ * @param {string} productSlug
+ * @param {import('../pricing/engine.js').PaymentOptions} options
+ */
 export function cardOffers(productSlug, options, excludeIssue = false, providers = PROVIDERS) {
     const offers = [];
     const payment = { ...options, productSlug, purchaseCount: 1, method: 'sbp', includeMaintenance: true };

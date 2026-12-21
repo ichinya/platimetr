@@ -1,3 +1,4 @@
+import { cardLabels, planCount } from '../cards/labels.js';
 import { calculateTopup } from '../pricing/engine.js';
 import { PROVIDERS, cardUrl } from '../cards/providers.js';
 import {
@@ -240,12 +241,10 @@ function travelQuote(p, t) {
     let maintenance = 0;
     for (let month = 0; month < t.months; month++) {
         if (month === 0 && p.freeIssueCalendarMonth) continue;
-        maintenance +=
-            p.freeActiveFirstYear && month < 12
-                ? 0
-                : p.freeActiveFirstYear
-                  ? p.afterFirstYearMonthlyUsd || 0
-                  : p.monthlyUsd || 0;
+        if (p.freeActiveFirstYear && month < 12) continue;
+        const fee = p.freeActiveFirstYear ? p.afterFirstYearMonthlyUsd : p.monthlyUsd;
+        if (fee == null) return { status: 'unavailable', failureReason: 'Неизвестна комиссия обслуживания' };
+        maintenance += fee;
     }
     return calculateTopup(p, {
         amount: t.budget,
@@ -311,7 +310,7 @@ function renderCards(state, ui) {
             `${p.provider} ${p.plan}`.toLocaleLowerCase('ru-RU').includes(q),
     );
     return `<section class="e-page e-catalog" data-explore-page="cards">
-    ${heading(ui, 'КАТАЛОГ КАРТ', 'Каждая карта —<br>со всеми её условиями.', 'Выпуск, обслуживание, комиссии и источники. Сравнивайте тарифы под свою задачу.', `${PROVIDERS.length} тарифов · сервисов ${new Set(PROVIDERS.map((card) => card.service)).size}`)}
+    ${heading(ui, 'КАТАЛОГ КАРТ', 'Каждая карта —<br>со всеми её условиями.', 'Выпуск, обслуживание, комиссии и источники. Сравнивайте тарифы под свою задачу.', `${planCount(PROVIDERS.length)} · сервисов ${new Set(PROVIDERS.map((card) => card.service)).size}`)}
     <div class="panel e-catalog-toolbar"><div class="e-filter-tabs">${[
         ['all', 'Все карты'],
         ['phone', 'Оплата телефоном'],
@@ -335,24 +334,9 @@ function renderCards(state, ui) {
                           newCard: true,
                           method: 'sbp',
                       });
-                      const issue =
-                          p.issueRub == null || p.issueUsd == null
-                              ? 'Нет данных'
-                              : p.issueRub
-                                ? ui.rub(cents(p.issueRub))
-                                : p.issueUsd
-                                  ? ui.usd(cents(p.issueUsd))
-                                  : 'Без платы за выпуск';
-                      const monthly =
-                          p.freeActiveFirstYear
-                              ? 'Первый год — $0'
-                              : p.monthlyUsd == null
-                                ? 'Нет данных'
-                                : p.monthlyUsd === 0
-                                  ? 'Бесплатно'
-                                  : `${ui.usd(cents(p.monthlyUsd))} / мес`;
+                      const { issue, monthly, purchase } = cardLabels(p);
                       const pinned = state.pins.includes(p.id);
-                      return `<article class="panel e-catalog-card"><div class="e-catalog-art-wrap">${cardArt(p, ui)}<button class="e-pin ${pinned ? 'pinned' : ''}" type="button" data-explore-action="pin" data-id="${p.id}" aria-label="${pinned ? 'Открепить' : 'Закрепить'} ${ui.esc(p.provider)} ${ui.esc(p.plan)}" aria-pressed="${pinned}">${ui.icon('pin', 18)}</button></div><div class="e-catalog-name"><div><h2>${ui.esc(p.provider)}</h2><p>${ui.esc(p.plan)}</p></div><span class="e-soft-tag">Виртуальная</span></div><div class="e-catalog-badges"><span>${ui.icon('globe', 14)}${ui.esc(p.country || 'Страна уточняется')}</span><span>${ui.icon(p.walletSupport ? 'check' : 'card', 14)}${p.walletSupport ? 'Apple Pay / Google Pay' : 'Для онлайн-платежей'}</span></div><dl class="e-fees"><div><dt>Выпуск карты</dt><dd>${issue}</dd></div><div><dt>Обслуживание</dt><dd>${p.maintenanceRub ? ui.rub(cents(p.maintenanceRub)) : monthly}</dd></div><div><dt>За покупку</dt><dd>${p.purchasePercent ? `${p.purchasePercent}%` : p.purchaseFeeUsd == null ? 'Нет данных' : `${p.id === 'pipl' ? 'от ' : ''}${ui.usd(cents(p.purchaseFeeUsd))}`}</dd></div>
+                      return `<article class="panel e-catalog-card"><div class="e-catalog-art-wrap">${cardArt(p, ui)}<button class="e-pin ${pinned ? 'pinned' : ''}" type="button" data-explore-action="pin" data-id="${p.id}" aria-label="${pinned ? 'Открепить' : 'Закрепить'} ${ui.esc(p.provider)} ${ui.esc(p.plan)}" aria-pressed="${pinned}">${ui.icon('pin', 18)}</button></div><div class="e-catalog-name"><div><h2>${ui.esc(p.provider)}</h2><p>${ui.esc(p.plan)}</p></div><span class="e-soft-tag">Виртуальная</span></div><div class="e-catalog-badges"><span>${ui.icon('globe', 14)}${ui.esc(p.country || 'Страна уточняется')}</span><span>${ui.icon(p.walletSupport ? 'check' : 'card', 14)}${p.walletSupport ? 'Apple Pay / Google Pay' : 'Для онлайн-платежей'}</span></div><dl class="e-fees"><div><dt>Выпуск карты</dt><dd>${issue}</dd></div><div><dt>Обслуживание</dt><dd>${monthly}</dd></div><div><dt>За покупку</dt><dd>${purchase}</dd></div>
                       ${p.minTransferUsd ? `<div><dt>Пополнение карты от</dt><dd>${ui.usd(cents(p.minTransferUsd))}</dd></div>` : ''}
                       ${p.minFundingRub ? `<div><dt>${p.minTransferUsd ? 'Пополнение счёта от' : 'Пополнение от'}</dt><dd>${ui.rub(cents(p.minFundingRub))}</dd></div>` : ''}
                       <div><dt>СБП / зачисление</dt><dd>${percent(p.topupPercent)} / ${percent(p.transferPercent)}</dd></div>

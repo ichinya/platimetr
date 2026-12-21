@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domains\Cards\CardSynchronizer;
 use App\Domains\Pricing\TaxRegions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,26 @@ class TaxRegionsTest extends TestCase
             'above 100 before rounding' => [100.000_01],
             'non-numeric' => ['unknown'],
         ];
+    }
+
+    #[Test]
+    public function test_calculators_use_effective_database_rates_including_zero_without_reimporting_the_reference(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(now());
+        app(TaxRegions::class)->sync();
+        DB::table('tax_rates')->where('country', 'SG')->update(['rate_ppm' => 87_654]);
+        DB::table('tax_rates')->where('country', 'GB')->update(['effective_from' => now()->addDay()]);
+        DB::table('tax_rates')->where('country', 'DE')->update(['effective_from' => now()->subDay(), 'effective_to' => now()]);
+        app(CardSynchronizer::class)->sync();
+        $rates = array_column(TaxRegions::all(), 'rate', 'code');
+        Assert::same($rates['SG'], 8.7654);
+        Assert::same($rates['US-OR'], 0);
+        Assert::array($rates)->doesNotHaveKeys('GB', 'DE');
+        foreach (['/', '/find', '/tools'] as $path) {
+            $this->page($path)->assertOk()->assertSee('data-tax-regions=', false)
+                ->assertSee('8.7654')->assertDontSee('data-altyn=', false);
+        }
     }
 
     #[Test]

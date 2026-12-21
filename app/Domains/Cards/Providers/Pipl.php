@@ -75,6 +75,12 @@ final class Pipl extends CardProvider
     /**
      * @param  Plan  $plan
      */
+    protected function calculatorPlan(object $plan): array
+    {
+        return ['purchaseFrom' => true] + parent::calculatorPlan($plan);
+    }
+
+    /** @param Plan $plan */
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);

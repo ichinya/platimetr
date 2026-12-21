@@ -30,6 +30,15 @@ final class Kartli extends CardProvider
         }
     }
 
+    /** @param Plan $plan */
+    protected function calculatorPlan(object $plan): array
+    {
+        return parent::calculatorPlan($plan) + [
+            'fundingWarningRub' => 10_000,
+            'fundingWarning' => 'У Kartli дневной лимит пополнения 10 000 ₽ без подтверждения телефона и 100 000 ₽ с подтверждением. Месячный лимит 600 000 ₽.',
+        ];
+    }
+
     /** @return array<string,mixed> */
     private static function profile(): array
     {
@@ -154,10 +163,8 @@ final class Kartli extends CardProvider
         if ($plan->options['freeActiveFirstYear'] ?? false) {
             $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее '.$this->charge($plan->fees['maintenance.after_first_year'] ?? null).'/мес.';
         }
-        $tariff['rows']['Месяц без покупок'] = isset($plan->fees['maintenance.inactive'])
-            ? $this->charge($plan->fees['maintenance.inactive'], zeroLabel: 'Бесплатно') : 'Бесплатно';
-        $tariff['rows']['Оплата не в USD'] = isset($plan->fees['conversion'])
-            ? $this->charge($plan->fees['conversion'], zeroLabel: 'Бесплатно') : 'Без доплаты';
+        $tariff['rows']['Месяц без покупок'] = $this->charge($plan->fees['maintenance.inactive'] ?? $plan->fees['maintenance'] ?? null, zeroLabel: 'Бесплатно');
+        $tariff['rows']['Оплата не в USD'] = $this->charge($plan->fees['conversion'] ?? null, zeroLabel: 'Без доплаты');
 
         return $tariff;
     }

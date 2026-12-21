@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\MoonShine\Pages\CardPlans;
 use App\MoonShine\Pages\Parsers;
 use App\MoonShine\Resources\Faq\FaqResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -32,6 +33,7 @@ class MoonShineServiceProvider extends ServiceProvider
             ->pages([
                 ...$core->getConfig()->getPages(),
                 Parsers::class,
+                CardPlans::class,
             ]);
     }
 }

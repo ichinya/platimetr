@@ -7,6 +7,7 @@ use App\Http\Controllers\CheckParserController;
 use App\Http\Controllers\CheckParserGroupController;
 use App\Http\Controllers\IntermediaryController;
 use App\Http\Controllers\SyncParserController;
+use App\Http\Controllers\UpdateCardPlanController;
 use App\Models\Product;
 use Illuminate\Routing\Router;
 use MoonShine\Laravel\Http\Middleware\Authenticate;
@@ -18,6 +19,7 @@ $router->get('/find', [CatalogController::class, 'find'])->name('find');
 $router->view('/tools', 'tools')->name('tools');
 
 $router->prefix((string) config('moonshine.prefix'))->middleware(Authenticate::class)->group(function (Router $router): void {
+    $router->post('card-plans/{plan}', UpdateCardPlanController::class)->whereNumber('plan')->name('card-plans.update');
     $router->post('parsers/services/{service}/check', CheckParserGroupController::class)->name('parsers.check-group');
     $router->post('parsers/{key}/check', CheckParserController::class)->name('parsers.check');
     $router->post('parsers/{key}/sync', SyncParserController::class)->name('parsers.sync');

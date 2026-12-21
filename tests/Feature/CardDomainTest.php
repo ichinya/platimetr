@@ -13,6 +13,7 @@ use Database\Seeders\CardSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
+use MoonShine\Laravel\Models\MoonshineUser;
 use Testo\Assert;
 use Testo\Test;
 use Tests\TestCase;
@@ -20,6 +21,66 @@ use Tests\TestCase;
 #[RefreshDatabase]
 class CardDomainTest extends TestCase
 {
+    #[Test]
+    public function test_card_plan_editor_requires_an_admin_and_cannot_change_automated_plans(): void
+    {
+        $this->seed(CardSeeder::class);
+        Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
+        Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
+        Assert::same(app(ParserRunner::class)->check(app(Zarub::class), 'schedule')['status'], 'baseline');
+        $url = '/admin/page/card-plans';
+        $this->page($url)->assertRedirect(route('moonshine.login'));
+        $this->post('/admin/card-plans/1')->assertRedirect(route('moonshine.login'));
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $page = $this->page($url)->assertOk()->assertSeeText('Тарифы карт')->assertSeeText('Kartli')->assertSeeText('Пипл');
+        foreach (['altyn', 'zarub'] as $slug) {
+            $id = DB::table('card_plans')->where('slug', $slug)->soleValue('id');
+            $action = route('card-plans.update', $id);
+            $page->assertDontSee('action="'.$action.'"', false);
+            $this->post($action, ['name' => 'Подмена', 'is_published' => 0])->assertNotFound();
+            $this->assertDatabaseHas('card_plans', ['id' => $id, 'is_published' => true]);
+        }
+    }
+
+    #[Test]
+    public function test_manual_card_updates_survive_sync_and_use_the_same_limits_in_all_calculators(): void
+    {
+        $this->withoutVite();
+        $this->seed(CardSeeder::class);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $id = DB::table('card_plans')->where('slug', 'kartli-basic')->soleValue('id');
+        $action = route('card-plans.update', $id);
+        $data = ['name' => 'Новые условия', 'is_published' => '1'];
+        $this->post($action, $data + ['rate' => '0', 'transferPercent' => '100', 'issueRub' => '-1'])
+            ->assertSessionHasErrors(['rate', 'transferPercent', 'issueRub']);
+        $this->assertDatabaseMissing('card_plans', ['name' => 'Новые условия']);
+        $update = $data + [
+            'rate' => '92.3456', 'issueRub' => '199.99', 'monthlyUsd' => '0', 'purchasePercent' => '1.05',
+            'paymentLimitUsd' => '100', 'dailyLimitUsd' => '250', 'monthlyLimitUsd' => '600',
+        ];
+        $this->post($action, $update)->assertRedirect('/admin/page/card-plans');
+        $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Изменения сохранены.')->assertSee('92.3456');
+        $this->post($action, $update)->assertRedirect();
+        app(CardSynchronizer::class)->sync();
+        Assert::same(DB::table('card_fees')->where(['card_plan_id' => $id, 'operation' => 'issue'])->count(), 2);
+        Assert::same(DB::table('exchange_rates')->where('card_plan_id', $id)->count(), 2);
+        foreach (['/', '/find', '/tools'] as $path) {
+            $card = collect($this->page($path)->assertOk()->cardPlans())->sole('id', 'kartli-basic');
+            Assert::same($card['issueRub'], 199.99);
+            Assert::same($card['monthlyUsd'], 0.0);
+            Assert::same($card['rate'], 92.3456);
+            Assert::same($card['purchasePercent'], 1.05);
+            Assert::same($card['purchaseFeeUsd'], 0.25);
+            Assert::same($card['paymentLimitUsd'], 100.0);
+            Assert::same($card['dailyLimitUsd'], 250.0);
+            Assert::same($card['monthlyLimitUsd'], 600.0);
+        }
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertSeeText('199,99 ₽')->assertSeeText('до 250 $');
+        $this->post($action, ['is_published' => '0'] + $data)->assertRedirect();
+        $this->page('/cards/kartli')->assertOk()->assertDontSeeText('Новые условия');
+        $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Новые условия');
+    }
+
     #[Test]
     public function test_stored_legacy_discounts_are_excluded_from_calculators(): void
     {
@@ -138,7 +199,16 @@ class CardDomainTest extends TestCase
 
         $this->page('/cards/altyn')->assertOk()->assertSeeText('3 075 ₽')->assertSeeText('Лакоба, 35')
             ->assertSeeText('СБП · Банковские реквизиты · Стейблкоины');
-        Assert::same($this->page('/find')->assertOk()->altynCard()['terms']['issue']['kopecks'], 307_500);
+        $response = $this->page('/find')->assertOk();
+        Assert::same($response->altynCard()['terms']['issue']['kopecks'], 307_500);
+        /** @var array{availableForCalculator:bool,paymentLimitUsd:int,dailyLimitUsd:float,issueRub:float,taxExemptions:array<string,string>,notes:list<string>} $card */
+        $card = collect($response->cardPlans())->sole('id', 'altyn');
+        Assert::true($card['availableForCalculator']);
+        Assert::same($card['paymentLimitUsd'], 16_000);
+        Assert::same($card['dailyLimitUsd'], 200_000.0);
+        Assert::same($card['issueRub'], 3075.0);
+        Assert::same($card['taxExemptions']['suno'], 'Suno через Алтын — без налога');
+        Assert::true(str_contains(implode(' ', $card['notes']), 'меньший лимит'));
         Http::assertSentCount(5);
     }
 }

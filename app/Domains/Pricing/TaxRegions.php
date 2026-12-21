@@ -5,22 +5,53 @@ declare(strict_types=1);
 namespace App\Domains\Pricing;
 
 use App\Models\Source;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use UnexpectedValueException;
 
 final class TaxRegions
 {
-    /** @return list<array{code:string,slug:string,name:string,currency:string,rate?:int|float|null,aliases?:list<string>}> */
+    private const array METADATA = [
+        'GB' => ['aliases' => ['uk'], 'source' => 'https://www.gov.uk/vat-rates'],
+        'SG' => ['aliases' => ['singapur'], 'source' => 'https://www.iras.gov.sg/taxes/goods-services-tax-%28gst%29/consumers/purchasing-remote-services-from-overseas-service-providers'],
+        'US-OR' => ['aliases' => ['oregon', 'орегон', 'us-oregon'], 'source' => 'https://www.oregon.gov/dor/programs/businesses/pages/sales-tax.aspx'],
+    ];
+
+    /** @return list<array{code:string,slug:string,name:string,currency:string,rate:int|float,aliases?:list<string>,source?:string}> */
     public static function all(): array
     {
-        /** @var list<array{code:string,slug:string,name:string,currency:string,rate?:int|float|null,aliases?:list<string>}> */
-        return File::json(resource_path('js/pricing/tax-regions.json'), JSON_THROW_ON_ERROR);
+        $now = now()->format('Y-m-d H:i:s.u');
+        /** @var Collection<int,object{country:string,subdivision:string,slug:string,name:string,currency:string,rate_ppm:int}> $rows */
+        $rows = DB::table('tax_regions as r')
+            ->join('tax_rates as t', static function (JoinClause $join): void {
+                $join->on('r.country', '=', 't.country')->on('r.subdivision', '=', 't.subdivision');
+            })
+            ->where('t.effective_from', '<=', $now)
+            ->where(static function (Builder $query) use ($now): void {
+                $query->whereNull('t.effective_to')->orWhere('t.effective_to', '>', $now);
+            })
+            ->orderBy('r.name')->orderByDesc('t.effective_from')
+            ->get(['r.country', 'r.subdivision', 'r.slug', 'r.name', 'r.currency', 't.rate_ppm']);
+
+        $regions = [];
+        foreach ($rows as $row) {
+            $code = $row->country.($row->subdivision === '' ? '' : '-'.$row->subdivision);
+            $regions[$code] ??= [
+                'code' => $code, 'slug' => $row->slug, 'name' => $row->name,
+                'currency' => $row->currency, 'rate' => $row->rate_ppm / 10_000,
+            ] + (self::METADATA[$code] ?? []);
+        }
+
+        return array_values($regions);
     }
 
     public function sync(): void
     {
-        $regions = self::all();
+        /** @var list<array{code:string,slug:string,name:string,currency:string,rate?:int|float|null}> $regions */
+        $regions = File::json(resource_path('js/pricing/tax-regions.json'), JSON_THROW_ON_ERROR);
         DB::transaction(function () use ($regions): void {
             $source = Source::firstOrCreate(['name' => 'Справочник налоговых ставок · tax-regions.json']);
             foreach ($regions as $region) {

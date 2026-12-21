@@ -16,7 +16,7 @@ use App\Parsers\Contracts\Parser;
  * @phpstan-type Plan object{
  *     id:int, slug:string, name:string, source_id:int, provider_id:int, source_url:string, issuer:?string,
  *     currency:string, network:?string, issuer_country:?string, billing_country:?string, validity_months:?int,
- *     apple_pay:?bool, google_pay:?bool, checked_at:string, details:?string, rules:?string, options:array<string,mixed>,
+ *     apple_pay:?bool, google_pay:?bool, is_published:bool, checked_at:string, details:?string, rules:?string, options:array<string,mixed>,
  *     fees:array<string,CardFee>, limits:array<string,CardLimit>, quote:?CardQuote
  * }
  * @phpstan-type Provider object{id:int,slug:string,name:string,profile:string,verification_details:?string,wallet_operator:?string,wallet_country:?string}

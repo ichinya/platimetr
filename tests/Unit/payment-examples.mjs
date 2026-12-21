@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { calculateTopup, billingInvoice, invoiceCents, simulateHorizon } from '../../resources/js/pricing/engine.js';
-import { cardOffers, withAltynTerms } from '../../resources/js/cards/providers.js';
+import regions from '../../resources/js/pricing/tax-regions.json' with { type: 'json' };
+import { cardLabels, planCount } from '../../resources/js/cards/labels.js';
+import { cardOffers } from '../../resources/js/cards/providers.js';
 import { planPeriods, renewalOptions } from '../../resources/js/pricing/renewals.js';
 import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
 import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
 
+TAX_REGIONS.push(...regions);
 const scenarios = new Map();
 const noFees = { purchaseFeeUsd: 0, topupPercent: 0, transferPercent: 0, monthlyUsd: 0, issueUsd: 0, issueRub: 0 };
 const kartli = {
@@ -12,7 +15,7 @@ const kartli = {
     purchaseFeeUsd: 0.25, conversionFeeUsd: 0.5, conversionBps: 110,
 };
 const examples = {
-    altyn: { ...noFees, rate: 85.91, country: 'Сингапур', issueRub: 2990 },
+    altyn: { ...noFees, taxExemptions: { suno: 'Suno через Алтын — без налога' }, rate: 85.91, country: 'Сингапур', issueRub: 2990 },
     'kartli-basic': {
         ...kartli, issueRub: 990, monthlyUsd: 1, inactiveMonthlyUsd: 2, freeIssueCalendarMonth: true, monthlyLimitUsd: 10000,
     },
@@ -427,27 +430,8 @@ scenarios.set('The current issue fee applies only to new cards and renewal uses 
 });
 
 scenarios.set('Verified Altyn conditions update card costs without changing the historical exchange rate', () => {
-    const original = byId('altyn');
-    const snapshot = {
-        checked_on: '19.12.2026',
-        terms: {
-            card: { country: 'Сингапур' },
-            issue: { kopecks: 320050 },
-            maintenance: { kopecks: 0 },
-            purchase: { bps: 150 },
-            topup: { bps: 100 },
-            withdrawal: { bps: 0 },
-            limits: { per_payment_usd: 50000, per_day_usd: 200000 },
-            third_currency: { min_bps: 100, max_bps: 300, average_min_bps: 100, average_max_bps: 200 },
-        },
-    };
-    assert.equal(withAltynTerms(original, null), original);
-    assert.equal(withAltynTerms(byId('zarub'), snapshot), byId('zarub'));
-    const card = withAltynTerms(original, snapshot);
-    assert.equal(card.rate, original.rate);
-    const updatedCountry = withAltynTerms(original, {
-        ...snapshot, terms: { ...snapshot.terms, card: { country: 'Германия' } },
-    });
+    const card = { ...byId('altyn'), issueRub: 3200.5, purchasePercent: 1.5, topupPercent: 1, paymentLimitUsd: 50000 };
+    const updatedCountry = { ...card, country: 'Германия' };
     assert.equal(calculateTopup(updatedCountry, { amount: '100', taxMode: 'estimate' }).invoiceCents, 11900);
     assert.equal(card.issueRub, 3200.5);
     assert.equal(card.country, 'Сингапур');
@@ -458,12 +442,7 @@ scenarios.set('Verified Altyn conditions update card costs without changing the 
     assert.equal(quote.cashTotalKop, 1345200);
     assert.equal(calculateTopup(card, { amount: 50000 }).status, 'estimate');
     assert.equal(calculateTopup(card, { amount: 50000.01 }).status, 'unavailable');
-    const limits = { per_payment_usd: 16000, per_day_usd: null, per_month_usd: null };
-    const updated = withAltynTerms(original, {
-        ...snapshot,
-        terms: { ...snapshot.terms, limits, article_limits: { ...limits, verified: true, agree: true } },
-    });
-    assert.ok(!updated.notes.join(' ').includes('другие лимиты'));
+    const updated = { ...card, paymentLimitUsd: 16000 };
     assert.equal(calculateTopup(updated, { amount: 16000 }).status, 'estimate');
     assert.equal(calculateTopup(updated, { amount: 16000.01 }).status, 'unavailable');
     assert.equal(calculateTopup({ ...card, maintenanceRub: 100 }, { amount: 20 }).status, 'unavailable');
@@ -471,32 +450,19 @@ scenarios.set('Verified Altyn conditions update card costs without changing the 
 
 scenarios.set('Altyn subscription restrictions come only from verified rules and do not change paid prices', () => {
     const original = byId('altyn');
-    const rules = { terms: { subscriptions: { free_trial: false, zero_authorization: false } } };
-    const updated = withAltynTerms(original, null, null, rules);
-    assert.equal(updated.freeTrial, false);
-    assert.equal(updated.zeroAuthorization, false);
-    assert.match(updated.subscriptionWarning, /пробный период/);
-    assert.match(updated.subscriptionWarning, /на 0 \$/);
-    assert.equal(updated.rulesUrl, 'https://altyn.one/service-rules.html');
+    const updated = { ...original, freeTrial: false, zeroAuthorization: false };
     const options = { amount: 25, newCard: true };
     assert.equal(calculateTopup(original, options).cashTotalKop, calculateTopup(updated, options).cashTotalKop);
-    assert.equal(withAltynTerms(byId('zarub'), null, null, rules), byId('zarub'));
-    assert.equal(withAltynTerms(original, null, null, { terms: { subscriptions: { free_trial: true, zero_authorization: true } } }).subscriptionWarning, '');
 });
 
 scenarios.set('Only Altyn uses the estimated CBR rate unless an exact wallet rate is entered', () => {
-    const estimate = { effective_on: '19.12.2026', cbr_units: 834458, kopecks: 8637 };
-    const card = withAltynTerms(byId('altyn'), null, estimate);
-    assert.equal(card.rate, 86.37);
-    assert.equal(card.rateLabel, 'примерный курс на 19.12.2026');
-    assert.doesNotMatch(card.notes.join(' '), /3[.,]50?%|83,4458/);
+    const card = { ...byId('altyn'), rate: 86.37, rateIsEstimated: true };
     const estimated = calculateTopup(card, { amount: 200 });
     assert.equal(estimated.cashTotalKop, 1727400);
     assert.equal(estimated.rateTitle, 'Примерный курс');
     const manual = calculateTopup(card, { amount: 200, rateOverride: '86.56' });
     assert.equal(manual.cashTotalKop, 1731200);
     assert.equal(manual.rateTitle, 'Ваш курс');
-    assert.equal(withAltynTerms(byId('zarub'), null, estimate), byId('zarub'));
     assert.equal(byId('altyn').rate, 85.91);
 });
 
@@ -575,6 +541,33 @@ scenarios.set('Zarub gross-up, bank fee, issue and maintenance are independent',
     assert.equal(quote.cashTotalKop, 245400);
     assert.equal(calculateTopup(byId('zarub'), { amount: 20, newCard: true }).issueUsdCents, 1900);
     assert.equal(calculateTopup(byId('altyn'), { amount: 200, newCard: true }).cashTotalKop, 2017200);
+});
+
+scenarios.set('Payment caps apply to every charge even when the average fits', () => {
+    const card = { ...byId('altyn'), paymentLimitUsd: 100 };
+    const quote = (amount) => calculateTopup(card, { amount, purchaseCount: 2 });
+    assert.equal(quote(200).status, 'estimate');
+    assert.equal(quote(200.01).status, 'unavailable');
+    assert.equal(quote(250).status, 'unavailable');
+    assert.equal(calculateTopup(card, { amount: 0, purchaseCount: 0 }).status, 'estimate');
+    const horizon = simulateHorizon(card, { months: 1, subscriptions: [{ amount: 99 }, { amount: 101 }] });
+    assert.equal(horizon.status, 'unavailable');
+    assert.match(horizon.failureReason, /лимит на одну оплату/);
+});
+
+scenarios.set('Unknown charges and unlimited periods are distinct from explicit zeroes', () => {
+    const missing = cardLabels({ issueRub: null, issueUsd: null, monthlyUsd: null, purchaseFeeUsd: null, rate: null });
+    for (const value of Object.values(missing)) assert.equal(value, 'Нет данных');
+    const free = cardLabels({ ...noFees, unlimitedPeriods: ['day'], paymentLimitUsd: 100 });
+    assert.equal(free.issue, 'Без платы за выпуск');
+    assert.equal(free.monthly, 'Бесплатно');
+    assert.equal(free.purchase, 'Без комиссии');
+    assert.equal(free.operation, '$100');
+    assert.equal(free.day, 'Без ограничений');
+    assert.equal(free.month, 'Нет данных');
+    assert.equal(cardLabels({ ...noFees, directToCard: true }).transfer, 'Отдельный перевод не нужен');
+    assert.equal(cardLabels({ ...noFees, issueRub: null }).issue, 'Нет данных');
+    assert.deepEqual([1, 3, 11, 21].map(planCount), ['1 тариф', '3 тарифа', '11 тарифов', '21 тариф']);
 });
 
 const name = process.argv[2];

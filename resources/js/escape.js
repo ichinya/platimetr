@@ -1,5 +1,6 @@
+/** @param {unknown} value */
 export const esc = (value) =>
     String(value ?? '').replace(
         /[&<>"']/g,
-        (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
+        (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch,
     );

@@ -94,7 +94,7 @@ class ZarubCardTermsTest extends ParserTestCase
         Assert::same($plan['rate'], 101.5092);
         Assert::true($plan['rateIsEstimated']);
         Assert::same($plan['topupPercent'], 7.0);
-        Assert::same($plan['minBankFeeRub'], 1);
+        Assert::same($plan['minBankFeeRub'], 1.0);
         Assert::same($plan['transferPercent'], 1.5);
         Assert::same($plan['purchaseFeeUsd'], 0.35);
         Assert::same($plan['issueUsd'], 19.0);

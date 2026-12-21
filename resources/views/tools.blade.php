@@ -12,9 +12,7 @@
               data-exchange-rates="{{ json_encode($exchangeRates, JSON_THROW_ON_ERROR) }}"
               data-cards-url="{{ route('cards.index', [], false) }}"
               data-card-plans="{{ json_encode($cardPlans, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
-              data-altyn="{{ json_encode($altynCard, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
-              data-altyn-rules="{{ json_encode($altynRules, JSON_THROW_ON_ERROR) }}"
-              data-altyn-rate="{{ json_encode($altynRate, JSON_THROW_ON_ERROR) }}"
+              data-tax-regions="{{ json_encode($taxRegions, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
               data-boloto-url="{{ route('catalog.plan', ['service' => 'chatgpt', 'tariff' => 'pro-200', 'example' => 'boloto'], false) }}">
             <div class="initial-loading">
                 <span class="brand-mark"></span>

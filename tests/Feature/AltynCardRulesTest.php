@@ -43,7 +43,14 @@ class AltynCardRulesTest extends TestCase
         Assert::false($rules['terms']['subscriptions']['zero_authorization']);
         Assert::true($rules['terms']['exchange']['rub_usd_set_by_service']);
         $this->page('/tools')->assertViewHas('altynRules', $rules);
-        $this->page('/find')->assertViewHas('altynRules', $rules);
+        $response = $this->page('/find')->assertViewHas('altynRules', $rules);
+        /** @var array{freeTrial:bool,zeroAuthorization:bool,subscriptionWarning:string,rulesUrl:string} $card */
+        $card = collect($response->cardPlans())->sole('id', 'altyn');
+        Assert::false($card['freeTrial']);
+        Assert::false($card['zeroAuthorization']);
+        Assert::true(str_contains($card['subscriptionWarning'], 'пробный период'));
+        Assert::true(str_contains($card['subscriptionWarning'], 'на 0 $'));
+        Assert::same($card['rulesUrl'], AltynRules::SOURCE);
         $this->page('/cards/kartli')->assertDontSeeText('Запрос отклоняется');
         Http::assertSentCount(1);
     }

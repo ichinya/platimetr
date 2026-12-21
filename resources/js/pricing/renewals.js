@@ -1,17 +1,28 @@
+/**
+ * @typedef {{service:string, access:string, months:number, stock:number, path:string, activationCode?:boolean,
+ *   quote:{sbp:number,card:number,crypto:number,checkout?:boolean,receipt?:boolean}}} Renewal
+ * @typedef {'sbp'|'card'|'crypto'} Method
+ * @typedef {{planId:number,months:number}} PlanPeriod
+ */
+/** @param {number} kop */
 const rub = (kop) => new Intl.NumberFormat('ru-RU', {
     minimumFractionDigits: kop % 100 ? 2 : 0,
     maximumFractionDigits: 2,
 }).format(kop / 100) + ' ₽';
 
+/** @param {number} value */
 const validMonths = (value) => Number.isSafeInteger(value) && value > 0;
+/** @param {Renewal} item */
 const monthlyOnly = (item) => item.service === 'chatgpt';
 
+/** @template {PlanPeriod} T @param {T[]} plans @param {T|null} selected */
 export function planPeriods(plans, selected) {
     if (!selected?.planId || ![1, 12].includes(selected.months)) return [];
     return plans.filter((plan) => plan.planId === selected.planId && [1, 12].includes(plan.months))
         .sort((a, b) => a.months - b.months);
 }
 
+/** @param {Renewal[]} packages @param {number} months @param {Method} [method] */
 export function renewalOptions(packages, months, method = 'sbp') {
     if (!validMonths(months)) return [];
     const offers = packages
@@ -37,6 +48,7 @@ export function renewalOptions(packages, months, method = 'sbp') {
     }).sort((a, b) => a.covered - b.covered || a.payments - b.payments);
 }
 
+/** @param {ReturnType<typeof renewalOptions>[number]} option @param {number} months @param {Method} method @param {boolean} fixedPeriod */
 function packageRow(option, months, method, fixedPeriod) {
     const { item, parts, total, perMonth, covered, payments } = option;
     const formula = monthlyOnly(item) ? 'На 1 месяц' : payments === 1 ? `За ${covered} мес.`
@@ -51,7 +63,7 @@ function packageRow(option, months, method, fixedPeriod) {
         ? `<small>CDK-код · ${payments > 1 ? 'возможность повторной активации уточните у продавца' : 'гарантия только на активацию'}</small>`
         : item.access === 'unknown' ? '<small>Формат активации не уточнён</small>' : '';
     const params = new URLSearchParams();
-    if (!fixedPeriod) params.set('months', months);
+    if (!fixedPeriod) params.set('months', String(months));
     if (method !== 'sbp') params.set('pay', method);
     const href = `${item.path}${params.size ? '?' + params.toString().replaceAll('&', '&amp;') : ''}#package`;
     return `<a class="renewal-option" href="${href}">
@@ -59,6 +71,7 @@ function packageRow(option, months, method, fixedPeriod) {
     </a>`;
 }
 
+/** @param {HTMLElement} container @param {Renewal[]} packages @param {number} initial @param {string} date */
 export function mountRenewals(container, packages, initial, date) {
     if (!container || !packages?.length) return;
     const url = new URL(location.href);
@@ -86,19 +99,26 @@ export function mountRenewals(container, packages, initial, date) {
     const input = container.querySelector('input');
     const method = container.querySelector('select');
     const savedMethod = url.searchParams.get('pay');
-    if (['card', 'crypto'].includes(savedMethod)) method.value = savedMethod;
+
     const results = container.querySelector('.renewal-results');
+    if (!method || !results) return;
+    if (savedMethod === 'card' || savedMethod === 'crypto') method.value = savedMethod;
     const comparison = document.querySelector('a[data-monthly]');
+    /** @param {URL} link @param {number} target */
     const setParams = (link, target) => {
         if (fixedPeriod) link.searchParams.delete('months');
-        else link.searchParams.set('months', target);
+        else link.searchParams.set('months', String(target));
         if (method.value === 'sbp') link.searchParams.delete('pay');
         else link.searchParams.set('pay', method.value);
     };
+    /** @param {boolean} persist */
     const update = (persist) => {
         const target = input ? input.valueAsNumber : months;
-        const options = renewalOptions(packages, target, method.value);
+        const payment = method.value;
+        if (payment !== 'card' && payment !== 'crypto' && payment !== 'sbp') return;
+        const options = renewalOptions(packages, target, payment);
         for (const button of container.querySelectorAll('button[data-months]')) {
+            if (!(button instanceof HTMLButtonElement)) continue;
             button.setAttribute('aria-pressed', String(Number(button.dataset.months) === target));
         }
         if (!options.length) {
@@ -114,7 +134,7 @@ export function mountRenewals(container, packages, initial, date) {
             setParams(current, target);
             history.replaceState(null, '', current);
         }
-        if (comparison) {
+        if (comparison instanceof HTMLAnchorElement) {
             const path = target === 12 && comparison.dataset.annual ? comparison.dataset.annual : comparison.dataset.monthly;
             if (path) {
                 const link = new URL(path, location.href);
@@ -126,14 +146,16 @@ export function mountRenewals(container, packages, initial, date) {
         const warning = options.some((option) => option.payments > 1)
             ? '<p class="renewal-warning">Сумма за несколько платежей рассчитана по текущей цене. При продлении цена и наличие могут измениться.</p>' : '';
         results.innerHTML = `${fixedMonth ? '' : '<div class="renewal-caption"><span>Платежи</span><span>Итого за весь срок</span></div>'}
-            ${options.map((option) => packageRow(option, target, method.value, fixedPeriod)).join('')}
+            ${options.map((option) => packageRow(option, target, payment, fixedPeriod)).join('')}
             ${warning}<p class="shop-note">${basis} Данные на <span></span>.</p>`;
-        results.querySelector('.shop-note span').textContent = date;
+        const stamp = results.querySelector('.shop-note span');
+        if (stamp) stamp.textContent = date;
     };
     if (input) {
         container.addEventListener('click', (event) => {
+            if (!(event.target instanceof Element)) return;
             const button = event.target.closest('button[data-months]');
-            if (!button) return;
+            if (!(button instanceof HTMLButtonElement) || !button.dataset.months) return;
             input.value = button.dataset.months;
             update(true);
         });
@@ -144,4 +166,6 @@ export function mountRenewals(container, packages, initial, date) {
 }
 
 const panel = globalThis.document?.querySelector('#renewals[data-packages]');
-if (panel) mountRenewals(panel, JSON.parse(panel.dataset.packages), Number(panel.dataset.months), panel.dataset.date);
+if (panel && panel instanceof HTMLElement && panel.dataset.packages) {
+    mountRenewals(panel, JSON.parse(panel.dataset.packages), Number(panel.dataset.months), panel.dataset.date ?? '');
+}

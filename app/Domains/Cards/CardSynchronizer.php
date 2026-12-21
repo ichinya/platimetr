@@ -41,7 +41,7 @@ final class CardSynchronizer
                 /** @mago-expect analysis:possibly-static-access-on-interface ProviderDiscovery проверяет isInstantiable() перед регистрацией. */
                 $class::sync($this->writer, $service, $parser);
             }
-            if ($parser === null) {
+            if ($parser === null && ! DB::table('tax_regions')->exists()) {
                 $this->taxRegions->sync();
             }
         });

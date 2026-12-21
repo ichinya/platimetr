@@ -44,6 +44,11 @@ class CbrUsdRateTest extends TestCase
             ->assertDontSeeText('3,5%');
         $response = $this->page('/find')->assertOk();
         $quote = $response->altynRate();
+        $card = collect($response->cardPlans())->sole('id', 'altyn');
+        Assert::true($card['rateIsEstimated']);
+        Assert::same($card['rate'], 86.37);
+        Assert::same($card['rateLabel'], 'примерный курс на 19.12.2026');
+        Assert::false($card['availableForCalculator']);
         $rates = $response->exchangeRates();
         Assert::same($quote['cbr_units'], 834_458);
         Assert::same($rates['SGD']['rub_ten_thousandths'], 641_496);
