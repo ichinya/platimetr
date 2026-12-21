@@ -1,4 +1,4 @@
-import { taxRegionForCard } from './taxes.js';
+import { taxExemptionForCard, taxRegionForCard } from './taxes.js';
 
 /**
  * Demonstration pricing engine. All provider quotes are historical scenario inputs.
@@ -127,6 +127,16 @@ export function billingInvoice({
     return { total, base, gross, billed, conversion, estimatedTax, detail };
 }
 
+function cardInvoice(card, options) {
+    if (options.taxMode !== 'estimate') return billingInvoice(options);
+
+    const exemption = taxExemptionForCard(card, options.productSlug);
+    if (exemption) {
+        return { ...billingInvoice({ amount: options.amount }), estimatedTax: exemption, detail: exemption.label };
+    }
+    return billingInvoice({ ...options, region: taxRegionForCard(card) });
+}
+
 function invoiceSteps(bill, rates) {
     const { conversion, total, detail } = bill;
     const usd = moneyString(total);
@@ -242,8 +252,7 @@ export function calculateTopup(card, options = {}) {
         if (rate.n === 0n) throw new Error('Курс должен быть больше нуля');
         if (hasRateOverride)
             notes.push('Применён курс пользователя; результат является его сценарием.');
-        const bill = billingInvoice(options.taxMode === 'estimate'
-            ? { ...options, region: taxRegionForCard(card) } : options);
+        const bill = cardInvoice(card, options);
         const invoice = BigInt(bill.total);
         const purchaseCount = integerCount(options.purchaseCount ?? (invoice > 0n ? 1 : 0));
         if (invoice > 0n && purchaseCount === 0)

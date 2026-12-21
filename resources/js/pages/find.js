@@ -154,7 +154,7 @@ function taxFields() {
     const tax = state.tax;
     const manual = ['custom', 'fixed', 'US'].includes(tax);
     const options = [
-        ['estimate', 'Оценить по стране выпуска карты'],
+        ['estimate', 'Оценить по сервису и карте'],
         ['included', 'Итог из счёта · ничего не добавлять'],
         ['custom', 'Указать свой процент'],
         ['fixed', 'Указать сумму налога в USD'],
@@ -273,6 +273,7 @@ function getOffers() {
             const id = provider.id;
             const opts = {
                 ...options,
+                productSlug: state.product.slug,
                 purchaseCount: 1,
                 newCard: !state.existing,
                 method: 'sbp',
@@ -305,8 +306,9 @@ function getOffers() {
 
 function offerTax(calc) {
     if (!calc?.estimatedTax) return '';
-    const { region, cents } = calc.estimatedTax;
+    const { region, cents, label } = calc.estimatedTax;
     const total = usd(calc.invoiceCents / 100);
+    if (label) return `<p class="offer-tax"><strong>${total}</strong> · ${esc(label)}</p>`;
     if (!region) return `<p class="offer-tax unknown"><strong>${total} до налога</strong> · ставка неизвестна</p>`;
     const fx = calc.conversion;
     const amount = fx ? `${localMoney(fx.gross, fx.currency)} → ${total}` : total;
@@ -374,7 +376,12 @@ function renderResults() {
     if (state.product.slug === 'kling' && state.plan?.note && state.amount === state.plan.amount && state.currency === 'USD') {
         notes.push(state.plan.note);
     }
-    if (state.tax === 'estimate') notes.push('Налог оценили по стране выпуска карты.');
+    if (state.tax === 'estimate') {
+        const exception = offers.find((offer) => offer.calc?.estimatedTax?.label);
+        notes.push(exception
+            ? `${exception.calc.estimatedTax.label}. Для остальных карт налог оценили по стране выпуска.`
+            : 'Налог оценили по стране выпуска карты.');
+    }
     if (conversions.some((fx) => fx.kind === 'estimate'))
         notes.push('Местная сумма — эквивалент цены в USD. В счёте она может отличаться.');
     if (conversions.length) notes.push(`Курсы ЦБ на ${exchangeRates.USD.effective_on}.`);
@@ -494,6 +501,7 @@ function advanced(id) {
             'sravni-oplatu-v2',
             JSON.stringify({
                 ...old,
+                productSlug: state.product.slug,
                 amount: localBill ? (fx.gross / 100).toFixed(2) : state.amount,
                 currency: localBill ? fx.currency : 'USD',
                 newCard: !state.existing,

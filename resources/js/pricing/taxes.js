@@ -6,6 +6,13 @@ export const TAX_REGIONS = regions.map((region) => ({ source: eu, ...region }));
 
 export const TAX_VERIFIED = '2026-12-18';
 
+export function taxExemptionForCard(card, productSlug) {
+    if (productSlug === 'suno' && card.id === 'altyn') {
+        return { region: null, cents: 0, label: 'Suno через Алтын — без налога' };
+    }
+    return null;
+}
+
 export function taxRegionForCard(card) {
     const country = (card.billingCountry ?? card.country)?.trim().toLowerCase();
     if (!country) return null;
@@ -32,7 +39,7 @@ export function taxOptions(selected) {
 
 export function taxHint(code) {
     if (code === 'estimate')
-        return 'Оценим налог по стране выпуска каждой карты. Если ставка неизвестна, покажем цену до налога. Точную сумму смотрите в счёте сервиса.';
+        return 'Учтём условия оплаты сервиса и страну выпуска карты. Если ставка неизвестна, покажем цену до налога. Точную сумму смотрите в счёте сервиса.';
     if (code === 'US')
         return 'В США ставка зависит от штата, города и услуги. Введите процент из счёта или выберите «США · Орегон» для адреса в Орегоне. <a href="https://www.usa.gov/state-taxes" target="_blank" rel="noopener noreferrer">Источник</a>';
     const region = TAX_REGIONS.find((item) => item.code === code);

@@ -69,6 +69,7 @@ const DEFAULT = {
     quickMethod: 'sbp',
     usePromo: false,
     pins: ['zarub'],
+    productSlug: null,
     amount: '21.80',
     currency: 'USD',
     purchaseCount: 1,
@@ -219,7 +220,7 @@ function taxFields() {
     return `<label class="field"><span>Налог по адресу счёта</span>
         <select name="taxRegion" class="select">
         <option value="">Ввести процент вручную</option>
-        <option value="estimate" ${taxRegion === 'estimate' ? 'selected' : ''}>Оценить по стране выпуска карты</option>
+        <option value="estimate" ${taxRegion === 'estimate' ? 'selected' : ''}>Оценить по сервису и карте</option>
         <option value="fixed" ${taxRegion === 'fixed' ? 'selected' : ''}>Ввести сумму в USD</option>
         <optgroup label="Стандартные ставки для оценки">${taxOptions(taxRegion)}</optgroup></select></label>
         ${taxRegion === 'estimate' || TAX_REGIONS.some((item) => item.code === taxRegion) ? '' : `<label class="field"><span>Налог из счёта, ${taxRegion === 'fixed' ? 'USD' : '%'}</span><input class="field-input" type="text" inputmode="decimal" maxlength="12" name="taxPercent" value="${esc(state.taxPercent)}" placeholder="Введите значение"></label>`}
@@ -236,6 +237,7 @@ function getTopups() {
         return {
             p,
             r: calculateTopup(p, {
+                productSlug: state.productSlug,
                 amount: state.amount,
                 currency: state.taxMode === 'included' ? state.currency : 'USD',
                 rates: exchangeRates,
@@ -287,7 +289,7 @@ function topupResults() {
 }
 function fundingRow({ p, r, filtered }, rank) {
     const tax = r.estimatedTax?.region;
-    const taxLabel = tax ? `${tax.name} · налог ${fmt(tax.rate)}%` : 'До налога · ставка неизвестна';
+    const taxLabel = r.estimatedTax?.label ?? (tax ? `${tax.name} · налог ${fmt(tax.rate)}%` : 'До налога · ставка неизвестна');
     const fx = r.conversion;
     const conversion = fx ? `<span>${fx.kind === 'estimate' ? 'Эквивалент ≈ ' : ''}${esc(localMoney(fx.gross, fx.currency))} → ≈ ${usd(r.invoiceCents)}</span>` : '';
     if (r.status === 'unavailable' || filtered)
@@ -529,11 +531,13 @@ document.addEventListener('click', (e) => {
         const x = lastResults.find((x) => x.p.id === id);
         if (x) details(x.p, x.r);
     } else if (a === 'amount') {
+        state.productSlug = null;
         state.amount = v;
         state.currency = 'USD';
         save();
         render();
     } else if (a === 'devin') {
+        state.productSlug = null;
         state.amount = '20';
         state.currency = 'USD';
         state.taxMode = 'add';
@@ -621,7 +625,7 @@ document.addEventListener('click', (e) => {
             list = JSON.parse(localStorage.getItem('payment-scenarios') || '[]');
         } catch {}
         if (list[Number(v)]) {
-            Object.assign(state, list[Number(v)]);
+            Object.assign(state, { productSlug: null }, list[Number(v)]);
             document.getElementById('detail-dialog').close();
             navigate(state.page);
             toast('Сценарий восстановлен');
@@ -647,6 +651,7 @@ document.addEventListener('change', (e) => {
     }
     const key = el.name;
     if (!key) return;
+    if (key === 'amount' || key === 'currency') state.productSlug = null;
     if (key === 'currency') {
         state.currency = el.value;
         state.amount = '';
