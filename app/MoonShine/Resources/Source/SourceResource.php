@@ -17,6 +17,7 @@ use MoonShine\Support\ListOf;
 /** @extends ModelResource<Source, SourceIndexPage, SourceFormPage, SourceDetailPage> */
 final class SourceResource extends ModelResource
 {
+    /** @var literal-string */
     private const string USAGE = <<<'SQL'
         sources.id IN (
             SELECT source_id FROM plan_terms
@@ -70,7 +71,7 @@ final class SourceResource extends ModelResource
     protected function isCan(Ability $ability): bool
     {
         if ($ability === Ability::DELETE && ($item = $this->getItem())) {
-            if ($item->in_use ?? Source::whereKey($item->getKey())->whereRaw(self::USAGE)->exists()) {
+            if ($item->getAttribute('in_use') ?? Source::whereKey($item->getKey())->whereRaw(self::USAGE)->exists()) {
                 return false;
             }
         }

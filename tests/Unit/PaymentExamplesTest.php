@@ -24,6 +24,9 @@ final class PaymentExamplesTest
         }
 
         foreach ($names as $name) {
+            if (! is_string($name)) {
+                throw new UnexpectedValueException('Expected a payment scenario name.');
+            }
             yield $name => [$name];
         }
     }

@@ -55,7 +55,7 @@ class CardPagesTest extends TestCase
     {
         $parser = app(AltynCardTerms::class);
         $runner = app(ParserRunner::class);
-        $runner->check($parser, 'cli', file_get_contents(__DIR__.'/../Fixtures/altyn-card.html'), file_get_contents(__DIR__.'/../Fixtures/altyn-faq.html'));
+        $runner->check($parser, 'cli', $this->fixture('altyn-card.html'), $this->fixture('altyn-faq.html'));
         $this->page('/cards/altyn')->assertOk()->assertSeeText('Условия ещё не загружены')->assertSeeText('Курс ещё не загружен')
             ->assertDontSeeText('2 990 ₽')->assertDontSeeText('85,91')->assertDontSeeText('0%')->assertDontSeeText('Сухум');
         $this->page('/cards')->assertOk()->assertSeeText('Условия ещё не загружены');
@@ -65,8 +65,8 @@ class CardPagesTest extends TestCase
     #[Test]
     public function test_online_results_update_both_pages_and_survive_failed_checks(): void
     {
-        $card = file_get_contents(__DIR__.'/../Fixtures/altyn-card.html');
-        $faq = file_get_contents(__DIR__.'/../Fixtures/altyn-faq.html');
+        $card = $this->fixture('altyn-card.html');
+        $faq = $this->fixture('altyn-faq.html');
         foreach ([AltynCardTerms::SOURCE, AltynCardTerms::SECONDARY_SOURCE] as $url) {
             Http::fakeSequence($url)->push($card)->push(str_replace('2990', '3200.50', $card))->pushStatus(503);
         }
@@ -75,7 +75,7 @@ class CardPagesTest extends TestCase
                 ->push(str_replace(['2&nbsp;990', '2 990', 'кошелька</th><td>0%'], ['3 200,50', '3 200,50', 'кошелька</th><td>0,75%'], $faq));
         }
         Http::fakeSequence(AltynCardTerms::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushStatus(503);
-        Http::fake([CbrUsdRate::SOURCE.'*' => Http::response(file_get_contents(__DIR__.'/../Fixtures/cbr-usd.xml'))]);
+        Http::fake([CbrUsdRate::SOURCE.'*' => Http::response($this->fixture('cbr-usd.xml'))]);
 
         $runner = app(ParserRunner::class);
         $parser = app(AltynCardTerms::class);

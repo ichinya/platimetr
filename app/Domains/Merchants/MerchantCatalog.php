@@ -6,10 +6,19 @@ namespace App\Domains\Merchants;
 
 use App\Models\Product;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
+/**
+ * @phpstan-import-type Offer from \App\Domains\Merchants\MerchantContract
+ * @phpstan-import-type LinkedOffer from MerchantOfferLinks
+ *
+ * @phpstan-type Catalog array{
+ *     name:string,storeName:string,storeUrl:string,date:?string,source:string,items:list<LinkedOffer>,
+ *     fees?:array<string,int>,receipt?:array<string,string|int>
+ * }
+ */
 final class MerchantCatalog
 {
     public function __construct(
@@ -17,7 +26,7 @@ final class MerchantCatalog
         private readonly MerchantOfferLinks $links,
     ) {}
 
-    /** @return array<string, array<string,mixed>> */
+    /** @return array<string,Catalog> */
     public function all(bool $includeUnavailable = false): array
     {
         $catalogs = [];
@@ -28,7 +37,7 @@ final class MerchantCatalog
         return $catalogs;
     }
 
-    /** @return array{name:string,storeName:string,storeUrl:string,date:?string,source:string,items:list<array<string,mixed>>,fees?:array<string,int>} */
+    /** @return Catalog */
     public function get(MerchantContract $provider, bool $includeUnavailable = false): array
     {
         $slug = $provider::slug();
@@ -51,65 +60,28 @@ final class MerchantCatalog
                 ->whereColumn('offer_id', 'merchant_offers.id')->whereNull('closed_at'));
     }
 
-    /** @return array{date:string,source:string,items:list<array<string,mixed>>}|null */
+    /** @return array{date:?string,source:string,items:list<Offer>}|null */
     private function stored(string $shop, bool $includeUnavailable): ?array
     {
+        /** @var object{id:int,snapshot_date:?string,url:string}|null $merchant */
         $merchant = DB::table('merchants')->where('slug', $shop)->first();
         if (! $merchant) {
             return null;
         }
         $offers = $includeUnavailable ? DB::table('merchant_offers')->where('is_published', true) : self::availableOffers();
         $items = $offers->where('merchant_id', $merchant->id)->orderBy('sort_order')
-            ->pluck('details')->map(static fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+            ->pluck('details')->map(static function (string $json): array {
+                /** @var Offer */
+                return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            });
 
-        return ['date' => $merchant->snapshot_date, 'items' => $items->all(), 'source' => $merchant->url];
+        return ['date' => $merchant->snapshot_date, 'items' => array_values($items->all()), 'source' => $merchant->url];
     }
 
-    /** @return array{merchants: array<string, array<string, mixed>>, related: array<int, list<array<string, mixed>>>} */
+    /** @return array{merchants: array<string, array{items:list<LinkedOffer>,renewals:array<int,list<LinkedOffer>>,...}>, related: array<int, list<array<string, mixed>>>} */
     public function forProduct(?Product $product): array
     {
-        $result = ['merchants' => [], 'related' => []];
-        if ($product === null) {
-            return $result;
-        }
-
-        foreach ($this->all() as $shop => $data) {
-            $offers = [];
-            $renewals = [];
-            foreach ($data['items'] as $item) {
-                $link = collect($item['links'])->firstWhere('productId', '===', $product->id);
-                if (! isset($link['planId'])) {
-                    continue;
-                }
-
-                $direct = $item['plan'] !== null && $item['productId'] === $product->id;
-                if ($direct && isset($item['months'])) {
-                    $renewals[$link['planId']][] = $item;
-                    if ($link['annualId'] !== null) {
-                        $renewals[$link['annualId']][] = $item;
-                    }
-                }
-                if ($direct && ($item['months'] ?? 1) === 1) {
-                    $offers[] = $item;
-                } elseif (! $direct || ! isset($item['months'])) {
-                    $result['related'][$link['planId']][] = [
-                        'merchant' => $data['name'],
-                        'title' => $item['title'], 'format' => $item['format'], 'path' => $item['path'],
-                        'sbp' => $item['quote']['sbp'], 'estimated' => isset($data['fees']['sbp']),
-                    ];
-                }
-            }
-            if ($offers || $renewals) {
-                $result['merchants'][$shop] = ['items' => $offers, 'renewals' => $renewals]
-                    + Arr::only($data, ['name', 'source', 'date', 'fees']);
-            }
-        }
-
-        foreach (array_keys($result['related']) as $planId) {
-            usort($result['related'][$planId], static fn (array $a, array $b): int => $a['sbp'] <=> $b['sbp']);
-        }
-
-        return $result;
+        return $product === null ? ['merchants' => [], 'related' => []] : ProductOffers::group($product, $this->all());
     }
 
     /** @return Collection<string, Collection<int, array<string, mixed>>> */
@@ -124,7 +96,7 @@ final class MerchantCatalog
                 }
                 $kind = MerchantService::forOffer($item);
                 if ($kind === MerchantService::Kyc) {
-                    $item['label'] = str($item['title'])->replaceStart($item['category'].' Верификация личности ', 'KYC · ')->toString();
+                    $item['label'] = Str::of($item['title'])->replaceStart($item['category'].' Верификация личности ', 'KYC · ')->toString();
                 }
                 if ($kind !== null) {
                     $groups[$kind->value][] = $item + ['merchant' => $name, 'checked' => $catalog['date']];
@@ -132,6 +104,7 @@ final class MerchantCatalog
             }
         }
 
+        /** @var Collection<string,Collection<int,array<string,mixed>>> $services */
         $services = collect();
         foreach (MerchantService::cases() as $kind) {
             if (isset($groups[$kind->value])) {

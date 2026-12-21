@@ -37,16 +37,16 @@ class CatalogRebuildTest extends TestCase
         $this->assertDatabaseCount('plan_prices', 13);
         $this->assertDatabaseMissing('plan_terms', ['channel' => 'feed']);
         $this->assertPublishedPlanPrice('kling', 'standard', 880);
-        $this->assertPublishedPlanPrice('perplexity', 'pro-1y', 20000);
+        $this->assertPublishedPlanPrice('perplexity', 'pro-1y', 20_000);
         $this->assertDatabaseCount('merchant_offers', 41);
         Assert::same(MerchantCatalog::availableOffers()->count(), 31);
         $this->assertDatabaseCount('merchant_offer_links', 41);
         $this->assertDatabaseCount('merchant_payment_methods', 3);
         $this->assertDatabaseHas('merchant_payment_methods', ['method' => 'sbp', 'fee_bps' => 600]);
-        $this->assertDatabaseHas('merchant_offer_prices', ['method' => 'sbp', 'amount_minor' => 1664200]);
+        $this->assertDatabaseHas('merchant_offer_prices', ['method' => 'sbp', 'amount_minor' => 1_664_200]);
         $this->assertDatabaseCount('card_providers', 4);
         $this->assertDatabaseCount('card_plans', 6);
-        $this->assertDatabaseHas('tax_rates', ['country' => 'SG', 'rate_ppm' => 90000]);
+        $this->assertDatabaseHas('tax_rates', ['country' => 'SG', 'rate_ppm' => 90_000]);
         $this->assertDatabaseHas('tax_rates', ['country' => 'US', 'subdivision' => 'OR', 'rate_ppm' => 0]);
         foreach (['product_plans', 'plan_terms'] as $table) {
             Assert::false(Schema::hasColumn($table, 'parser_key'));
@@ -62,8 +62,9 @@ class CatalogRebuildTest extends TestCase
         $this->artisan('parsers:refresh', ['--manual' => true])->assertSuccessful();
         $runner = app(ParserRunner::class);
         $parser = new KlingPricing;
+        /** @var array{plans:list<array<string,mixed>>} $file */
         $file = json_decode($parser->localSnapshot(), true, flags: JSON_THROW_ON_ERROR);
-        $plan = Product::where('slug', 'kling')->firstOrFail()->plans()->where('slug', 'standard')->firstOrFail();
+        $plan = Product::query()->where('slug', 'kling')->firstOrFail()->plans()->where('slug', 'standard')->firstOrFail();
         $file['plans'][0]['price_cents'] = 920;
         $update = json_encode($file, JSON_THROW_ON_ERROR);
         Assert::same($runner->check($parser, 'schedule', $update)['status'], 'changed');

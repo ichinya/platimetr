@@ -7,7 +7,7 @@ namespace App\Http\Controllers;
 use App\Domains\Cards\CardCatalog;
 use Illuminate\Contracts\View\View;
 
-class CardController extends Controller
+final class CardController extends Controller
 {
     public function index(CardCatalog $catalog): View
     {

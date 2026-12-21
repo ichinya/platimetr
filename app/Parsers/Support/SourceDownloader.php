@@ -35,7 +35,7 @@ final class SourceDownloader
             throw new UnexpectedValueException("Источник вернул HTTP {$response->status()}.");
         }
 
-        if ($accept === 'application/json' && str_starts_with(strtolower($response->header('Content-Type') ?? ''), 'text/html')) {
+        if ($accept === 'application/json' && str_starts_with(strtolower($response->header('Content-Type')), 'text/html')) {
             throw new UnexpectedValueException('Вместо JSON источник вернул HTML.');
         }
 

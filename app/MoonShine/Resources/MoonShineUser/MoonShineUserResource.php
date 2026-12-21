@@ -16,11 +16,11 @@ use MoonShine\Support\Enums\Action;
 use MoonShine\Support\ListOf;
 
 /**
- * @extends ModelResource<MoonshineUser, MoonShineUserIndexPage, MoonShineUserFormPage, null>
+ * @extends ModelResource<MoonshineUser>
  */
 #[Icon('users')]
 #[Order(0)]
-class MoonShineUserResource extends ModelResource
+final class MoonShineUserResource extends ModelResource
 {
     protected string $model = MoonshineUser::class;
 
@@ -30,7 +30,9 @@ class MoonShineUserResource extends ModelResource
 
     public function getTitle(): string
     {
-        return __('moonshine::ui.resource.admins_title');
+        $title = __('moonshine::ui.resource.admins_title');
+
+        return is_string($title) ? $title : 'Администраторы';
     }
 
     protected function activeActions(): ListOf
@@ -40,7 +42,8 @@ class MoonShineUserResource extends ModelResource
 
     protected function isCan(Ability $ability): bool
     {
-        if ($ability === Ability::DELETE && $this->getItem()?->is(MoonShineAuth::getGuard()->user())) {
+        $user = MoonShineAuth::getGuard()->user();
+        if ($ability === Ability::DELETE && $user instanceof MoonshineUser && $this->getItem()?->is($user)) {
             return false;
         }
 

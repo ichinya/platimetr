@@ -6,6 +6,7 @@ namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
 
+/** @phpstan-import-type Plan from \App\Domains\Cards\CardContract */
 final class Zarub extends CardProvider
 {
     public static function initialData(): array
@@ -62,6 +63,9 @@ final class Zarub extends CardProvider
         ];
     }
 
+    /**
+     * @param  Plan  $plan
+     */
     protected function paymentDetails(object $plan): array
     {
         $topup = $plan->fees['topup'] ?? null;

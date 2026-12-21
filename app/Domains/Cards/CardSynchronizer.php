@@ -41,6 +41,7 @@ final class CardSynchronizer
                 $this->rates();
             }
             foreach ($providers as $class) {
+                /** @mago-expect analysis:possibly-static-access-on-interface ProviderDiscovery проверяет isInstantiable() перед регистрацией. */
                 $class::sync($this->writer, $parser);
             }
             if ($parser === null) {
@@ -51,7 +52,7 @@ final class CardSynchronizer
 
     private function rates(): void
     {
-        $rates = CbrRateSnapshot::latest();
+        $rates = CbrRateSnapshot::latestRates();
         if (! $rates) {
             return;
         }
@@ -62,7 +63,7 @@ final class CardSynchronizer
         foreach ($rates as $currency => $quote) {
             $key = [
                 'currency' => $currency, 'source_id' => $source->id,
-                'effective_at' => Carbon::createFromFormat('!d.m.Y', $quote['effective_on'])->toDateString(),
+                'effective_at' => (Carbon::createFromFormat('!d.m.Y', $quote['effective_on']) ?? throw new \UnexpectedValueException('Некорректная дата.'))->toDateString(),
             ];
             DB::table('exchange_rates')->updateOrInsert($key + ['kind' => 'official', 'card_plan_id' => null], [
                 'nominal' => $quote['nominal'], 'rub_ten_thousandths' => $quote['rub_ten_thousandths'], 'checked_at' => $checked,

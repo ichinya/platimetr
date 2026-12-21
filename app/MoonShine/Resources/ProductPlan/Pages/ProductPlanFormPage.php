@@ -38,7 +38,7 @@ final class ProductPlanFormPage extends FormPage
 
     protected function rules(DataWrapperContract $item): array
     {
-        $free = $item->getOriginal()?->price_type === 'free';
+        $free = $item->getOriginal()->getAttribute('price_type') === 'free';
 
         return [
             'product_id' => ['required', 'integer', 'exists:products,id'],

@@ -27,7 +27,8 @@ foreach ([
     'TELESCOPE_ENABLED' => 'false',
     'NIGHTWATCH_ENABLED' => 'false',
 ] as $key => $value) {
-    $_ENV[$key] = $_SERVER[$key] = $value;
+    $_ENV[$key] = $value;
+    $_SERVER[$key] = $value;
 }
 
 return new ApplicationConfig(

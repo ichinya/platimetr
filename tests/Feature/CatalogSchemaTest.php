@@ -90,7 +90,7 @@ class CatalogSchemaTest extends TestCase
         $feed = (array) $manual;
         unset($feed['id'], $feed['price_type'], $feed['open_key']);
         $feed['channel'] = 'feed';
-        $feed['amount_minor'] += 100;
+        $feed['amount_minor'] = (int) $manual->amount_minor + 100;
         $feedId = DB::table('plan_prices')->insertGetId($feed);
 
         $current = PriceHistory::currentPlanPrices()->where('term_id', $manual->term_id)
@@ -115,11 +115,12 @@ class CatalogSchemaTest extends TestCase
     {
         $this->seed(CardSeeder::class);
         $fee = DB::table('card_fees')->whereNull('closed_at')->firstOrFail();
+        /** @var array<string,int|string> $key */
         $key = array_intersect_key((array) $fee, array_flip(['card_plan_id', 'operation', 'method', 'condition_code', 'currency']));
 
         Expect::exception(UnexpectedValueException::class);
         try {
-            app(PriceHistory::class)->record('card_fees', $key, ['fixed_minor' => 1.5, 'source_id' => $fee->source_id]);
+            app(PriceHistory::class)->record('card_fees', $key, ['fixed_minor' => 1.5, 'source_id' => (int) $fee->source_id]);
         } finally {
             $this->assertDatabaseHas('card_fees', ['id' => $fee->id, 'closed_at' => null, 'fixed_minor' => $fee->fixed_minor]);
         }
@@ -136,7 +137,7 @@ class CatalogSchemaTest extends TestCase
         try {
             $plan->save();
         } finally {
-            Assert::same($plan->fresh()->price_cents, 900);
+            Assert::same($plan->fresh()?->price_cents, 900);
             $this->assertDatabaseCount('plan_prices', 1);
             $this->assertDatabaseHas('plan_prices', ['term_id' => $plan->id, 'amount_minor' => 900, 'closed_at' => null]);
         }
@@ -146,6 +147,7 @@ class CatalogSchemaTest extends TestCase
     public function test_a_card_minimum_cannot_exceed_its_maximum(): void
     {
         $this->seed(CardSeeder::class);
+        /** @var object{id:int,source_id:int} $plan */
         $plan = DB::table('card_plans')->firstOrFail();
 
         Expect::exception(UnexpectedValueException::class)->withMessageContaining('Минимальная сумма');
@@ -156,6 +158,7 @@ class CatalogSchemaTest extends TestCase
     public function test_a_zero_merchant_price_does_not_replace_the_current_price(): void
     {
         $this->seed();
+        /** @var object{id:int,offer_id:int,method:string,currency:string,source_id:int,amount_minor:int} $price */
         $price = DB::table('merchant_offer_prices')->whereNull('closed_at')->firstOrFail();
         $key = ['offer_id' => $price->offer_id, 'method' => $price->method, 'currency' => $price->currency];
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Services;
 
 use App\Parsers\Support\ServicePricing;
+use Dom\Element;
 
 final class GrokPricing extends ServicePricing
 {
@@ -20,12 +21,14 @@ final class GrokPricing extends ServicePricing
 
     protected function prices(string $snapshot): iterable
     {
+        /** @var Element $table */
         foreach ($this->document($snapshot)->querySelectorAll('table') as $table) {
             $columns = $table->querySelectorAll('thead th');
             if ($columns->item(1)?->textContent !== 'Monthly' || $columns->item(2)?->textContent !== 'Annual') {
                 continue;
             }
 
+            /** @var Element $row */
             foreach ($table->querySelectorAll('tbody tr') as $row) {
                 $cells = $row->querySelectorAll('td');
                 $name = $cells->item(0)?->textContent;

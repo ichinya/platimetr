@@ -8,9 +8,9 @@ namespace App\Domains\Merchants;
  * @phpstan-type Offer array{
  *     slug: string, title: string, service: string, category: string, plan: ?string,
  *     access: string, format: string, kycIncluded: bool, priceKop: ?int,
- *     quote: array{sbp: int, card?: int, crypto?: ?int, ...}|null,
+ *     quote: array{sbp: int, card?: int, crypto?: ?int, checkout?:bool, receipt?:bool, ...<string,mixed>}|null,
  *     available?: bool, stock?: int, days?: ?int, months?: ?int, baseTitle?: string,
- *     source?: string, variant?: string, ...
+ *     source?: string, variant?: string, label?:string, requirement?:?string, ...<string,mixed>
  * }
  */
 interface MerchantContract

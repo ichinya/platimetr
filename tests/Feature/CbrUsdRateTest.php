@@ -26,7 +26,7 @@ class CbrUsdRateTest extends TestCase
     {
         $this->withoutVite();
         Carbon::setTestNow(Carbon::parse('2026-12-18 21:15:00', 'UTC'));
-        $this->xml = file_get_contents(__DIR__.'/../Fixtures/cbr-usd.xml');
+        $this->xml = $this->fixture('cbr-usd.xml');
         Http::preventStrayRequests();
     }
 
@@ -43,11 +43,11 @@ class CbrUsdRateTest extends TestCase
             ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,37 ₽/$')
             ->assertDontSeeText('3,5%');
         $response = $this->page('/find')->assertOk();
-        $quote = $response->viewData('altynRate');
-        $rates = $response->viewData('exchangeRates');
-        Assert::same($quote['cbr_units'], 834458);
-        Assert::same($rates['SGD']['rub_ten_thousandths'], 641496);
-        Assert::same($rates['SEK']['rub_ten_thousandths'], 788485);
+        $quote = $response->altynRate();
+        $rates = $response->exchangeRates();
+        Assert::same($quote['cbr_units'], 834_458);
+        Assert::same($rates['SGD']['rub_ten_thousandths'], 641_496);
+        Assert::same($rates['SEK']['rub_ten_thousandths'], 788_485);
         Assert::same($rates['SEK']['nominal'], 10);
         Assert::array($quote)->doesNotHaveKeys('markup_percent');
         Assert::same($quote['kopecks'], 8637);
@@ -71,11 +71,11 @@ class CbrUsdRateTest extends TestCase
         Assert::null(DB::table('parser_runs')->latest('id')->value('snapshot'));
         $runner->check($parser, 'cli', str_replace('83,4458', '95,0000', $this->xml));
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-        Assert::same($card->rateEstimate()['effective_on'], '19.12.2026');
-        Assert::same($card->rateEstimate()['kopecks'], 8637);
+        Assert::same($card->rateEstimate()['effective_on'] ?? null, '19.12.2026');
+        Assert::same($card->rateEstimate()['kopecks'] ?? null, 8637);
         $this->travel(2)->days();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
-        Assert::same($card->rateEstimate()['kopecks'], 8621);
+        Assert::same($card->rateEstimate()['kopecks'] ?? null, 8621);
     }
 
     #[Test]

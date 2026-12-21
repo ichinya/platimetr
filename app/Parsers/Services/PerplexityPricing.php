@@ -16,9 +16,9 @@ final class PerplexityPricing extends ManualPricing
 
     protected const array PLANS = [
         'standard' => ['name' => 'Standard', 'period' => 'бессрочно', 'price_cents' => 0],
-        'pro' => ['name' => 'Pro', 'period' => 'месяц', 'price_cents' => 2000],
-        'pro-1y' => ['name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 20000],
-        'max' => ['name' => 'Max', 'period' => 'месяц', 'price_cents' => 20000],
-        'max-1y' => ['name' => 'Max (год)', 'period' => 'год', 'price_cents' => 200000],
+        'pro' => ['name' => 'Pro', 'period' => 'месяц', 'price_cents' => 2_000],
+        'pro-1y' => ['name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 20_000],
+        'max' => ['name' => 'Max', 'period' => 'месяц', 'price_cents' => 20_000],
+        'max-1y' => ['name' => 'Max (год)', 'period' => 'год', 'price_cents' => 200_000],
     ];
 }

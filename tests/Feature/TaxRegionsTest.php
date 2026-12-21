@@ -26,7 +26,7 @@ class TaxRegionsTest extends TestCase
     {
         return [
             'negative' => [-0.001],
-            'above 100 before rounding' => [100.00001],
+            'above 100 before rounding' => [100.000_01],
             'non-numeric' => ['unknown'],
         ];
     }

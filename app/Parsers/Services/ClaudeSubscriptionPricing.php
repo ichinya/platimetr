@@ -6,7 +6,6 @@ namespace App\Parsers\Services;
 
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasHtmlFallback;
-use Dom\HTMLDocument;
 use UnexpectedValueException;
 
 final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
@@ -67,15 +66,14 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
     public function parse(string $snapshot): array
     {
         $data = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
-        if (($data['country'] ?? null) !== 'US' || ($data['currency'] ?? null) !== 'USD'
-            || ($data['tax_display']['show_included'] ?? null) !== false) {
+        if ([$data['country'] ?? null, $data['currency'] ?? null, $data['tax_display']['show_included'] ?? null] !== ['US', 'USD', false]) {
             throw new UnexpectedValueException('Ожидались базовые цены Claude для США в USD без налога.');
         }
 
         $amounts = [];
         foreach (self::PLANS as $key => [, $interval]) {
             $plan = $data['plans'][$key] ?? null;
-            if (($plan['interval'] ?? null) !== $interval || ($plan['currency'] ?? null) !== 'USD') {
+            if ([$plan['interval'] ?? null, $plan['currency'] ?? null] !== [$interval, 'USD']) {
                 throw new UnexpectedValueException("Проверьте наличие, валюту и период тарифа Claude {$key}.");
             }
 
@@ -88,24 +86,7 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
     /** @return array<string, array<string, int|string>> */
     public function parseFallback(string $html): array
     {
-        $document = HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
-        $amounts = [];
-        foreach ($document->querySelectorAll('[data-plan]') as $element) {
-            $key = $element->getAttribute('data-plan');
-            $field = $element->getAttribute('data-plan-field') ?? 'amount';
-            if (! isset(self::PLANS[$key]) || $field === 'amount_per_month') {
-                continue;
-            }
-
-            if (isset($amounts[$key]) || ! in_array($field, ['amount', 'amount_total'], true)
-                || ! preg_match('/^\$(\d{1,8})(?:\.(\d{1,2}))?$/D', trim($element->textContent), $parts)) {
-                throw new UnexpectedValueException("Неоднозначная цена на странице Claude для {$key}.");
-            }
-
-            $amounts[$key] = (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
-        }
-
-        return $this->variants($amounts);
+        return $this->variants(ClaudePricingPage::amounts($html, self::PLANS));
     }
 
     /**
@@ -116,8 +97,8 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
     {
         $variants = [];
         foreach (self::PLANS as $key => [$variant, $interval]) {
-            $amount = $amounts[$key] ?? null;
-            if (! is_int($amount) || $amount <= 0 || $amount > 9999999999) {
+            $amount = $amounts[$key];
+            if (! is_int($amount) || $amount <= 0 || $amount > 9_999_999_999) {
                 throw new UnexpectedValueException("Нет корректной цены Claude для {$key}.");
             }
 

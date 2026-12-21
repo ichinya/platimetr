@@ -17,6 +17,7 @@ use MoonShine\Support\ListOf;
 /** @extends ModelResource<Product, ProductIndexPage, ProductFormPage, ProductDetailPage> */
 final class ProductResource extends ModelResource
 {
+    /** @var literal-string */
     private const string USAGE = <<<'SQL'
         products.id IN (
             SELECT product_id FROM product_plans
@@ -54,7 +55,7 @@ final class ProductResource extends ModelResource
     protected function isCan(Ability $ability): bool
     {
         if ($ability === Ability::DELETE && ($item = $this->getItem())) {
-            if ($item->in_use ?? Product::whereKey($item->getKey())->whereRaw(self::USAGE)->exists()) {
+            if ($item->getAttribute('in_use') ?? Product::whereKey($item->getKey())->whereRaw(self::USAGE)->exists()) {
                 return false;
             }
         }

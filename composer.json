@@ -15,10 +15,12 @@
         "moonshine/moonshine": "^5.1",
         "ext-dom": "*",
         "ext-libxml": "*",
-        "ext-pdo_mysql": "*"
+        "ext-pdo_mysql": "*",
+        "ext-simplexml": "*"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
+        "ichinya/laramago": "^0.1.10",
         "ichinya/laratesto": "^0.9.2",
         "laravel/boost": "^2.11",
         "laravel/pail": "^1.2.5",
@@ -52,6 +54,12 @@
         "dev": [
             "Composer\\Config::disableProcessTimeout",
             "@php artisan dev"
+        ],
+        "lint": "@php vendor/bin/mago lint",
+        "analyze": "@php vendor/bin/mago analyze",
+        "check": [
+            "@lint",
+            "@analyze"
         ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",
@@ -90,7 +98,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "ichinya/laramago": true
         }
     },
     "minimum-stability": "stable",

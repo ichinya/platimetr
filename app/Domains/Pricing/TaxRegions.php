@@ -14,6 +14,7 @@ final class TaxRegions
     /** @return list<array{code:string,slug:string,name:string,currency:string,rate?:int|float|null,aliases?:list<string>}> */
     public static function all(): array
     {
+        /** @var list<array{code:string,slug:string,name:string,currency:string,rate?:int|float|null,aliases?:list<string>}> */
         return File::json(resource_path('js/pricing/tax-regions.json'), JSON_THROW_ON_ERROR);
     }
 
@@ -28,7 +29,7 @@ final class TaxRegions
         });
     }
 
-    /** @param array{code:string,slug:string,name:string,currency:string,rate?:int|float|null} $region */
+    /** @param array{code:string,slug:string,name:string,currency:string,rate?:mixed,...} $region */
     private function syncRegion(array $region, int $sourceId): void
     {
         Currency::validate($region['currency']);

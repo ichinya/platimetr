@@ -26,7 +26,7 @@ final class Parsers extends Page
         $registry = app(ParserRegistry::class);
         $parsers = $registry->all();
         $groups = $registry->byService();
-        $products = Product::whereIn('slug', array_keys($groups))
+        $products = Product::query()->whereIn('slug', array_keys($groups))
             ->get(['id', 'slug', 'name'])->keyBy('slug');
 
         $summary = DB::table('parser_runs')
@@ -48,6 +48,11 @@ final class Parsers extends Page
             ->simplePaginate(10, ['status', 'origin', 'checked_at', 'record_count', 'changed_keys', 'error', 'source_url', 'reference_url', 'fallback_reason', 'catalog_sync'])
             ->withQueryString();
 
+        $plans = moonshine()->getResources()->findByClass(ProductPlanResource::class);
+        if (! $plans instanceof ProductPlanResource) {
+            throw new \LogicException('Ресурс тарифов не зарегистрирован.');
+        }
+
         return [
             FlexibleRender::make(view('moonshine.parsers', [
                 'groups' => $groups,
@@ -55,7 +60,7 @@ final class Parsers extends Page
                 'warnings' => $registry->errors(),
                 'products' => $products,
                 'productResource' => moonshine()->getResources()->findByClass(ProductResource::class),
-                'plansUrl' => moonshine()->getResources()->findByClass(ProductPlanResource::class)->getIndexPageUrl(),
+                'plansUrl' => $plans->getIndexPageUrl(),
                 'summary' => $summary,
                 'lastRuns' => $lastRuns,
                 'selected' => $selected,

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Parsers\Services;
 
 use App\Parsers\Contracts\CatalogParser;
-use App\Parsers\Rates\CbrUsdRate;
 use UnexpectedValueException;
 
 final class SunoUsagePlans implements CatalogParser
@@ -13,6 +12,8 @@ final class SunoUsagePlans implements CatalogParser
     public const SOURCE = 'https://suno.com/a/api/billing/usage-plans';
 
     private const PLAN_CODES = ['free' => 'free', 'pro' => 'pro', 'premier' => 'premier', 'artist' => 'platinum'];
+
+    private const array PERIODS = ['month' => 'P1M', 'year' => 'P1Y', 'free' => null];
 
     public function key(): string
     {
@@ -66,70 +67,31 @@ final class SunoUsagePlans implements CatalogParser
 
         $variants = [];
         foreach ($plans as $plan) {
+            if (! is_array($plan)) {
+                throw new UnexpectedValueException('Некорректный тариф Suno.');
+            }
             $key = $plan['plan_key'] ?? null;
             if (! is_string($key) || ! isset(self::PLAN_CODES[$key])) {
                 throw new UnexpectedValueException('Новый или неизвестный тариф Suno требует проверки.');
             }
 
             $code = self::PLAN_CODES[$key];
-            $prices = $plan['prices'] ?? null;
-            if (! is_array($prices) || ! array_is_list($prices)) {
-                throw new UnexpectedValueException("Нет списка цен для {$code}.");
-            }
-
-            $byCurrency = [];
-            foreach ($prices as $price) {
-                $currency = $price['currency'] ?? null;
-                if (! is_string($currency) || ! isset(CbrUsdRate::CURRENCIES[$currency])) {
-                    continue;
-                }
-
-                $period = $price['period_type'] ?? null;
-                if (! in_array($period, ['month', 'year'], true) || isset($byCurrency[$currency][$period])) {
-                    throw new UnexpectedValueException("Неоднозначный период оплаты для {$code} в {$currency}.");
-                }
-                $amount = $this->cents($price['price'] ?? null);
-                if ($amount === 0) {
-                    throw new UnexpectedValueException("Нулевая цена для {$code} в {$currency}.");
-                }
-                $byCurrency[$currency][$period] = $amount;
-            }
-
-            $usd = $byCurrency['USD'] ?? [];
+            $byCurrency = SunoRegionalPrices::byCurrency($plan['prices'] ?? null, $code);
+            $usd = SunoUsdPrices::verify($plan, $key, $code, $byCurrency['USD'] ?? []);
             unset($byCurrency['USD']);
-            $month = $this->cents($plan['monthly_price_usd'] ?? null);
-            $year = $this->cents($plan['annual_price_usd'] ?? null);
-            if ($key === 'free') {
-                if ($month !== 0 || $year !== 0 || $prices !== []) {
-                    throw new UnexpectedValueException('Изменились условия бесплатного тарифа Suno.');
-                }
-                $usd = ['free' => 0];
-            } elseif ($month === 0 || $year === 0 || ($usd['month'] ?? null) !== $month || ($usd['year'] ?? null) !== $year) {
-                throw new UnexpectedValueException("Отсутствуют или расходятся цены USD для {$code}.");
-            }
-
             foreach ($usd as $period => $cents) {
                 $variant = "suno.{$code}.{$period}";
                 if (isset($variants[$variant])) {
                     throw new UnexpectedValueException("Повтор варианта {$variant}.");
                 }
 
-                $regional = [];
-                foreach ($byCurrency as $currency => $amounts) {
-                    if (isset($amounts[$period])) {
-                        $regional[$currency] = $amounts[$period];
-                    }
-                }
+                $regional = SunoRegionalPrices::forPeriod($byCurrency, $period);
                 $variants[$variant] = [
                     'source_key' => $key,
                     'amount_minor' => $cents,
                     'currency' => 'USD',
                     'regional_prices' => $regional ?: null,
-                    'period' => match ($period) {
-                        'month' => 'P1M',
-                        'year' => 'P1Y',
-                        'free' => null,
-                    },
+                    'period' => self::PERIODS[$period],
                     'tax_behavior' => $key === 'free' ? 'not_applicable' : 'checkout',
                 ];
             }
@@ -142,15 +104,5 @@ final class SunoUsagePlans implements CatalogParser
         ksort($variants);
 
         return $variants;
-    }
-
-    private function cents(mixed $value): int
-    {
-        if ((! is_int($value) && ! is_float($value)) || ! is_finite($value)
-            || ! preg_match('/^(\d{1,8})(?:\.(\d{1,2}))?$/D', json_encode($value, JSON_THROW_ON_ERROR), $parts)) {
-            throw new UnexpectedValueException('Некорректная цена Suno.');
-        }
-
-        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
     }
 }

@@ -45,16 +45,8 @@ final class KimiPricing extends ServicePricing implements HasJsonRequest
             if (($item['type'] ?? null) !== 'GOODS_TYPE_SUBSCRIPTION' || ($item['useRegion'] ?? null) !== 'REGION_OVERSEA') {
                 continue;
             }
-            $cycle = $item['billingCycle'] ?? [];
-            if (($cycle['duration'] ?? null) !== 1 || ! is_string($item['title'] ?? null) || ! is_array($item['amounts'] ?? null)) {
-                throw new UnexpectedValueException('Изменились условия или период подписки Kimi.');
-            }
-            $period = match ($cycle['timeUnit'] ?? null) {
-                'TIME_UNIT_MONTH' => $item['title'] === 'Free' ? 'free' : 'month',
-                'TIME_UNIT_YEAR' => 'year',
-                default => throw new UnexpectedValueException('Неизвестный период Kimi.'),
-            };
-            foreach ($item['amounts'] as $amount) {
+            [$title,$period,$amounts] = KimiSubscription::read($item);
+            foreach ($amounts as $amount) {
                 if (($amount['currency'] ?? null) !== 'USD') {
                     continue;
                 }
@@ -62,7 +54,7 @@ final class KimiPricing extends ServicePricing implements HasJsonRequest
                 if ((! is_int($price) && ! is_string($price)) || ! preg_match('/^\d{1,8}$/D', (string) $price)) {
                     throw new UnexpectedValueException('Некорректная цена подписки Kimi.');
                 }
-                yield [$item['title'], $period, (int) $price];
+                yield [$title, $period, (int) $price];
             }
         }
     }

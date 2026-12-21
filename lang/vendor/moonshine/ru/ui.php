@@ -48,6 +48,7 @@ return [
         'logout' => 'Выйти',
         'username' => 'Электронная почта',
         'email' => 'Электронная почта',
+        /** @mago-expect lint:no-literal-password Перевод интерфейса. */
         'password' => 'Пароль',
     ],
     'resource' => [
@@ -55,7 +56,9 @@ return [
         'role' => 'Роль',
         'name' => 'Имя',
         'email' => 'Электронная почта',
+        /** @mago-expect lint:no-literal-password Перевод интерфейса. */
         'password' => 'Пароль',
+        /** @mago-expect lint:no-literal-password Перевод интерфейса. */
         'repeat_password' => 'Повторите пароль',
         'avatar' => 'Аватар',
         'created_at' => 'Создан',
@@ -63,6 +66,7 @@ return [
         'role_title' => 'Роли',
         'role_name' => 'Название',
         'main_information' => 'Основная информация',
+        /** @mago-expect lint:no-literal-password Перевод интерфейса. */
         'change_password' => 'Сменить пароль',
         'queued' => 'В очереди',
     ],

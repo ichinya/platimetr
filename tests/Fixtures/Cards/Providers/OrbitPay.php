@@ -36,8 +36,10 @@ final class OrbitPay extends CardProvider
     {
         $json = DB::table('parser_runs')->where('parser_key', 'orbit-pay.terms')
             ->whereNotNull('source_url')->whereNotNull('snapshot')->latest('id')->value('snapshot');
-        if ($json !== null) {
+        if (is_string($json)) {
+            /** @var object{id:int,source_id:int} $plan */
             $plan = DB::table('card_plans')->where('slug', 'orbit-pay-basic')->sole();
+            /** @var array{issue:array{kopecks:int}} $terms */
             $terms = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
             $writer->fee($plan->id, $plan->source_id, 'issue', 'RUB', $terms['issue']['kopecks']);
         }

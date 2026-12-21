@@ -31,21 +31,21 @@ class BolotoStoreTest extends TestCase
     #[Test]
     public function test_the_store_shows_the_screenshot_prices_and_availability(): void
     {
-        $catalog = $this->page('/tools')->assertOk()->viewData('merchants')['boloto'];
+        $catalog = $this->page('/tools')->assertOk()->merchants()['boloto'];
         $this->page('/find')->assertOk()->assertViewHas('merchants', static fn (array $merchants): bool => ! isset($merchants['boloto']));
         $items = collect($catalog['items']);
         Assert::same($catalog['date'], '20.12.2026');
         Assert::count($items, 31);
         Assert::count($items->pluck('category')->unique(), 9);
         Assert::count($items->where('stock', '>', 0), 31);
-        Assert::same($items->firstWhere('title', 'Gemini Pro')['priceKop'], 199000);
-        Assert::same($items->firstWhere('title', 'ChatGPT Plus FW')['stock'], 61);
-        Assert::same($items->firstWhere('title', 'ChatGPT Business Invite')['stock'], 711);
+        Assert::same($items->firstOrFail('title', 'Gemini Pro')['priceKop'], 199_000);
+        Assert::same($items->firstOrFail('title', 'ChatGPT Plus FW')['stock'], 61);
+        Assert::same($items->firstOrFail('title', 'ChatGPT Business Invite')['stock'], 711);
         Assert::null($items->firstWhere('title', 'Claude Max 5x'));
         $snapshot = collect((new BolotoStore)->catalog()['items']);
         Assert::count($snapshot, 41);
-        Assert::null($snapshot->firstWhere('title', 'Claude Max 5x')['priceKop']);
-        Assert::same($snapshot->firstWhere('title', 'Claude Max 5x')['stock'], 0);
+        Assert::null($snapshot->firstOrFail('title', 'Claude Max 5x')['priceKop']);
+        Assert::same($snapshot->firstOrFail('title', 'Claude Max 5x')['stock'], 0);
         Http::assertNothingSent();
     }
 
@@ -53,11 +53,11 @@ class BolotoStoreTest extends TestCase
     public function test_the_picker_only_receives_exact_matches_to_published_monthly_plans(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
-        $catalog = $this->page('/find/chatgpt/pro')->assertOk()->viewData('merchants')['boloto'];
+        $catalog = $this->page('/find/chatgpt/pro')->assertOk()->merchants()['boloto'];
         Assert::count($catalog['items'], 5);
         Assert::same(array_unique(array_column($catalog['items'], 'category')), ['ChatGPT']);
-        Assert::same(collect($catalog['items'])->firstWhere('plan', 'Plus')['title'], 'ChatGPT Plus');
-        ProductPlan::whereName('Plus')->update(['is_published' => false]);
+        Assert::same(collect($catalog['items'])->firstOrFail('plan', 'Plus')['title'], 'ChatGPT Plus');
+        ProductPlan::query()->where('name', 'Plus')->update(['is_published' => false]);
         $this->page('/find/chatgpt/pro')->assertDontSee('ChatGPT Plus')->assertDontSee('Suno Pro');
         $this->page('/find/suno/pro')->assertSee('Suno Pro')->assertDontSee('ChatGPT Pro 200/X20');
         $this->page('/find/claude/max')->assertDontSee('Готовый аккаунт');
@@ -77,7 +77,7 @@ class BolotoStoreTest extends TestCase
         ];
         $records = array_values((new BolotoStore)->parse(json_encode($buttons, JSON_THROW_ON_ERROR)));
         Assert::same($records, [
-            ['category' => 'Suno', 'title' => 'Suno Pro', 'priceKop' => 125050, 'stock' => 9],
+            ['category' => 'Suno', 'title' => 'Suno Pro', 'priceKop' => 125_050, 'stock' => 9],
             ['category' => 'Claude', 'title' => 'Claude Pro', 'priceKop' => null, 'stock' => 0],
         ]);
     }
@@ -99,7 +99,7 @@ class BolotoStoreTest extends TestCase
         $this->post(self::CHECK)->assertRedirect();
         Assert::same(DB::table('parser_runs')
             ->where('origin', 'admin')->orderBy('id')->pluck('status')->all(), ['baseline', 'unchanged', 'failed', 'failed']);
-        Assert::same(collect($this->page('/tools')->viewData('merchants')['boloto']['items'])->firstWhere('title', 'Gemini Pro')['priceKop'], 209000);
+        Assert::same(collect($this->page('/tools')->merchants()['boloto']['items'])->firstOrFail('title', 'Gemini Pro')['priceKop'], 209_000);
         $this->assertDatabaseCount('product_plans', 0);
         $this->assertDatabaseMissing('parser_runs', ['source_url' => $parser->sourceUrl()]);
         Http::assertNothingSent();

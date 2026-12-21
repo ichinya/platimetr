@@ -17,7 +17,7 @@ final class RestoreProxyHost
     {
         if ($request->isFromTrustedProxy() && $request->isSecure()
             && in_array($request->getHost(), ['127.0.0.1', '[::1]', 'localhost'], true)) {
-            $origin = parse_url(config('app.url'));
+            $origin = parse_url((string) config('app.url'));
 
             if (($origin['scheme'] ?? null) === 'https' && isset($origin['host'])) {
                 $port = isset($origin['port']) ? ':'.$origin['port'] : '';

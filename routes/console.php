@@ -14,7 +14,8 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Artisan::command('parsers:check {key} {snapshot?} {reference? : Файл для сверки цен}', function (ParserRegistry $registry, ParserRunner $runner): int {
-    $parser = $registry->find($this->argument('key'));
+    $key = $this->argument('key');
+    $parser = is_string($key) ? $registry->find($key) : null;
     if ($parser === null) {
         $this->error('Парсер не найден. Доступные ключи: '.implode(', ', array_keys($registry->all())));
 
@@ -23,16 +24,19 @@ Artisan::command('parsers:check {key} {snapshot?} {reference? : Файл для 
 
     $files = ['snapshot' => null, 'reference' => null];
     foreach (array_keys($files) as $argument) {
-        if ($this->argument($argument) === null) {
+        $file = $this->argument($argument);
+        if (! is_string($file)) {
             continue;
         }
 
-        $path = realpath($this->argument($argument));
-        if ($path === false || ! is_file($path) || ! is_readable($path) || ($files[$argument] = file_get_contents($path)) === false) {
+        $path = realpath($file);
+        $contents = $path !== false && is_file($path) && is_readable($path) ? file_get_contents($path) : false;
+        if ($contents === false) {
             $this->error('Укажите доступный локальный файл с данными.');
 
             return 1;
         }
+        $files[$argument] = $contents;
     }
 
     if ($files['snapshot'] !== null && ($parser instanceof HasPricingReference) !== ($files['reference'] !== null)) {
@@ -60,7 +64,7 @@ Artisan::command('parsers:check {key} {snapshot?} {reference? : Файл для 
 
 Artisan::command('parsers:sync {key?}', function (ParserRegistry $registry, ParserRunner $runner): int {
     $key = $this->argument('key');
-    $parsers = $key === null ? $registry->all() : [$key => $registry->find($key)];
+    $parsers = ! is_string($key) ? $registry->all() : [$key => $registry->find($key)];
     $failed = false;
     foreach ($parsers as $key => $parser) {
         if (! $parser instanceof CatalogParser) {

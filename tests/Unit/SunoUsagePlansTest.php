@@ -12,7 +12,7 @@ use UnexpectedValueException;
 
 class SunoUsagePlansTest
 {
-    /** @return array{plans: list<array<string, mixed>>} */
+    /** @return array{plans: list<array{plan_key:string,monthly_price_usd:float|int,annual_price_usd:int,prices:list<array{currency:string,period_type:string,price:float|int}>}>} */
     private function snapshot(): array
     {
         $plans = [];
@@ -44,7 +44,7 @@ class SunoUsagePlansTest
         Assert::same($variants['suno.pro.month']['regional_prices'], ['EUR' => 900]);
         Assert::null($variants['suno.pro.year']['regional_prices']);
         Assert::same($variants['suno.pro.year']['amount_minor'], 9600);
-        Assert::same($variants['suno.platinum.year']['amount_minor'], 120000);
+        Assert::same($variants['suno.platinum.year']['amount_minor'], 120_000);
         Assert::same($variants['suno.platinum.year']['period'], 'P1Y');
         Assert::same($variants['suno.platinum.month']['source_key'], 'artist');
         Assert::same($variants['suno.platinum.month']['tax_behavior'], 'checkout');

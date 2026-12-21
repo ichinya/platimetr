@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\Services;
 
+use Illuminate\Support\Str;
+
 final class Kimi
 {
     public const array LEGACY_NAMES = [
@@ -32,5 +34,10 @@ final class Kimi
         }
 
         return null;
+    }
+
+    public static function legacyName(string $name): ?string
+    {
+        return self::LEGACY_NAMES[Str::chopEnd($name, ' (год)')] ?? null;
     }
 }

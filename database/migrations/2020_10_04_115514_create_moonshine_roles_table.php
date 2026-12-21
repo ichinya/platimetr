@@ -19,11 +19,12 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        $timestamp = date('Y-m-d H:i:s');
         DB::table('moonshine_user_roles')->insert([
             'id' => MoonshineUserRole::DEFAULT_ROLE_ID,
             'name' => 'Администратор',
-            'created_at' => now(),
-            'updated_at' => now(),
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
         ]);
     }
 

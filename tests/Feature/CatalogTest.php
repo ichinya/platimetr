@@ -52,7 +52,7 @@ class CatalogTest extends TestCase
 
         $response = $this->withoutVite()->page('/find')->assertOk()
             ->assertDontSee('Secret')->assertDontSee('Invisible')->assertDontSee('private memo');
-        $products = $response->viewData('products');
+        $products = $response->products();
         Assert::count($products, 1);
         Assert::same($products[0]['aliases'], 'чай');
         Assert::same($products[0]['plans']->pluck('amount')->all(), ['10.09', null]);
@@ -63,8 +63,8 @@ class CatalogTest extends TestCase
     public function test_legacy_claude_invoice_is_only_a_source_after_reseeding(): void
     {
         $this->seed(ExamplePlanSeeder::class);
-        $claude = Product::where('slug', 'claude')->firstOrFail();
-        $source = Source::where('name', 'Снимок счёта Claude Max 5×')->firstOrFail();
+        $claude = Product::query()->where('slug', 'claude')->firstOrFail();
+        $source = Source::query()->where('name', 'Снимок счёта Claude Max 5×')->firstOrFail();
         $max = $claude->plans()->where('slug', 'max')->firstOrFail();
 
         $this->seed(ExamplePlanSeeder::class);
@@ -72,18 +72,18 @@ class CatalogTest extends TestCase
         $this->assertDatabaseMissing('plan_terms', ['source_id' => $source->id]);
         $this->assertModelExists($source);
         Assert::same($claude->plans()->count(), 1);
-        Assert::same($max->refresh()->price_cents, 10000);
+        Assert::same($max->refresh()->price_cents, 10_000);
     }
 
     #[Test]
     public function test_reseeding_preserves_edited_tariffs(): void
     {
         $this->seed(ExamplePlanSeeder::class);
-        $plan = ProductPlan::whereName('Pro')->firstOrFail();
+        $plan = ProductPlan::query()->where('name', 'Pro')->firstOrFail();
         $plan->update(['price_usd' => '12.30']);
         $this->seed(ExamplePlanSeeder::class);
 
-        Assert::same($plan->fresh()->price_cents, 1230);
+        Assert::same($plan->fresh()?->price_cents, 1230);
         $this->assertDatabaseCount('product_plans', 2);
         $this->assertDatabaseCount('faqs', 4);
     }
@@ -92,10 +92,10 @@ class CatalogTest extends TestCase
     public function test_payment_examples_use_distinct_monthly_plans_and_preserve_admin_edits(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
-        $chatgpt = Product::where('slug', 'chatgpt')->firstOrFail();
-        $suno = Product::where('slug', 'suno')->firstOrFail();
-        Assert::same($chatgpt->plans()->where('name', 'Pro 200')->firstOrFail()->price_cents, 20000);
-        Assert::same($suno->plans()->where('name', 'Platinum')->firstOrFail()->price_cents, 12000);
+        $chatgpt = Product::query()->where('slug', 'chatgpt')->firstOrFail();
+        $suno = Product::query()->where('slug', 'suno')->firstOrFail();
+        Assert::same($chatgpt->plans()->where('name', 'Pro 200')->firstOrFail()->price_cents, 20_000);
+        Assert::same($suno->plans()->where('name', 'Platinum')->firstOrFail()->price_cents, 12_000);
         $chatgpt->plans()->where('name', 'Plus')->update(['is_published' => false, 'price_cents' => 1900]);
         $this->seed(PaymentExampleSeeder::class);
 

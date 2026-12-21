@@ -13,6 +13,11 @@ abstract class ManualPricing implements CatalogParser, LocalParser
 {
     use HasPricingSource;
 
+    /** @var array<string,array{name:string,period:string,price_cents:int,note?:string}> */
+    protected const array PLANS = [];
+
+    public const string VERIFIED_ON = '';
+
     public function catalogPlanName(string $variant): string
     {
         return static::PLANS[$variant]['name'] ?? throw new UnexpectedValueException('Неизвестный тариф '.static::SERVICE.'.');
@@ -58,6 +63,7 @@ abstract class ManualPricing implements CatalogParser, LocalParser
             throw new UnexpectedValueException('Проверьте дату и полный список тарифов '.static::SERVICE.'.');
         }
 
+        /** @var array{url:string,verified_on:string,plans:list<array{slug:string,name:string,period:string,price_cents:int,note?:?string}>} $data */
         $records = [];
         foreach ($data['plans'] as $row) {
             $slug = $row['slug'];

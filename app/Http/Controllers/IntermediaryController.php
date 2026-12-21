@@ -7,15 +7,13 @@ namespace App\Http\Controllers;
 use App\Domains\Merchants\MerchantCatalog;
 use App\Domains\Merchants\MerchantContract;
 use App\Domains\Merchants\MerchantRegistry;
-use App\Domains\Merchants\MerchantService;
 use App\Domains\Merchants\OfferType;
-use App\Models\Product;
 use App\Parsers\Merchants\BolotoStore;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
-class IntermediaryController extends Controller
+final class IntermediaryController extends Controller
 {
     public function __construct(
         private readonly MerchantRegistry $registry,
@@ -60,29 +58,12 @@ class IntermediaryController extends Controller
         abort_if($item === null, 404);
 
         $items = collect($catalog['items'])->whereNotNull('quote');
-        $variants = $items->where('service', 'chatgpt')->whereInStrict('plan', ['Pro 100', 'Pro 200', 'Pro 500'])
-            ->sortBy('plan');
-        $product = $item['productId'] === null ? null : Product::where('is_published', true)->find($item['productId']);
-        $link = $item['plan'] === null ? null : collect($item['links'])->firstWhere('productId', '===', $item['productId']);
-        $terms = collect();
-        if (isset($item['months'])) {
-            $terms = $items->whereStrict('service', $item['service'])->whereNotNull('months')
-                ->whereStrict($item['planId'] === null ? 'plan' : 'planId', $item['planId'] ?? $item['plan'])
-                ->sortBy('months')->values();
-        }
-        $comparison = isset($link['planPath']) ? url($link['planPath']) : null;
-        $annual = isset($link['annualPath']) ? url($link['annualPath']) : null;
 
+        /** @var View */
         return view()->first(["intermediaries.offers.{$shop}", 'intermediaries.offer'], [
             'shop' => $shop, 'name' => $provider->name(),
             'item' => $item,
-            'terms' => $terms,
-            'annual' => $annual,
-            'monthly' => $comparison,
-            'variants' => $variants->contains('slug', $offer) ? $variants : [],
-            'product' => $product,
-            'serviceKind' => $product && $item['quote'] ? MerchantService::forOffer($item) : null,
-            'comparison' => ($item['months'] ?? null) === 12 && $annual ? $annual : $comparison,
+            ...OfferComparison::forOffer($item, $items),
             'date' => $catalog['date'],
             'fees' => $catalog['fees'] ?? null,
             'source' => $catalog['source'],

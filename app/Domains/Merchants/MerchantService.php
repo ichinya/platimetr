@@ -10,7 +10,7 @@ enum MerchantService: string
     case Kyc = 'kyc';
     case VerifiedAccount = 'account-kyc';
 
-    /** @param  array{access: string, kycIncluded: bool}  $offer */
+    /** @param  array{access: string, kycIncluded: bool,...}  $offer */
     public static function forOffer(array $offer): ?self
     {
         return match (OfferType::from($offer['access'])) {

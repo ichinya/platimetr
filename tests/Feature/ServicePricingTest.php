@@ -38,12 +38,12 @@ class ServicePricingTest extends TestCase
     public static function prices(): array
     {
         return [
-            'gemini' => [6, 'gemini.ultra-20x.month', 19999, 'Ultra 20x', 'ultra-20x'],
-            'runway' => [7, 'runway.standard.year', 14400, 'Standard (год)', 'standard-1y'],
+            'gemini' => [6, 'gemini.ultra-20x.month', 19_999, 'Ultra 20x', 'ultra-20x'],
+            'runway' => [7, 'runway.standard.year', 14_400, 'Standard (год)', 'standard-1y'],
             'opencode' => [2, 'opencode.go-plus.month', 4000, 'Go Plus', 'go-plus'],
-            'grok' => [9, 'grok.super.year', 100000, 'Super (год)', 'super-1y'],
-            'cursor' => [9, 'cursor.ultra.year', 200000, 'Ultra (год)', 'ultra-1y'],
-            'kimi' => [9, 'kimi.pro.year', 37200, 'Pro (год)', 'pro-1y'],
+            'grok' => [9, 'grok.super.year', 100_000, 'Super (год)', 'super-1y'],
+            'cursor' => [9, 'cursor.ultra.year', 200_000, 'Ultra (год)', 'ultra-1y'],
+            'kimi' => [9, 'kimi.pro.year', 37_200, 'Pro (год)', 'pro-1y'],
             'muse-ai' => [2, 'muse-ai.power.month', 2000, 'Power', 'power'],
         ];
     }
@@ -57,25 +57,25 @@ class ServicePricingTest extends TestCase
         $parser = app(ParserRegistry::class)->find($service.'.pricing');
         Assert::instanceOf($parser, ServicePricing::class);
         Assert::same($parser->productSlug(), $service);
-        $fixture = file_get_contents(__DIR__.'/../Fixtures/pricing-'.$service.($service === 'kimi' ? '.json' : '.html'));
+        $fixture = $this->fixture('pricing-'.$service.($service === 'kimi' ? '.json' : '.html'));
         Http::fakeSequence($parser->sourceUrl())->push($fixture)->push($fixture)->push('<html>Unavailable</html>');
         if ($service === 'gemini') {
-            $reference = file_get_contents(__DIR__.'/../Fixtures/pricing-google-one.html');
+            $reference = $this->fixture('pricing-google-one.html');
             Http::fakeSequence(GeminiPricing::REFERENCE)->push($reference)->push($reference);
         }
         $runner = app(ParserRunner::class);
         $result = $runner->check($parser, 'schedule');
         Assert::same($result['status'], 'baseline');
-        Assert::false($result['sync']['error']);
+        Assert::false($result['sync']['error'] ?? null);
         Assert::count($result['records'], $count);
         Assert::same($result['records'][$key]['amount_minor'], $cents);
         Assert::same($result['records'][$key]['currency'], 'USD');
         Assert::same($parser->catalogPlanName($key), $title);
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-        Assert::same(Product::where('slug', $service)->firstOrFail()->plans()->where('channel', 'feed')->count(), $count);
+        Assert::same(Product::query()->where('slug', $service)->firstOrFail()->plans()->where('channel', 'feed')->count(), $count);
         $this->assertDatabaseHas('plan_terms', [
-            'product_id' => Product::where('slug', $service)->value('id'), 'price_cents' => $cents, 'slug' => $path, 'is_published' => true,
+            'product_id' => Product::query()->where('slug', $service)->value('id'), 'price_cents' => $cents, 'slug' => $path, 'is_published' => true,
         ]);
         $this->page('/find/'.$service)->assertOk()->assertViewIs('plans')
             ->assertViewHas('services')->assertSee('/find/'.$service.'/'.$path);
@@ -95,8 +95,8 @@ class ServicePricingTest extends TestCase
     public function test_kimi_shows_legacy_names_beside_current_prices_without_creating_extra_plans(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
-        Http::fakeSequence(KimiPricing::SOURCE)->push(file_get_contents(__DIR__.'/../Fixtures/pricing-kimi.json'));
-        Assert::false(app(ParserRunner::class)->check(new KimiPricing, 'schedule')['sync']['error']);
+        Http::fakeSequence(KimiPricing::SOURCE)->push($this->fixture('pricing-kimi.json'));
+        Assert::false(app(ParserRunner::class)->check(new KimiPricing, 'schedule')['sync']['error'] ?? null);
 
         $this->page('/find/kimi')->assertOk()->assertSeeTextInOrder([
             'На месяц', 'Plus', 'Kimi MODERATO', '$19', 'Pro', 'Kimi ALLEGRETTO', '$39',
@@ -104,7 +104,7 @@ class ServicePricingTest extends TestCase
             'На год', 'Plus', 'Kimi MODERATO', '$180', 'Pro', 'Kimi ALLEGRETTO', '$372',
             'Max', 'Kimi ALLEGRO', '$948', 'Ultra', 'Kimi VIVACE', '$1 908',
         ])->assertSeeText('недельный лимит Kimi Code');
-        $catalog = $this->page('/find/kimi/plus')->assertOk()->viewData('products')->keyBy('slug');
+        $catalog = $this->page('/find/kimi/plus')->assertOk()->products()->keyBy('slug');
         $plans = $catalog['kimi']['plans']->keyBy('path');
         Assert::count($plans, 9);
         Assert::same($plans['/find/kimi/plus']['legacyName'], 'MODERATO');
@@ -118,7 +118,7 @@ class ServicePricingTest extends TestCase
     public function test_gemini_picker_without_extra_services_opens_from_the_homepage_through_the_https_proxy(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
-        $gemini = Product::where('slug', 'gemini')->firstOrFail();
+        $gemini = Product::query()->where('slug', 'gemini')->firstOrFail();
         foreach (['месяц' => 'Pro', 'год' => 'Pro (год)'] as $period => $name) {
             ProductPlan::factory()->for($gemini)->create([
                 'name' => $name, 'period' => $period, 'is_published' => true,
@@ -144,28 +144,28 @@ class ServicePricingTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page('/admin/page/parsers')->assertOk()->assertSeeText('Тарифы Gemini')
             ->assertSeeText('Тарифы OpenCode')->assertSeeText('Тарифы Muse AI');
-        $html = file_get_contents(__DIR__.'/../Fixtures/pricing-gemini.html');
-        $reference = file_get_contents(__DIR__.'/../Fixtures/pricing-google-one.html');
+        $html = $this->fixture('pricing-gemini.html');
+        $reference = $this->fixture('pricing-google-one.html');
         Http::fakeSequence(GeminiPricing::REFERENCE)->push($reference)->push(str_replace('19.99', '23.05', $reference))->push($reference);
         Http::fakeSequence(GeminiPricing::SOURCE)->push($html)->push(str_replace('19.99', '23.05', $html))
             ->push(str_replace('19.99', '25.00', $html));
         $check = '/admin/parsers/gemini.pricing/check';
         $this->post($check)->assertRedirect();
-        $plan = Product::where('slug', 'gemini')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
+        $plan = Product::query()->where('slug', 'gemini')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
         Assert::same($plan->price_cents, 1999);
-        $annual = Product::where('slug', 'gemini')->firstOrFail()->plans()->where('slug', 'pro-1y')->firstOrFail();
-        Assert::same($annual->price_cents, 19999);
+        $annual = Product::query()->where('slug', 'gemini')->firstOrFail()->plans()->where('slug', 'pro-1y')->firstOrFail();
+        Assert::same($annual->price_cents, 19_999);
         Assert::same($annual->source->url, GeminiPricing::REFERENCE);
         $this->post($check)->assertRedirect();
         Assert::same($plan->refresh()->price_cents, 2305);
         $this->post($check)->assertRedirect();
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'gemini.pricing', 'status' => 'failed']);
         Assert::same($plan->refresh()->price_cents, 2305);
-        $offers = $this->page('/find/gemini/pro')->assertOk()->viewData('merchants')['boloto'];
+        $offers = $this->page('/find/gemini/pro')->assertOk()->merchants()['boloto'];
         Assert::same(array_column($offers['items'], 'path'), ['/shops/boloto/gemini-pro']);
         Assert::same(array_column($offers['renewals'][$plan->id], 'months'), [1]);
         Assert::same($offers['renewals'][$annual->id], $offers['renewals'][$plan->id]);
-        Assert::same($this->page('/find/gemini/pro-1y')->assertOk()->viewData('merchants')['boloto']['renewals'], $offers['renewals']);
+        Assert::same($this->page('/find/gemini/pro-1y')->assertOk()->merchants()['boloto']['renewals'], $offers['renewals']);
         $this->page('/shops/boloto/gemini-pro-3-mes')->assertOk()
             ->assertViewHas('monthly', url('/find/gemini/pro'))->assertViewHas('annual', url('/find/gemini/pro-1y'));
     }
@@ -183,10 +183,10 @@ class ServicePricingTest extends TestCase
             ['grok', '$80/yr', '$80/mo'],
             ['muse-ai', 'USD 20/month', 'USD 20/year'],
         ] as [$slug, $before, $after]) {
-            $input = file_get_contents(__DIR__.'/../Fixtures/pricing-'.$slug.($slug === 'kimi' ? '.json' : '.html'));
+            $input = $this->fixture('pricing-'.$slug.($slug === 'kimi' ? '.json' : '.html'));
             Assert::string($input)->contains($before);
             try {
-                $registry->find($slug.'.pricing')->parse(str_replace($before, $after, $input));
+                ($registry->find($slug.'.pricing') ?? throw new \LogicException($slug))->parse(str_replace($before, $after, $input));
                 Assert::fail('Принят некорректный ответ '.$slug);
             } catch (UnexpectedValueException $error) {
                 Assert::notBlank($error->getMessage());
@@ -205,12 +205,12 @@ class ServicePricingTest extends TestCase
         $this->page('/find/kling')->assertOk()->assertSeeText('$8,80')->assertSeeText('$6,99')
             ->assertSeeText('$79,20')->assertSee('/find/kling/ultra-plus')->assertDontSee('href="'.url('/find/kling/ultra').'"', false);
         $this->page('/find/perplexity')->assertOk()->assertSeeText('$20')->assertSeeText('$2 000');
-        $offers = $this->page('/find/perplexity/pro')->assertOk()->viewData('merchants')['boloto']['items'];
+        $offers = $this->page('/find/perplexity/pro')->assertOk()->merchants()['boloto']['items'];
         Assert::same(array_column($offers, 'path'), ['/shops/boloto/perplexity-pro']);
-        $plans = Product::where('slug', 'kling')->firstOrFail()->plans();
+        $plans = Product::query()->where('slug', 'kling')->firstOrFail()->plans();
         $pro = $plans->where('name', 'Pro')->firstOrFail();
         Assert::same($pro->channel, 'manual');
-        Assert::same($pro->verified_on->toDateString(), '2026-12-20');
+        Assert::same($pro->verified_on?->toDateString(), '2026-12-20');
         Assert::same($pro->price_cents, 3256);
         $pro->update(['price_cents' => 3400, 'is_published' => false]);
         $this->seed(ManualServicePricesSeeder::class);

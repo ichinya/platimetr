@@ -21,7 +21,7 @@ final class AltynCardSnapshot
      */
     public function rateEstimate(?array $rates = null): ?array
     {
-        $quote = ($rates ?? CbrRateSnapshot::latest())['USD'] ?? null;
+        $quote = ($rates ?? CbrRateSnapshot::latestRates())['USD'] ?? null;
         if ($quote === null) {
             return null;
         }
@@ -61,15 +61,22 @@ final class AltynCardSnapshot
     private function lastSuccessful(Builder $runs): ?array
     {
         $runs->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id');
+        /** @var object{id:int,checked_at:string,snapshot:?string}|null $run */
         $run = (clone $runs)->first(['id', 'checked_at', 'snapshot']);
         if ($run === null) {
             return null;
         }
         $snapshot = $run->snapshot ?? $runs->where('id', '<', $run->id)->whereNotNull('snapshot')->value('snapshot');
 
-        return $snapshot === null ? null : [
+        if (! is_string($snapshot)) {
+            return null;
+        }
+        /** @var array<string,array<string,mixed>> $terms */
+        $terms = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+
+        return [
             'checked_on' => Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y'),
-            'terms' => json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR),
+            'terms' => $terms,
         ];
     }
 }

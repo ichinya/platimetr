@@ -29,17 +29,24 @@ final class Dashboard extends Page
     {
         $resources = moonshine()->getResources();
         $plans = $resources->findByClass(ProductPlanResource::class);
+        $products = $resources->findByClass(ProductResource::class);
+        $sources = $resources->findByClass(SourceResource::class);
+        $faqs = $resources->findByClass(FaqResource::class);
+        if (! $plans instanceof ProductPlanResource || ! $products instanceof ProductResource
+            || ! $sources instanceof SourceResource || ! $faqs instanceof FaqResource) {
+            throw new \LogicException('Ресурсы каталога не зарегистрированы.');
+        }
 
         return [
             FlexibleRender::make(view('moonshine.dashboard', [
                 'sections' => [
-                    ['Подписки', Product::count(), $resources->findByClass(ProductResource::class)->getIndexPageUrl()],
+                    ['Подписки', Product::count(), $products->getIndexPageUrl()],
                     ['Тарифы', ProductPlan::count(), $plans->getIndexPageUrl()],
-                    ['Источники', Source::count(), $resources->findByClass(SourceResource::class)->getIndexPageUrl()],
+                    ['Источники', Source::count(), $sources->getIndexPageUrl()],
                     ['Парсеры', count(app(ParserRegistry::class)->all()), route('moonshine.page', ['pageUri' => 'parsers'])],
-                    ['Вопросы и ответы', Faq::count(), $resources->findByClass(FaqResource::class)->getIndexPageUrl()],
+                    ['Вопросы и ответы', Faq::count(), $faqs->getIndexPageUrl()],
                 ],
-                'plans' => ProductPlan::with(['product', 'source'])->latest('updated_at')->orderByDesc('id')->limit(8)->get(),
+                'plans' => ProductPlan::query()->with(['product', 'source'])->latest('updated_at')->orderByDesc('id')->limit(8)->get(),
                 'planResource' => $plans,
             ])),
         ];

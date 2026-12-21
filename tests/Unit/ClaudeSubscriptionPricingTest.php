@@ -17,7 +17,7 @@ class ClaudeSubscriptionPricingTest
     private function snapshot(): array
     {
         $plans = [];
-        foreach (['pro_monthly' => 2050, 'pro_annual' => 20000, 'max_5x_monthly' => 10000, 'max_20x_monthly' => 20000, 'team_monthly_per_seat' => 2500] as $key => $price) {
+        foreach (['pro_monthly' => 2050, 'pro_annual' => 20_000, 'max_5x_monthly' => 10_000, 'max_20x_monthly' => 20_000, 'team_monthly_per_seat' => 2500] as $key => $price) {
             $plans[$key] = [
                 'amount_minor' => $price,
                 'currency' => 'USD',
@@ -35,10 +35,10 @@ class ClaudeSubscriptionPricingTest
 
         Assert::count($variants, 4);
         Assert::same($variants['claude.pro.month']['amount_minor'], 2050);
-        Assert::same($variants['claude.pro.year']['amount_minor'], 20000);
+        Assert::same($variants['claude.pro.year']['amount_minor'], 20_000);
         Assert::same($variants['claude.pro.year']['period'], 'P1Y');
         Assert::same($variants['claude.max.month']['source_key'], 'max_5x_monthly');
-        Assert::same($variants['claude.max.month']['amount_minor'], 10000);
+        Assert::same($variants['claude.max.month']['amount_minor'], 10_000);
         Assert::same($variants['claude.ultra.month']['source_key'], 'max_20x_monthly');
         Assert::same($variants['claude.ultra.month']['period'], 'P1M');
         Assert::same($variants['claude.ultra.month']['tax_behavior'], 'checkout');

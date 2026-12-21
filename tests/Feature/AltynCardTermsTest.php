@@ -28,8 +28,8 @@ class AltynCardTermsTest extends TestCase
     {
         Http::preventStrayRequests();
         $this->withoutVite();
-        $this->card = file_get_contents(__DIR__.'/../Fixtures/altyn-card.html');
-        $this->faq = file_get_contents(__DIR__.'/../Fixtures/altyn-faq.html');
+        $this->card = $this->fixture('altyn-card.html');
+        $this->faq = $this->fixture('altyn-faq.html');
         Http::fakeSequence(AltynCardTerms::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushFile(__DIR__.'/../Fixtures/altyn-limits.html');
     }
 
@@ -65,17 +65,17 @@ class AltynCardTermsTest extends TestCase
         $this->assertDatabaseCount('product_plans', 0);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline', 'catalog_sync' => null]);
 
-        $snapshot = $this->page('/find')->assertOk()->viewData('altynCard');
+        $snapshot = $this->page('/find')->assertOk()->altynCard();
         $this->page('/tools')->assertOk()->assertViewHas('altynCard', $snapshot);
         $terms = $snapshot['terms'];
         Assert::true($terms['comparison']['domains_agree']);
-        Assert::same($terms['article_limits']['per_payment_usd'], 16000);
-        Assert::same($terms['issue']['kopecks'], 299000);
+        Assert::same($terms['article_limits']['per_payment_usd'], 16_000);
+        Assert::same($terms['issue']['kopecks'], 299_000);
         Assert::same($terms['purchase']['bps'], 0);
         Assert::same($terms['maintenance']['kopecks'], 0);
         Assert::same($terms['transfer']['bps'], 100);
         Assert::same($terms['stablecoin_withdrawal']['bps'], 150);
-        Assert::same($terms['limits']['per_day_usd'], 200000);
+        Assert::same($terms['limits']['per_day_usd'], 200_000);
         Assert::same($terms['third_currency']['max_bps'], 300);
         Assert::same($terms['third_currency']['average_max_bps'], 200);
         Assert::same($terms['topup']['methods'], ['СБП', 'Банковские реквизиты', 'Стейблкоины']);
@@ -105,7 +105,7 @@ class AltynCardTermsTest extends TestCase
         Assert::array($terms['card'])->doesNotHaveKeys('billing_path');
         Assert::array($terms['card'])->doesNotHaveKeys('confirmation');
         Assert::same($terms['topup'], ['bps' => 0]);
-        Assert::same($terms['issue']['kopecks'], 299000);
+        Assert::same($terms['issue']['kopecks'], 299_000);
     }
 
     #[Test]
@@ -139,14 +139,14 @@ class AltynCardTermsTest extends TestCase
         $parser = app(AltynCardTerms::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $previous = app(AltynCardSnapshot::class)->latest();
+        $previous = app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot');
         for ($i = 0; $i < 6; $i++) {
             Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
             Assert::same(app(AltynCardSnapshot::class)->latest(), $previous);
         }
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
-        $current = app(AltynCardSnapshot::class)->latest();
+        $current = app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot');
         Assert::notSame($current['checked_on'], $previous['checked_on']);
         Assert::same($current['terms'], $previous['terms']);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
@@ -165,12 +165,12 @@ class AltynCardTermsTest extends TestCase
         $runner = app(ParserRunner::class);
         $runner->check($parser, 'schedule');
         Assert::null($runner->check($parser, 'cli', $other, $faq)['error']);
-        Assert::same(app(AltynCardSnapshot::class)->latest()['terms']['issue']['kopecks'], 299000);
+        Assert::same((app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms']['issue']['kopecks'], 299_000);
         Assert::same($runner->check($parser, 'admin')['status'], 'changed');
-        $terms = app(AltynCardSnapshot::class)->latest()['terms'];
-        Assert::same($terms['issue']['kopecks'], 320050);
+        $terms = (app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms'];
+        Assert::same($terms['issue']['kopecks'], 320_050);
         Assert::same($terms['topup']['bps'], 75);
-        Assert::same(json_decode(DB::table('parser_runs')->latest('id')->value('changed_keys'), true), ['issue', 'topup']);
+        Assert::same(json_decode((string) DB::table('parser_runs')->latest('id')->value('changed_keys'), true), ['issue', 'topup']);
     }
 
     #[Test]
@@ -228,7 +228,7 @@ class AltynCardTermsTest extends TestCase
             'snapshot' => json_encode($terms, JSON_THROW_ON_ERROR), 'checked_at' => now(),
         ]);
         app(CardSynchronizer::class)->sync();
-        Assert::same(app(AltynCardSnapshot::class)->latest()['terms'], $terms);
+        Assert::same((app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms'], $terms);
         $this->page('/cards/altyn')->assertOk()->assertSeeText('2 990 ₽')->assertDontSeeText('совпали на обоих доменах');
     }
 }

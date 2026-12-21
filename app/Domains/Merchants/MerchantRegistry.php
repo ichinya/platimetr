@@ -16,7 +16,14 @@ final class MerchantRegistry
         string $namespace = __NAMESPACE__.'\\Providers',
     ) {
         $classes = ProviderDiscovery::bySlug($directory, $namespace, MerchantContract::class);
-        $this->providers = array_map(static fn (string $class): MerchantContract => app($class), $classes);
+        $this->providers = array_map(static function (string $class): MerchantContract {
+            $provider = app($class);
+            if (! $provider instanceof MerchantContract) {
+                throw new \LogicException("Некорректный провайдер {$class}.");
+            }
+
+            return $provider;
+        }, $classes);
     }
 
     /** @return array<string,MerchantContract> */

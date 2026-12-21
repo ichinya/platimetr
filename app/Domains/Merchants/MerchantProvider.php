@@ -21,6 +21,7 @@ abstract class MerchantProvider implements MerchantContract
 
     public function prices(array $item): array
     {
-        return array_filter(Arr::only($item['quote'] ?? [], ['sbp', 'card', 'crypto']));
+        /** @var array<string,int> */
+        return array_filter(Arr::only($item['quote'] ?? [], ['sbp', 'card', 'crypto']), is_int(...));
     }
 }

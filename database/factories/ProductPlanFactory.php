@@ -17,7 +17,7 @@ class ProductPlanFactory extends Factory
             'product_id' => Product::factory(),
             'source_id' => Source::factory(),
             'name' => fake()->unique()->word(),
-            'price_cents' => fake()->numberBetween(100, 100000),
+            'price_cents' => fake()->numberBetween(100, 100_000),
             'period' => 'месяц',
             'is_published' => true,
         ];

@@ -24,16 +24,18 @@ class CardDomainTest extends TestCase
     {
         $this->withoutVite();
         $this->seed(CardSeeder::class);
+        /** @var object{id:int,source_id:int,provider_id:int} $basic */
         $basic = DB::table('card_plans')->where('slug', 'kartli-basic')->sole();
-        $profile = json_decode(DB::table('card_providers')->where('id', $basic->provider_id)->value('profile'), true, flags: JSON_THROW_ON_ERROR);
+        /** @var array<string,mixed> $profile */
+        $profile = json_decode((string) DB::table('card_providers')->where('id', $basic->provider_id)->value('profile'), true, flags: JSON_THROW_ON_ERROR);
         $profile['description'] = 'Новые условия Kartli';
         DB::table('card_providers')->where('id', $basic->provider_id)->update(['profile' => json_encode($profile, JSON_THROW_ON_ERROR)]);
         DB::table('card_plans')->where('id', $basic->id)->update(['name' => 'Базовая', 'validity_months' => 28]);
-        DB::table('exchange_rates')->where('card_plan_id', $basic->id)->update(['rub_ten_thousandths' => 923400]);
-        DB::table('card_limits')->where('card_plan_id', $basic->id)->where('operation', 'topup')->update(['minimum_minor' => 180000]);
+        DB::table('exchange_rates')->where('card_plan_id', $basic->id)->update(['rub_ten_thousandths' => 923_400]);
+        DB::table('card_limits')->where('card_plan_id', $basic->id)->where('operation', 'topup')->update(['minimum_minor' => 180_000]);
         app(PriceHistory::class)->record('card_fees', [
             'card_plan_id' => $basic->id, 'operation' => 'issue', 'method' => '*', 'condition_code' => 'standard', 'currency' => 'RUB',
-        ], ['fixed_minor' => 134550, 'fee_bps' => 0, 'minimum_fee_minor' => null, 'source_id' => $basic->source_id]);
+        ], ['fixed_minor' => 134_550, 'fee_bps' => 0, 'minimum_fee_minor' => null, 'source_id' => $basic->source_id]);
 
         app(CardSynchronizer::class)->sync();
         $this->page('/cards/kartli')->assertOk()->assertSeeText('Новые условия Kartli')
@@ -42,7 +44,7 @@ class CardDomainTest extends TestCase
         $this->page('/cards')->assertOk()->assertSeeText('1 345,50 ₽');
         foreach (['/', '/find', '/tools'] as $path) {
             $response = $this->page($path)->assertOk()->assertSee('data-card-plans=', false);
-            $plan = collect($response->viewData('cardPlans'))->sole('id', 'kartli-basic');
+            $plan = collect($response->cardPlans())->sole('id', 'kartli-basic');
             Assert::same($plan['plan'], 'Базовая');
             Assert::same($plan['issueRub'], 1345.5);
             Assert::same($plan['rate'], 92.34);
@@ -64,7 +66,7 @@ class CardDomainTest extends TestCase
         $this->page('/cards/pipl')->assertNotFound();
         $this->page('/cards/kartli')->assertOk()->assertDontSeeText('Для путешествий')->assertSeeText('Premium');
         $this->page('/cards')->assertDontSee(route('cards.show', 'zarub'))->assertDontSee(route('cards.show', 'pipl'));
-        $plans = $this->page('/tools')->assertOk()->viewData('cardPlans');
+        $plans = $this->page('/tools')->assertOk()->cardPlans();
         Assert::same(array_column($plans, 'id'), ['altyn', 'kartli-basic', 'kartli-premium']);
     }
 
@@ -76,7 +78,7 @@ class CardDomainTest extends TestCase
         $basic = DB::table('card_plans')->where('slug', 'kartli-basic')->sole();
         $quote = (array) DB::table('exchange_rates')->where('card_plan_id', $basic->id)->sole();
         unset($quote['id'], $quote['plan_key']);
-        foreach (['2026-12-19' => 936500, '2026-11-14' => 990000] as $day => $units) {
+        foreach (['2026-12-19' => 936_500, '2026-11-14' => 990_000] as $day => $units) {
             DB::table('exchange_rates')->insert([
                 'effective_at' => $day, 'rub_ten_thousandths' => $units,
             ] + $quote);
@@ -85,7 +87,7 @@ class CardDomainTest extends TestCase
             ->update(['closed_at' => DB::raw('observed_at')]);
 
         $this->page('/cards/kartli')->assertOk()->assertSeeText('93,65 ₽/$')->assertSeeText('Нет данных');
-        $plans = collect($this->page('/find')->assertOk()->viewData('cardPlans'))->keyBy('id');
+        $plans = collect($this->page('/find')->assertOk()->cardPlans())->keyBy('id');
         Assert::same($plans['kartli-basic']['rate'], 93.65);
         Assert::null($plans['kartli-basic']['issueRub']);
         Assert::null($plans['kartli-basic']['issueUsd']);
@@ -112,11 +114,11 @@ class CardDomainTest extends TestCase
         Assert::same($result['status'], 'baseline');
         DB::table('parser_runs')->delete();
         $id = DB::table('card_plans')->where('slug', 'altyn')->soleValue('id');
-        DB::table('card_fees')->where(['card_plan_id' => $id, 'operation' => 'issue'])->update(['fixed_minor' => 307500]);
+        DB::table('card_fees')->where(['card_plan_id' => $id, 'operation' => 'issue'])->update(['fixed_minor' => 307_500]);
 
         $this->page('/cards/altyn')->assertOk()->assertSeeText('3 075 ₽')->assertSeeText('Лакоба, 35')
             ->assertSeeText('СБП · Банковские реквизиты · Стейблкоины');
-        Assert::same($this->page('/find')->assertOk()->viewData('altynCard')['terms']['issue']['kopecks'], 307500);
+        Assert::same($this->page('/find')->assertOk()->altynCard()['terms']['issue']['kopecks'], 307_500);
         Http::assertSentCount(5);
     }
 }

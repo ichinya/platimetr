@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domains\Cards\Providers;
 
+use App\Domains\Cards\AltynImport;
+use App\Domains\Cards\AltynPage;
+use App\Domains\Cards\AltynSnapshot;
 use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
 use App\Parsers\Cards\AltynCardRules;
@@ -14,10 +17,22 @@ use App\Parsers\Rates\CbrUsdRate;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @phpstan-import-type Plan from \App\Domains\Cards\CardContract
+ *
+ * @phpstan-type Terms array{
+ *     card:array{country:string,currency:string,issuer?:string,nfc?:bool,billing_path?:string,confirmation?:string,...},
+ *     issue:array{kopecks:int},maintenance:array{kopecks:int},purchase:array{bps:int},
+ *     topup:array{bps:int,methods?:list<string>,own_accounts_only?:bool},withdrawal:array{bps:int},transfer:array{bps:int},
+ *     stablecoin_withdrawal:array{bps:int,...},wallet_bank?:array{name:string,country:string,license:string},
+ *     third_currency:array{min_bps:int,max_bps:int,average_min_bps:int,average_max_bps:int},
+ *     limits:array{per_payment_usd:int,per_day_usd:?int,per_month_usd?:?int},
+ *     article_limits?:array{verified:bool,agree?:bool,per_payment_usd?:int,per_day_usd?:?int},
+ *     comparison?:array{domains_agree:bool,...},...<string,mixed>
+ * }
+ */
 final class Altyn extends CardProvider
 {
-    private const array LIMITS = ['per_payment_usd' => 'operation', 'per_day_usd' => 'day', 'per_month_usd' => 'month'];
-
     public static function initialData(): array
     {
         return [
@@ -74,6 +89,7 @@ final class Altyn extends CardProvider
 
     public static function sync(CardWriter $writer, ?Parser $parser): void
     {
+        /** @var object{id:int,provider_id:int,source_id:int}|null $plan */
         $plan = DB::table('card_plans as c')->join('card_providers as p', 'p.id', '=', 'c.provider_id')
             ->where('p.slug', self::slug())->where('c.slug', 'altyn')->first(['c.*']);
         if (! $plan) {
@@ -82,7 +98,7 @@ final class Altyn extends CardProvider
 
         $snapshots = app(AltynCardSnapshot::class);
         if ($parser === null || $parser instanceof AltynCardTerms) {
-            self::syncTerms($plan, $writer, $snapshots);
+            AltynImport::syncTerms($plan, $writer, $snapshots);
         }
         if ($parser === null || $parser instanceof AltynCardRules) {
             $rules = $snapshots->rules();
@@ -98,95 +114,16 @@ final class Altyn extends CardProvider
         }
     }
 
-    private static function syncTerms(object $plan, CardWriter $writer, AltynCardSnapshot $snapshots): void
-    {
-        $snapshot = $snapshots->latest();
-        if (! $snapshot) {
-            return;
-        }
-
-        $terms = $snapshot['terms'];
-        $checked = Carbon::createFromFormat('!d.m.Y', $snapshot['checked_on'])->toDateString();
-        DB::table('card_providers')->where('id', $plan->provider_id)->update([
-            'wallet_operator' => $terms['wallet_bank']['name'] ?? null,
-            'wallet_country' => $terms['wallet_bank']['country'] ?? null,
-            'verification_details' => isset($terms['verification']) ? json_encode($terms['verification'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
-        ]);
-
-        foreach (['issue', 'maintenance'] as $operation) {
-            $writer->fee($plan->id, $plan->source_id, $operation, 'RUB', $terms[$operation]['kopecks']);
-            unset($terms[$operation]);
-        }
-        foreach (['purchase', 'topup', 'withdrawal', 'transfer', 'stablecoin_withdrawal'] as $operation) {
-            $writer->fee($plan->id, $plan->source_id, $operation, 'RUB', bps: $terms[$operation]['bps']);
-            unset($terms[$operation]['bps']);
-        }
-        foreach (self::LIMITS as $field => $period) {
-            if (array_key_exists($field, $terms['limits'])) {
-                $max = $terms['limits'][$field];
-                $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $max === null ? null : $max * 100);
-            } else {
-                DB::table('card_limits')->where(['card_plan_id' => $plan->id, 'operation' => 'purchase', 'period' => $period, 'currency' => 'USD', 'method' => '*'])->delete();
-            }
-        }
-
-        $card = $terms['card'];
-        unset($terms['limits'], $terms['verification'], $terms['wallet_bank']['name'], $terms['wallet_bank']['country'],
-            $terms['card']['issuer'], $terms['card']['currency'], $terms['card']['country'], $terms['card']['nfc']);
-        DB::table('card_plans')->where('id', $plan->id)->update([
-            'issuer' => $card['issuer'] ?? null, 'issuer_country' => $card['country'], 'billing_country' => $card['country'],
-            'currency' => $card['currency'], 'apple_pay' => $card['nfc'] ?? null, 'google_pay' => $card['nfc'] ?? null,
-            'checked_at' => $checked, 'details' => json_encode($terms, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-        ]);
-    }
-
     /** @return array{checked_on:string,terms:array<string,mixed>}|null */
     public function snapshot(): ?array
     {
-        $plan = $this->plans[0];
-        if ($plan->details === null) {
-            return null;
-        }
-        $terms = json_decode($plan->details, true, flags: JSON_THROW_ON_ERROR);
-        foreach (['issue', 'maintenance'] as $operation) {
-            if (! isset($plan->fees[$operation])) {
-                return null;
-            }
-            $terms[$operation]['kopecks'] = $plan->fees[$operation]->fixed_minor;
-        }
-        foreach (['purchase', 'topup', 'withdrawal', 'transfer', 'stablecoin_withdrawal'] as $operation) {
-            if (! isset($plan->fees[$operation])) {
-                return null;
-            }
-            $terms[$operation]['bps'] = $plan->fees[$operation]->fee_bps;
-        }
-        foreach (self::LIMITS as $field => $period) {
-            $limit = $plan->limits['purchase.'.$period] ?? null;
-            if ($limit) {
-                $terms['limits'][$field] = $limit->unlimited ? null : intdiv($limit->maximum_minor, 100);
-            }
-        }
-        if (! isset($terms['limits']['per_payment_usd']) || ! array_key_exists('per_day_usd', $terms['limits'])) {
-            return null;
-        }
-        $terms['card'] += array_filter([
-            'country' => $plan->issuer_country, 'currency' => $plan->currency, 'issuer' => $plan->issuer,
-            'nfc' => $plan->apple_pay && $plan->google_pay ? true : null,
-        ], static fn (mixed $value): bool => $value !== null);
-        if ($this->provider->verification_details !== null) {
-            $terms['verification'] = json_decode($this->provider->verification_details, true, flags: JSON_THROW_ON_ERROR);
-        }
-        if ($this->provider->wallet_operator !== null) {
-            $terms['wallet_bank']['name'] = $this->provider->wallet_operator;
-            $terms['wallet_bank']['country'] = $this->provider->wallet_country;
-        }
-
-        return ['checked_on' => Carbon::parse($plan->checked_at)->format('d.m.Y'), 'terms' => $terms];
+        return AltynSnapshot::read($this->plans[0], $this->provider);
     }
 
     /** @return array{checked_on:string,terms:array<string,mixed>}|null */
     public function rules(): ?array
     {
+        /** @var array{checked_on:string,terms:array<string,mixed>}|null */
         return json_decode($this->plans[0]->rules ?? 'null', true, flags: JSON_THROW_ON_ERROR);
     }
 
@@ -204,7 +141,9 @@ final class Altyn extends CardProvider
 
         return [
             'effective_on' => $date, 'kopecks' => (int) round($this->rate($plan) * 100),
-            'cbr_units' => ($official['effective_on'] ?? null) === $date ? $official['rub_ten_thousandths'] : null,
+            'cbr_units' => match ($official['effective_on'] ?? null) {
+                $date => $official['rub_ten_thousandths'], default => null
+            },
             'url' => 'https://www.cbr.ru/currency_base/daily/?UniDbQuery.Posted=True&UniDbQuery.To='.$date,
         ];
     }
@@ -218,6 +157,9 @@ final class Altyn extends CardProvider
         ];
     }
 
+    /**
+     * @param  Plan  $plan
+     */
     protected function calculatorPlan(object $plan): array
     {
         $data = parent::calculatorPlan($plan);
@@ -228,6 +170,9 @@ final class Altyn extends CardProvider
         return $data;
     }
 
+    /**
+     * @param  Plan  $plan
+     */
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);
@@ -245,65 +190,10 @@ final class Altyn extends CardProvider
 
     public function page(): array
     {
+        /** @var array{sources:array<string,string>,bank:string,...<string,mixed>} $service */
         $service = parent::page();
-        $snapshot = $this->snapshot();
-        $terms = $snapshot['terms'] ?? null;
-        $estimate = $this->estimate();
         $service['rules'] = $this->rules();
-        $service['compared'] = $terms['comparison']['domains_agree'] ?? false;
-        $service['checked'] = $snapshot ? 'Автопроверка · '.$snapshot['checked_on'] : 'Условия ещё не загружены';
-        $service['rate'] = $estimate ? '≈ '.number_format($estimate['kopecks'] / 100, 2, ',', ' ').' ₽/$' : 'Нет данных';
-        $service['rate_label'] = $estimate['effective_on'] ?? 'Курс ещё не загружен';
-        $service['rate_note'] = 'Фактический курс оплаты смотрите в кошельке в разделе «Тарифы и лимиты».';
-        if ($estimate) {
-            $service['rate_heading'] = 'Примерный курс';
-            $service['sources']['Курс Банка России'] = $estimate['url'];
-        }
 
-        $service['country'] = $terms['card']['country'] ?? 'Не указана';
-        $service['bank'] = $terms['card']['issuer'] ?? $service['bank'];
-        $service['verification'] = $terms['verification'] ?? [];
-        $service['rub_card'] = $terms['rub_card'] ?? null;
-        $service['billing'] = isset($terms['card']['billing_path'])
-            ? 'В кошельке откройте '.$terms['card']['billing_path'].'. Скопируйте оттуда адрес, страну и индекс.'
-            : 'Уточните реквизиты в кошельке.';
-        if (! $terms) {
-            return $service;
-        }
-        $bank = $terms['wallet_bank'] ?? null;
-        if ($bank) {
-            $service['wallet_bank'] = 'КБ «'.$bank['name'].'», '.$bank['country'].', лицензия №'.$bank['license'].'.';
-            if ($bank['name'] === 'Черноморский банк развития' && $bank['license'] === '011') {
-                $service['wallet_bank'] .= ' Город Сухум, ул. Лакоба, 35.';
-                $service['sources']['Реквизиты банка'] = 'https://www.bsdbank.com/ru/rekvizity';
-            }
-        }
-        $fx = $terms['third_currency'];
-        $topup = $terms['topup'];
-        $service['details'] = [
-            'Способы пополнения' => isset($topup['methods']) ? implode(' · ', $topup['methods']) : 'Уточните в кошельке',
-            'Пополнение кошелька' => $this->number($topup['bps'] / 100).'%'.(($topup['own_accounts_only'] ?? false) ? '. Банковские переводы только со своих счетов.' : ''),
-            'Вывод себе' => $this->number($terms['withdrawal']['bps'] / 100).'%',
-            'Перевод другому человеку' => $this->number($terms['transfer']['bps'] / 100).'%',
-            'Вывод в стейблкоинах' => $this->number($terms['stablecoin_withdrawal']['bps'] / 100).'% + комиссия сети',
-            'Оплата в третьей валюте' => $this->number($fx['min_bps'] / 100).'–'.$this->number($fx['max_bps'] / 100).'%, в среднем '.$this->number($fx['average_min_bps'] / 100).'–'.$this->number($fx['average_max_bps'] / 100).'%',
-        ];
-        $service['confirmation'] = $terms['card']['confirmation'] ?? null;
-        $service['limits'] = $this->limits($terms['limits']);
-        if (($terms['article_limits']['verified'] ?? false) && ! ($terms['article_limits']['agree'] ?? false)) {
-            $service['article_limit'] = $this->limits($terms['article_limits']);
-        }
-
-        return $service;
-    }
-
-    /** @param  array{per_payment_usd: int, per_day_usd: ?int}  $limits */
-    private function limits(array $limits): string
-    {
-        $single = $this->number($limits['per_payment_usd']);
-
-        return $limits['per_day_usd'] === null
-            ? $single.' $ на операцию, без суточного и месячного лимита'
-            : $single.' $ за операцию, '.$this->number($limits['per_day_usd']).' $ в сутки';
+        return AltynPage::build($service, $this->snapshot(), $this->estimate());
     }
 }

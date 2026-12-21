@@ -47,7 +47,7 @@ final class MerchantRegistryTest extends TestCase
         $this->assertDatabaseHas('merchant_offer_links', ['offer_id' => $offer->id, 'match_kind' => 'direct']);
         $price = DB::table('merchant_offer_prices')->where('offer_id', $offer->id)->sole();
         Assert::same($price->method, 'sbp');
-        Assert::same($price->amount_minor, 123000);
+        Assert::same($price->amount_minor, 123_000);
 
         $this->page('/shops/sample-store')->assertOk()->assertSee('/shops/sample-store/kling-standard');
         $this->page('/shops/sample-store/kling-standard')->assertOk()->assertViewIs('intermediaries.offer')
@@ -55,7 +55,7 @@ final class MerchantRegistryTest extends TestCase
         $this->page('/shops/sample-store/unknown')->assertNotFound();
         $this->page('/tools')->assertOk()->assertSee('/shops/sample-store');
         $page = $this->page('/find/kling/standard')->assertOk();
-        Assert::same($page->viewData('merchants')['sample-store']['items'][0]['slug'], 'kling-standard');
+        Assert::same($page->merchants()['sample-store']['items'][0]['slug'], 'kling-standard');
         Http::assertNothingSent();
     }
 }

@@ -15,6 +15,9 @@ abstract class ServicePricing implements CatalogParser
 
     public const string ACCEPT = 'text/html';
 
+    /** @var list<string> */
+    protected const array PLANS = [];
+
     protected const bool FREE = false;
 
     protected const bool YEARLY = false;
@@ -49,8 +52,8 @@ abstract class ServicePricing implements CatalogParser
         $records = [];
         foreach ($this->prices($snapshot) as [$name, $period, $amount]) {
             $key = $this->productSlug().'.'.Str::slug($name).'.'.$period;
-            if (! isset($expected[$key]) || isset($records[$key]) || ! is_int($amount)
-                || $amount < 0 || $amount > 99999999 || ($amount === 0) !== ($period === 'free')) {
+            if (! isset($expected[$key]) || isset($records[$key])
+                || $amount < 0 || $amount > 99_999_999 || ($amount === 0) !== ($period === 'free')) {
                 throw new UnexpectedValueException('Проверьте название, период, сумму и отсутствие дублей в тарифах '.static::SERVICE.'.');
             }
             $records[$key] = [
@@ -85,8 +88,8 @@ abstract class ServicePricing implements CatalogParser
         return HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
     }
 
-    protected function text(string $value): string
+    protected function text(?string $value): string
     {
-        return trim(preg_replace('/\s+/u', ' ', $value));
+        return trim(preg_replace('/\s+/u', ' ', $value ?? ''));
     }
 }

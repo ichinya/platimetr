@@ -2,9 +2,10 @@
 
 namespace App\Models;
 
-use App\Domains\Merchants\MerchantService;
 use App\Domains\Pricing\PriceHistory;
+use App\Domains\Pricing\PriceValues;
 use App\Domains\Services\Kimi;
+use App\Domains\Services\PlanSlug;
 use Database\Factories\ProductPlanFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,9 +15,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
 use UnexpectedValueException;
 
+/**
+ * @property-read Product $product
+ * @property-read Source $source
+ * @property string|null $price_usd
+ * @property array<string, int>|null $regional_prices
+ */
 #[Fillable(['name', 'product_id', 'source_id', 'price_cents', 'price_usd', 'period', 'note', 'verified_on', 'is_published'])]
 class ProductPlan extends Model
 {
@@ -48,7 +54,7 @@ class ProductPlan extends Model
             0 => 'free',
             default => 'fixed',
         };
-        $duration = self::durationSlug(mb_strtolower(trim($this->period)));
+        $duration = PlanSlug::durationSlug(mb_strtolower(trim($this->period)));
         $this->months = match (true) {
             $this->price_type !== 'fixed' => 0,
             (bool) preg_match('/^\d+y$/D', $duration) => 12 * (int) $duration,
@@ -63,18 +69,14 @@ class ProductPlan extends Model
             $this->slug = self::availableSlug($this->product_id, $this->name, $this->period, $this->id);
         }
 
-        $slug = $duration === '' ? $this->slug : Str::chopEnd($this->slug, '-'.$duration);
-        if (trim($slug) === '' || self::reservedSlug($this->slug)
-            || ($this->months > 1 && ! str_ends_with($this->slug, '-'.$duration))) {
-            throw new UnexpectedValueException("Проверьте слаг тарифа {$this->name} и срок подписки.");
-        }
+        $slug = PlanSlug::validate($this->slug, $duration, $this->months, $this->name);
 
         $name = Str::chopEnd($this->name, ' ('.$this->period.')');
         $key = ['product_id' => $this->product_id, 'slug' => $slug];
-        $this->plan_id = DB::table('product_plans')->where($key)->value('id')
+        $this->plan_id = (int) (DB::table('product_plans')->where($key)->value('id')
             ?? DB::table('product_plans')->insertGetId($key + [
                 'name' => $name, 'is_published' => true, 'created_at' => now(), 'updated_at' => now(),
-            ]);
+            ]));
         if ($this->exists && $this->isDirty('name') && $this->months <= 1) {
             DB::table('product_plans')->where('id', $this->plan_id)->update(['name' => $name, 'updated_at' => now()]);
         }
@@ -82,7 +84,7 @@ class ProductPlan extends Model
 
     public static function availableSlug(int $productId, string $name, string $period, ?int $except = null): string
     {
-        [$base, $ending] = self::slugParts($name, $period);
+        [$base, $ending] = PlanSlug::slugParts($name, $period);
         $slug = $base.$ending;
         $index = 2;
         while (self::where('product_id', $productId)->where('slug', $slug)->when($except, fn (Builder $query): Builder => $query->whereKeyNot($except))->exists()) {
@@ -94,52 +96,12 @@ class ProductPlan extends Model
 
     public static function catalogSlug(string $name, string $period): string
     {
-        return implode('', self::slugParts($name, $period));
+        return implode('', PlanSlug::slugParts($name, $period));
     }
 
     public function legacyName(string $service): ?string
     {
-        return $service === 'kimi' ? (Kimi::LEGACY_NAMES[Str::chopEnd($this->name, ' (год)')] ?? null) : null;
-    }
-
-    /** @return array{string, string} */
-    private static function slugParts(string $name, string $period): array
-    {
-        $period = mb_strtolower(trim($period));
-        $duration = self::durationSlug($period);
-        $title = Str::chopEnd(mb_strtolower(trim($name)), ' ('.$period.')');
-        $base = Str::slug(str_replace(['×', '+'], ['x', ' plus '], $title), '-', 'ru') ?: 'plan';
-        $base = rtrim(substr($base, 0, 130), '-');
-        if ($duration === '' && self::reservedSlug($base)) {
-            $base .= '-plan';
-        }
-        $ending = $duration === '' ? '' : '-'.rtrim(substr($duration, 0, 50), '-');
-
-        return [$base, $ending];
-    }
-
-    private static function reservedSlug(string $slug): bool
-    {
-        return MerchantService::tryFrom($slug) !== null || str_ends_with($slug, '-1m');
-    }
-
-    private static function durationSlug(string $period): string
-    {
-        if (preg_match('/^([1-9]\d{0,3})\s*(мес\.?|месяц(?:а|ев)?|m|год(?:а)?|лет|y)$/uD', $period, $parts)) {
-            $months = (int) $parts[1] * (in_array($parts[2], ['год', 'года', 'лет', 'y'], true) ? 12 : 1);
-
-            return match (true) {
-                $months === 1 => '',
-                $months % 12 === 0 => intdiv($months, 12).'y',
-                default => $months.'m',
-            };
-        }
-
-        return match ($period) {
-            'месяц', 'календарный месяц', 'бессрочно' => '',
-            'год' => '1y',
-            default => Str::slug($period, '-', 'ru'),
-        };
+        return $service === 'kimi' ? Kimi::legacyName($this->name) : null;
     }
 
     protected function casts(): array
@@ -175,17 +137,7 @@ class ProductPlan extends Model
             get: fn (): ?string => $this->price_cents === null
                 ? null
                 : sprintf('%d.%02d', intdiv($this->price_cents, 100), $this->price_cents % 100),
-            set: static function (?string $value): array {
-                if ($value === null || $value === '') {
-                    return ['price_cents' => null];
-                }
-
-                if (! preg_match('/^(\d+)(?:[.,](\d{1,2}))?$/D', $value, $parts)) {
-                    throw new InvalidArgumentException('Укажите цену в долларах с точностью до цента.');
-                }
-
-                return ['price_cents' => (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0')];
-            }
+            set: static fn (?string $value): array => ['price_cents' => PriceValues::usdCents($value)]
         );
     }
 }

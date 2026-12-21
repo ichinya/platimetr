@@ -10,9 +10,26 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
 
+/** @phpstan-import-type InitialPlan from CardDefaults */
 final class CardWriter
 {
     public function __construct(private readonly PriceHistory $history) {}
+
+    /** @param InitialPlan $plan */
+    public function seedRate(int $id, int $sourceId, array $plan, string $checked): void
+    {
+        if (isset($plan['rateDate'], $plan['rate']) && ! DB::table('exchange_rates')->where('card_plan_id', $id)->where('currency', 'USD')->exists()) {
+            $rate = (int) round($plan['rate'] * 10_000);
+            if ($rate <= 0) {
+                throw new UnexpectedValueException("Курс для карты {$plan['id']} должен быть положительным.");
+            }
+            DB::table('exchange_rates')->insert([
+                'card_plan_id' => $id, 'source_id' => $sourceId, 'currency' => 'USD', 'kind' => 'card',
+                'nominal' => 1, 'rub_ten_thousandths' => $rate,
+                'effective_at' => $plan['rateDate'], 'checked_at' => $checked,
+            ]);
+        }
+    }
 
     public function usdEstimate(int $planId, string $effectiveOn, int $kopecks): void
     {
@@ -20,7 +37,7 @@ final class CardWriter
             throw new UnexpectedValueException('Расчётный курс доллара должен быть положительным.');
         }
 
-        $date = Carbon::createFromFormat('!d.m.Y', $effectiveOn)->toDateString();
+        $date = (Carbon::createFromFormat('!d.m.Y', $effectiveOn) ?? throw new UnexpectedValueException('Некорректная дата.'))->toDateString();
         $official = DB::table('exchange_rates')->where(['currency' => 'USD', 'kind' => 'official', 'effective_at' => $date])
             ->latest('id')->first();
         if (! $official) {
@@ -56,5 +73,14 @@ final class CardWriter
             'minimum_minor' => $min, 'maximum_minor' => $max, 'unlimited' => $max === null && $min === null,
             'source_id' => $sourceId, 'checked_at' => $checked,
         ]);
+    }
+
+    public function issue(int $planId, int $sourceId, int|float|null $rubles, int|float|null $dollars): void
+    {
+        if ($dollars !== null && ($rubles ?? 0) <= 0) {
+            $this->fee($planId, $sourceId, 'issue', 'USD', (int) round($dollars * 100));
+        } elseif ($rubles !== null) {
+            $this->fee($planId, $sourceId, 'issue', 'RUB', (int) round($rubles * 100));
+        }
     }
 }

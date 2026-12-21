@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Services;
 
 use App\Parsers\Support\ServicePricing;
+use Dom\Element;
 
 final class CursorPricing extends ServicePricing
 {
@@ -26,12 +27,14 @@ final class CursorPricing extends ServicePricing
     protected function prices(string $snapshot): iterable
     {
         $page = $this->document($snapshot);
+        /** @var Element $table */
         foreach ($page->querySelectorAll('table') as $table) {
             $columns = $table->querySelectorAll('thead th');
             if ($columns->item(1)?->textContent !== 'Price' || $columns->item(2)?->textContent !== 'Included usage') {
                 continue;
             }
 
+            /** @var Element $row */
             foreach ($table->querySelectorAll('tbody tr') as $row) {
                 $cells = $row->querySelectorAll('td');
                 $name = $cells->item(0)?->textContent;

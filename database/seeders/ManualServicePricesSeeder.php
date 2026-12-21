@@ -20,8 +20,8 @@ class ManualServicePricesSeeder extends Seeder
             }
 
             $result = $runner->check($parser, 'schedule', batch: true);
-            if ($result['error'] !== null || $result['sync']['error']) {
-                throw new UnexpectedValueException($result['error'] ?? $result['sync']['message']);
+            if ($result['error'] !== null || ($result['sync']['error'] ?? true)) {
+                throw new UnexpectedValueException($result['error'] ?? $result['sync']['message'] ?? 'Синхронизация не выполнена.');
             }
         }
     }

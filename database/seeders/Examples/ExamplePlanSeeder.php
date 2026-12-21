@@ -17,10 +17,10 @@ class ExamplePlanSeeder extends Seeder
         $catalog->initialize();
         $this->call(FaqSeeder::class);
 
-        $suno = Product::where('slug', 'suno')->firstOrFail();
-        $claude = Product::where('slug', 'claude')->firstOrFail();
-        $pricing = Source::where('name', 'Официальные тарифы Suno')->firstOrFail();
-        $claudePricing = Source::where('name', 'Официальные тарифы Claude')->firstOrFail();
+        $suno = Product::query()->where('slug', 'suno')->firstOrFail();
+        $claude = Product::query()->where('slug', 'claude')->firstOrFail();
+        $pricing = Source::query()->where('name', 'Официальные тарифы Suno')->firstOrFail();
+        $claudePricing = Source::query()->where('name', 'Официальные тарифы Claude')->firstOrFail();
 
         $suno->plans()->firstOrCreate(['name' => 'Pro'], [
             'price_cents' => 1000, 'period' => 'месяц', 'source_id' => $pricing->id,
@@ -29,7 +29,7 @@ class ExamplePlanSeeder extends Seeder
         ]);
         if (! $claude->plans()->where('slug', 'max')->exists()) {
             $claude->plans()->firstOrCreate(['name' => 'Max'], [
-                'price_cents' => 10000, 'period' => 'месяц', 'source_id' => $claudePricing->id,
+                'price_cents' => 10_000, 'period' => 'месяц', 'source_id' => $claudePricing->id,
                 'is_published' => true,
             ]);
         }

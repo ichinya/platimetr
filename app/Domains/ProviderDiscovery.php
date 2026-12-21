@@ -28,12 +28,12 @@ final class ProviderDiscovery
 
             $class = $namespace.'\\'.str_replace(['/', '\\'], '\\', substr($file->getRelativePathname(), 0, -4));
             try {
-                if (! is_subclass_of($class, $contract) || ! new ReflectionClass($class)->isInstantiable()) {
+                if (! class_exists($class) || ! is_subclass_of($class, $contract) || ! new ReflectionClass($class)->isInstantiable()) {
                     continue;
                 }
 
-                $slug = $class::slug();
-                if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) {
+                $slug = [$class, 'slug']();
+                if (! is_string($slug) || ! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug)) {
                     throw new LogicException("Некорректный слаг провайдера {$class}.");
                 }
                 if (isset($seen[$slug])) {

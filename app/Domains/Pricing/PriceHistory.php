@@ -7,7 +7,6 @@ namespace App\Domains\Pricing;
 use App\Models\ProductPlan;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
-use UnexpectedValueException;
 
 final class PriceHistory
 {
@@ -53,23 +52,11 @@ final class PriceHistory
 
     /**
      * @param  array<string,int|string>  $key
-     * @param  array<string,int|string|null>  $values
+     * @param  array<string,int|float|string|null>  $values
      */
     public function record(string $table, array $key, array $values): void
     {
-        Currency::validate($key['currency']);
-        if ($table === 'plan_prices' && trim($key['market']) === '') {
-            throw new UnexpectedValueException('Укажите регион цены тарифа.');
-        }
-        if (isset($values['fixed_minor']) && (! is_int($values['fixed_minor']) || $values['fixed_minor'] < 0)) {
-            throw new UnexpectedValueException('Фиксированная комиссия должна быть целым неотрицательным числом в минимальных единицах валюты.');
-        }
-        if ($table === 'merchant_offer_prices' && (! is_int($values['amount_minor']) || $values['amount_minor'] <= 0)) {
-            throw new UnexpectedValueException('Цена предложения должна быть положительным целым числом копеек.');
-        }
-        if ($table === 'merchant_payment_methods' && ($key['method'] === 'base' || $values['fee_bps'] <= -10_000)) {
-            throw new UnexpectedValueException('Проверьте способ оплаты и размер скидки посредника.');
-        }
+        PriceValues::validate($table, $key, $values);
 
         $current = DB::table($table)->where($key)->whereNull('closed_at')->first();
         $now = max(now()->toDateTimeString(), $current->checked_at ?? '', $current->observed_at ?? '');

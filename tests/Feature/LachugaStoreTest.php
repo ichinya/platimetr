@@ -32,7 +32,7 @@ class LachugaStoreTest extends TestCase
 
     private function html(): string
     {
-        return file_get_contents(__DIR__.'/../Fixtures/lachuga.html');
+        return $this->fixture('lachuga.html');
     }
 
     #[Test]
@@ -48,7 +48,7 @@ class LachugaStoreTest extends TestCase
         $this->assertDatabaseHas('parser_runs', ['parser_key' => LachugaStore::KEY, 'record_count' => 6, 'origin' => 'admin']);
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Лачуги»')
             ->assertSeeText('Готовый аккаунт')->assertSeeText('Приглашение в команду')->assertDontSee('phone');
-        $items = $this->page('/tools')->assertOk()->assertSee(self::STORE)->viewData('merchants')['lachuga']['items'];
+        $items = $this->page('/tools')->assertOk()->assertSee(self::STORE)->merchants()['lachuga']['items'];
         Assert::count(array_unique(array_column($items, 'path')), 5);
         $store->assertDontSee('href="'.self::STORE.'/claude-pro"', false)->assertDontSeeText('Нет в наличии');
         foreach ($items as $item) {
@@ -74,14 +74,14 @@ class LachugaStoreTest extends TestCase
         Http::fakeSequence(LachugaStore::SOURCE)->push($this->html());
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
         $response = $this->page('/find/chatgpt/pro')->assertOk();
-        Assert::same(array_column($response->viewData('merchants')['lachuga']['items'], 'plan'), ['Plus', 'Pro 200']);
-        Assert::same(collect($response->viewData('merchants')['lachuga']['items'])->firstWhere('plan', 'Pro 200')['quote']['sbp'], 1596000);
-        Assert::same(collect($response->viewData('merchants')['boloto']['items'])->firstWhere('plan', 'Pro 200')['quote']['sbp'], 1664200);
-        $offers = $this->page('/find/claude/max')->assertOk()->viewData('merchants')['lachuga']['items'];
+        Assert::same(array_column($response->merchants()['lachuga']['items'], 'plan'), ['Plus', 'Pro 200']);
+        Assert::same(collect($response->merchants()['lachuga']['items'])->firstOrFail('plan', 'Pro 200')['quote']['sbp'], 1_596_000);
+        Assert::same(collect($response->merchants()['boloto']['items'])->firstOrFail('plan', 'Pro 200')['quote']['sbp'], 1_664_200);
+        $offers = $this->page('/find/claude/max')->assertOk()->merchants()['lachuga']['items'];
         Assert::same(array_column($offers, 'slug'), ['claude-max-5x']);
         $this->page('/find/suno/pro')->assertViewHas('merchants', static fn (array $merchants): bool => ! isset($merchants['lachuga']));
-        ProductPlan::whereName('Plus')->update(['is_published' => false]);
-        $visible = $this->page('/find/chatgpt/pro')->assertOk()->viewData('merchants')['lachuga'];
+        ProductPlan::query()->where('name', 'Plus')->update(['is_published' => false]);
+        $visible = $this->page('/find/chatgpt/pro')->assertOk()->merchants()['lachuga'];
         Assert::same(array_column($visible['items'], 'plan'), ['Pro 200']);
         $this->page(self::STORE.'/chatgpt-plus')->assertViewHas('comparison', null);
         Http::assertSentCount(1);
@@ -124,7 +124,7 @@ class LachugaStoreTest extends TestCase
         $runner = app(ParserRunner::class);
         $parser = new LachugaStore;
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $catalog = $this->page('/find/chatgpt/pro')->assertOk()->viewData('merchants')['lachuga'];
+        $catalog = $this->page('/find/chatgpt/pro')->assertOk()->merchants()['lachuga'];
         Assert::same(array_column($catalog['items'], 'plan'), ['Plus']);
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
         $this->page('/find/chatgpt/pro')->assertOk()->assertViewHas('merchants', static fn (array $merchants): bool => ! isset($merchants['lachuga']));

@@ -26,7 +26,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_a_plan_address_opens_the_exact_period_and_includes_links_to_other_periods(): void
     {
-        $suno = Product::where('slug', 'suno')->firstOrFail();
+        $suno = Product::query()->where('slug', 'suno')->firstOrFail();
         $annual = ProductPlan::factory()->for($suno)->create([
             'name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 9600,
         ]);
@@ -37,10 +37,10 @@ class CatalogUrlTest extends TestCase
         $response = $this->page('/find/suno/pro-1y')->assertOk()
             ->assertViewHas('service', 'suno')->assertViewHas('selectedPlan', $annual->id)
             ->assertSee('data-service="suno"', false)->assertSee('data-plan="'.$annual->id.'"', false);
-        $plans = $response->viewData('products')->firstWhere('slug', 'suno')['plans'];
-        Assert::same($plans->firstWhere('id', $annual->id)['path'], '/find/suno/pro-1y');
-        Assert::same($plans->firstWhere('name', 'Pro')['path'], '/find/suno/pro');
-        Assert::same($plans->firstWhere('id', $free->id)['path'], '/find/suno/free');
+        $plans = $response->products()->firstOrFail('slug', 'suno')['plans'];
+        Assert::same($plans->firstOrFail('id', $annual->id)['path'], '/find/suno/pro-1y');
+        Assert::same($plans->firstOrFail('name', 'Pro')['path'], '/find/suno/pro');
+        Assert::same($plans->firstOrFail('id', $free->id)['path'], '/find/suno/free');
         $this->page('/find/suno/free')->assertOk()->assertViewHas('selectedPlan', $free->id);
         $this->page('/find/suno')->assertOk()->assertViewIs('plans')
             ->assertSeeTextInOrder(['Тарифы Suno', 'На месяц', 'Pro', '$10', 'На год', 'Pro', '$96', 'Бесплатно'])
@@ -64,7 +64,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_short_chatgpt_pro_link_opens_the_monthly_pro_200_plan_only_while_published(): void
     {
-        $plan = ProductPlan::whereName('Pro 200')->firstOrFail();
+        $plan = ProductPlan::query()->where('name', 'Pro 200')->firstOrFail();
         $this->page('/find/chatgpt/pro')->assertOk()->assertViewHas('selectedPlan', $plan->id);
 
         $plan->update(['is_published' => false]);
@@ -75,7 +75,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_tax_links_select_a_region_or_request_a_us_rate_without_assuming_zero(): void
     {
-        $plan = ProductPlan::whereName('Pro 200')->firstOrFail();
+        $plan = ProductPlan::query()->where('name', 'Pro 200')->firstOrFail();
         foreach ([
             'singapore' => 'SG', 'SG' => 'SG', 'Сингапур' => 'SG', 'germany' => 'DE',
             'usa' => 'US', 'us' => 'US', 'США' => 'US', 'us-or' => 'US-OR', 'oregon' => 'US-OR',
@@ -83,8 +83,8 @@ class CatalogUrlTest extends TestCase
             $response = $this->page('/find/chatgpt/pro/'.rawurlencode($segment))->assertOk()
                 ->assertViewHas('selectedPlan', $plan->id)
                 ->assertSee('data-tax="'.$mode.'" data-tax-value=""', false);
-            $plans = $response->viewData('products')->firstWhere('slug', 'chatgpt')['plans'];
-            Assert::same($plans->firstWhere('id', $plan->id)['path'], '/find/chatgpt/pro');
+            $plans = $response->products()->firstOrFail('slug', 'chatgpt')['plans'];
+            Assert::same($plans->firstOrFail('id', $plan->id)['path'], '/find/chatgpt/pro');
         }
     }
 
@@ -130,12 +130,12 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_monthly_bookmarks_redirect_once_with_tax_and_renewal_parameters(): void
     {
-        $this->page('/find/suno/pro-1m')->assertStatus(301)->assertRedirect('/find/suno/pro');
-        $this->page('/find/suno/pro-1m/sg?months=9&pay=card')->assertStatus(301)
+        $this->page('/find/suno/pro-1m')->assertMovedPermanently()->assertRedirect('/find/suno/pro');
+        $this->page('/find/suno/pro-1m/sg?months=9&pay=card')->assertMovedPermanently()
             ->assertRedirect('/find/suno/pro/sg?months=9&pay=card');
         $this->page('/find/suno/pro/sg?months=9&pay=card')->assertOk()->assertViewHas('tax', ['mode' => 'SG']);
-        $this->page('/find/claude/max-1m/tax-8.875')->assertStatus(301)->assertRedirect('/find/claude/max/tax-8.875');
-        $this->page('/find/chatgpt/pro-200-1m/0')->assertStatus(301)->assertRedirect('/find/chatgpt/pro-200/0');
+        $this->page('/find/claude/max-1m/tax-8.875')->assertMovedPermanently()->assertRedirect('/find/claude/max/tax-8.875');
+        $this->page('/find/chatgpt/pro-200-1m/0')->assertMovedPermanently()->assertRedirect('/find/chatgpt/pro-200/0');
         $this->page('/find/suno/pro-1m/101')->assertNotFound();
         $this->page('/find/suno/unknown-1m')->assertNotFound();
     }
@@ -158,7 +158,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_monthly_and_annual_slugs_keep_the_same_parent_plan_after_editing_the_title(): void
     {
-        $suno = Product::where('slug', 'suno')->firstOrFail();
+        $suno = Product::query()->where('slug', 'suno')->firstOrFail();
         $monthly = $suno->plans()->where('slug', 'pro')->firstOrFail();
         $monthly->forceFill(['name' => 'Авторский тариф'])->save();
         $yearly = ProductPlan::factory()->for($suno)->create(['name' => 'Pro (год)', 'period' => 'год']);
@@ -173,7 +173,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_legacy_links_redirect_to_the_published_plan_and_keep_example_parameters(): void
     {
-        $plan = ProductPlan::whereName('Pro 200')->firstOrFail();
+        $plan = ProductPlan::query()->where('name', 'Pro 200')->firstOrFail();
         $this->page('/find?product=chatgpt&plan='.$plan->id)->assertRedirect('/find/chatgpt/pro-200');
         $this->page('/find?product=chatgpt&tariff=Pro%20200&example=boloto')
             ->assertRedirect('/find/chatgpt/pro-200?example=boloto');
@@ -186,9 +186,9 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_old_example_links_do_not_expose_the_invoice_or_bypass_publication(): void
     {
-        $claude = Product::where('slug', 'claude')->firstOrFail();
+        $claude = Product::query()->where('slug', 'claude')->firstOrFail();
         $max = $claude->plans()->where('slug', 'max')->firstOrFail();
-        ProductPlan::factory()->for($claude)->create(['name' => 'Other', 'price_cents' => 10000]);
+        ProductPlan::factory()->for($claude)->create(['name' => 'Other', 'price_cents' => 10_000]);
 
         $this->page('/find/claude')->assertOk()->assertSeeText('$100')
             ->assertDontSee('max-5x-1m')->assertDontSeeText('115,96')->assertDontSeeText('Календарный месяц');
@@ -196,10 +196,10 @@ class CatalogUrlTest extends TestCase
         $this->page('/find/claude/max-1m/sg?example=1&ref=start')->assertRedirect('/find/claude/max/sg?ref=start');
         $response = $this->page('/find/claude/max')->assertOk()->assertViewHas('selectedPlan', $max->id)
             ->assertDontSee('referenceInvoice')->assertDontSee('totalSgdCents')->assertDontSee('equivalentCents');
-        $plans = $response->viewData('products')->firstWhere('slug', 'claude')['plans'];
-        Assert::same($plans->firstWhere('id', $max->id)['amount'], '100.00');
-        Assert::null($plans->firstWhere('id', $max->id)['regionalPrices']);
-        Assert::null($plans->firstWhere('name', 'Other')['regionalPrices']);
+        $plans = $response->products()->firstOrFail('slug', 'claude')['plans'];
+        Assert::same($plans->firstOrFail('id', $max->id)['amount'], '100.00');
+        Assert::null($plans->firstOrFail('id', $max->id)['regionalPrices']);
+        Assert::null($plans->firstOrFail('name', 'Other')['regionalPrices']);
 
         $max->update(['is_published' => false]);
         $this->page('/find/claude/max-5x-1m?example=1')->assertNotFound();
@@ -209,7 +209,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_unpublished_unknown_and_cross_service_plans_do_not_select_another_price(): void
     {
-        $plan = ProductPlan::whereName('Pro 200')->firstOrFail();
+        $plan = ProductPlan::query()->where('name', 'Pro 200')->firstOrFail();
         $this->page('/find/suno/pro-200')->assertNotFound();
         $this->page('/find?product=suno&plan='.$plan->id)->assertNotFound();
         $this->page('/find/suno/missing')->assertNotFound();

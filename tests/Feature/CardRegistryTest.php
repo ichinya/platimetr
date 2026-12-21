@@ -65,7 +65,7 @@ class CardRegistryTest extends TestCase
         $this->page('/cards/orbit-pay')->assertOk()->assertSeeText('Orbit Pay')->assertSeeText('Basic')
             ->assertSeeText('Перевод по СБП')->assertSeeText('1 350 ₽')->assertSeeText('91,25 ₽/$');
         foreach (['/', '/find', '/tools'] as $path) {
-            $plans = $this->page($path)->assertOk()->viewData('cardPlans');
+            $plans = $this->page($path)->assertOk()->cardPlans();
             $plan = collect($plans)->sole('id', 'orbit-pay-basic');
             Assert::same($plan['service'], 'orbit-pay');
             Assert::same($plan['purchasePercent'], 0.75);
@@ -86,11 +86,12 @@ class CardRegistryTest extends TestCase
         $this->seed(CardSeeder::class);
         $registry = new CardRegistry(__DIR__.'/../Fixtures/Cards/Providers', 'Tests\\Fixtures\\Cards\\Providers');
         $this->app()->instance(CardRegistry::class, $registry);
+        /** @var Parser $parser */
         $parser = Mockery::mock(Parser::class, [
             'key' => 'orbit-pay.terms',
             'productSlug' => 'orbit-pay',
             'sourceUrl' => 'https://orbit.example/terms',
-            'parse' => ['issue' => ['kopecks' => 145000]],
+            'parse' => ['issue' => ['kopecks' => 145_000]],
         ]);
         Http::fakeSequence('https://orbit.example/terms')->push(['amount' => 1450])->push(['amount' => 1450]);
 

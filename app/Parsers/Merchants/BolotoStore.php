@@ -81,15 +81,6 @@ final class BolotoStore implements LocalParser, MerchantParser
         ],
     ];
 
-    private const array LEGACY_SLUG_WORDS = [
-        'chatgpt' => 'чатгпт', 'suno' => 'суно', 'gemini' => 'джемини', 'claude' => 'клод',
-        'grok' => 'грок', 'cursor' => 'курсор', 'perplexity' => 'перплексити', 'opencode' => 'опенкод',
-        'muse' => 'мьюз', 'kimi' => 'кими', 'codex' => 'кодекс', 'pro' => 'про', 'plus' => 'плюс',
-        'max' => 'макс', 'go' => 'го', 'premium' => 'премиум', 'ultra' => 'ультра', 'trial' => 'триал',
-        'super' => 'супер', 'premier' => 'премьер', 'platinum' => 'платинум', 'business' => 'бизнес',
-        'invite' => 'инвайт',
-    ];
-
     public function localSnapshot(): string
     {
         return json_encode(['verified_on' => self::VERIFIED_ON] + self::BUTTONS, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
@@ -105,12 +96,12 @@ final class BolotoStore implements LocalParser, MerchantParser
         if ($origin !== 'admin') {
             $snapshot ??= $this->localSnapshot();
         }
-        if ($snapshot === null || strlen($snapshot) > 262144) {
+        if ($snapshot === null || strlen($snapshot) > 262_144) {
             throw new UnexpectedValueException('Укажите локальный JSON кнопок до 256 КБ. Подключение Telegram отключено.');
         }
 
         $records = $this->parse($snapshot);
-        if ($this->shouldSync($origin, null) && array_diff(array_keys(self::BUTTONS), array_column($records, 'category'))) {
+        if ($this->shouldSync($origin, null) && array_diff(array_keys(self::BUTTONS), array_column($records, 'category')) !== []) {
             throw new UnexpectedValueException('Для публикации нужны все категории. Текущая витрина сохранена.');
         }
 
@@ -140,48 +131,17 @@ final class BolotoStore implements LocalParser, MerchantParser
     /** @return array<string, array{category: string, title: string, priceKop: ?int, stock: int}> */
     public function parse(string $snapshot): array
     {
-        $categories = json_decode($snapshot, true, 16, JSON_THROW_ON_ERROR);
-        if (isset($categories['verified_on'])) {
-            if (! is_string($categories['verified_on']) || ! Carbon::hasFormat($categories['verified_on'], 'Y-m-d')) {
-                throw new UnexpectedValueException('Укажите дату снимка в формате ГГГГ-ММ-ДД.');
-            }
-            unset($categories['verified_on']);
-        }
-        if (! is_array($categories) || ! $categories || array_diff(array_keys($categories), array_keys(self::BUTTONS))) {
-            throw new UnexpectedValueException('Ожидается JSON с названиями категорий и кнопками товаров.');
-        }
-
+        $categories = BolotoSnapshot::categories($snapshot, array_keys(self::BUTTONS));
         $records = [];
         $slugs = [];
         foreach ($categories as $category => $buttons) {
             $count = count($records);
-            foreach ($this->labels($buttons) as $label) {
-                $label = preg_replace('/\s+/u', ' ', trim($label));
-                $label = preg_replace('/^[^\p{L}\d]+/u', '', $label);
-                if ($label === 'Назад') {
+            foreach (BolotoButtons::labels($buttons) as $label) {
+                $offer = BolotoStock::parse($category, $label);
+                if ($offer === null) {
                     continue;
                 }
-
-                $parts = preg_split('/\s*[•·]\s*/u', $label);
-                $title = $parts[0];
-                if (! preg_match('/^[\p{L}\d][\p{L}\d .,+\/()×_-]{0,119}$/uD', $title)) {
-                    throw new UnexpectedValueException("Проверьте название товара в категории {$category}.");
-                }
-                if (count($parts) === 2 && mb_strtolower($parts[1]) === 'нет в наличии') {
-                    $priceKop = null;
-                    $stock = 0;
-                } elseif (count($parts) === 3
-                    && preg_match('/^(\d{1,8}|\d{1,3}(?: \d{3}){1,2})(?:[,.](\d{1,2}))? ?₽$/uD', $parts[1], $price)
-                    && preg_match('/^([1-9]\d{0,6}) ?шт\.?$/uiD', $parts[2], $quantity)) {
-                    $priceKop = (int) str_replace(' ', '', $price[1]) * 100 + (int) str_pad($price[2] ?? '', 2, '0');
-                    $stock = (int) $quantity[1];
-                    if ($priceKop <= 0) {
-                        throw new UnexpectedValueException("Нулевая цена в категории {$category}.");
-                    }
-                } else {
-                    throw new UnexpectedValueException("Проверьте цену и остаток в категории {$category}.");
-                }
-
+                [$title,$priceKop,$stock] = $offer;
                 $key = Str::slug($category).'.'.Str::slug($title, '-', 'ru');
                 $slug = self::offerSlug($category, $title);
                 if (isset($records[$key]) || isset($slugs[$slug])) {
@@ -198,86 +158,35 @@ final class BolotoStore implements LocalParser, MerchantParser
         return $records;
     }
 
-    /** @return iterable<string> */
-    private function labels(mixed $buttons): iterable
-    {
-        $markup = $buttons['reply_markup'] ?? $buttons;
-        $rows = $markup['inline_keyboard'] ?? $markup['rows'] ?? $markup;
-        if (! is_array($rows) || ! array_is_list($rows)) {
-            throw new UnexpectedValueException('Ожидается список подписей кнопок или клавиатура Telegram.');
-        }
-        foreach ($rows as $row) {
-            if (is_string($row)) {
-                yield $row;
-
-                continue;
-            }
-            $items = $row['buttons'] ?? $row;
-            if (! is_array($items) || ! array_is_list($items)) {
-                throw new UnexpectedValueException('Не удалось прочитать ряд кнопок.');
-            }
-            foreach ($items as $item) {
-                if (! is_string($item['text'] ?? null)) {
-                    throw new UnexpectedValueException('Отсутствует подпись кнопки.');
-                }
-                yield $item['text'];
-            }
-        }
-    }
-
     /** @return array{date: string, items: list<array{category: string, title: string, priceKop: ?int, stock: int}>} */
     public function catalog(): array
     {
+        /** @var object{checked_at:string,snapshot:string,origin:string}|null $run */
         $run = DB::table('parser_runs')->where('parser_key', self::KEY)->whereIn('origin', ['admin', 'schedule'])
             ->whereIn('status', ['baseline', 'changed'])->whereNotNull('snapshot')->latest('id')->first();
+        /** @var array<string,array{category:string,title:string,priceKop:?int,stock:int}> $items */
         $items = $run
             ? json_decode($run->snapshot, true, flags: JSON_THROW_ON_ERROR)
             : $this->parse($this->localSnapshot());
-        $date = $run ? Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y') : null;
-        if ($run === null || $run->origin === 'schedule') {
-            $date = Carbon::createFromFormat('!Y-m-d', self::VERIFIED_ON)->format('d.m.Y');
-        }
+        $date = $run?->origin === 'admin'
+            ? Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y')
+            : Carbon::createFromFormat('!Y-m-d', self::VERIFIED_ON)?->format('d.m.Y');
 
         return ['date' => $date ?? 'Дата не указана', 'items' => array_values($items)];
     }
 
     public static function offerSlug(string $category, string $title): string
     {
-        return Str::slug(self::offerName($category, $title), '-', 'ru');
+        return BolotoSlug::offerSlug($category, $title);
     }
 
     public static function legacyOfferSlug(string $category, string $title): string
     {
-        $localized = preg_replace_callback('/[a-z]+/', static fn (array $word): string => self::LEGACY_SLUG_WORDS[$word[0]] ?? $word[0], self::offerName($category, $title));
-
-        return trim(preg_replace('/[^\p{L}\d]+/u', '-', $localized), '-');
-    }
-
-    private static function offerName(string $category, string $title): string
-    {
-        $name = mb_strtolower($title);
-        if (! str_contains($name, strtolower($category))) {
-            $name = strtolower($category).' '.$name;
-        }
-
-        return match ($name) {
-            'chatgpt pro 100/x10' => 'chatgpt pro 100',
-            'chatgpt pro 200/x20' => 'chatgpt pro',
-            'chatgpt pro 500/x50' => 'chatgpt pro 500',
-            default => $name,
-        };
+        return BolotoSlug::legacyOfferSlug($category, $title);
     }
 
     public function editableSnapshot(): string
     {
-        $categories = [];
-        foreach ($this->catalog()['items'] as $item) {
-            $price = $item['priceKop'];
-            $availability = $price === null ? 'нет в наличии'
-                : number_format($price / 100, $price % 100 ? 2 : 0, ',', '').' ₽ • '.$item['stock'].' шт';
-            $categories[$item['category']][] = $item['title'].' • '.$availability;
-        }
-
-        return json_encode($categories, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        return BolotoSnapshot::encode($this->catalog()['items']);
     }
 }

@@ -8,6 +8,7 @@ use App\Domains\Pricing\PriceHistory;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\Request;
 use Laratesto\Testing\LaravelResponse;
@@ -20,10 +21,10 @@ abstract class TestCase extends LaravelTestCase
 {
     public function setLaravelApplication(Application $application): void
     {
-        $db = $application['db']->connection();
+        $db = $application->make(DatabaseManager::class)->connection();
         if (! $application->environment('testing') || $db->getDatabaseName() !== 'platimetr_testing'
             || $db->getConfig('username') !== 'platimetr_test' || $db->getConfig('host') !== '127.0.0.1'
-            || (int) $db->getConfig('port') !== 13307 || $db->getConfig('unix_socket')) {
+            || (int) $db->getConfig('port') !== 13_307 || $db->getConfig('unix_socket')) {
             throw new LogicException('LaraTesto requires the isolated mysql-test database. Clear the Laravel config cache before running tests.');
         }
 
@@ -34,6 +35,16 @@ abstract class TestCase extends LaravelTestCase
     protected function seed(string $class = DatabaseSeeder::class): void
     {
         $this->artisan('db:seed', ['--class' => $class, '--no-interaction' => true])->assertSuccessful();
+    }
+
+    protected function fixture(string $name): string
+    {
+        $contents = file_get_contents(__DIR__.'/Fixtures/'.$name);
+        if ($contents === false) {
+            throw new LogicException("Missing fixture: {$name}");
+        }
+
+        return $contents;
     }
 
     protected function page(string $uri): PageResponse

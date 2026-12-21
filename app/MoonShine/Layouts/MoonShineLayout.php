@@ -33,7 +33,7 @@ final class MoonShineLayout extends AppLayout
     protected function colors(ColorManagerContract $colorManager): void
     {
         parent::colors($colorManager);
-        $colorManager->primary('#3158f5');
+        $colorManager->set('primary', '#3158f5');
     }
 
     protected function getFooterMenu(): array

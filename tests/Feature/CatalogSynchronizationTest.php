@@ -32,7 +32,7 @@ class CatalogSynchronizationTest extends TestCase
     private function prices(int $pro = 2000): array
     {
         $plans = [];
-        foreach (['pro_monthly' => $pro, 'pro_annual' => 20000, 'max_5x_monthly' => 10000, 'max_20x_monthly' => 20000] as $key => $price) {
+        foreach (['pro_monthly' => $pro, 'pro_annual' => 20_000, 'max_5x_monthly' => 10_000, 'max_20x_monthly' => 20_000] as $key => $price) {
             $plans[$key] = [
                 'amount_minor' => $price, 'currency' => 'USD', 'interval' => $key === 'pro_annual' ? 'year' : 'month',
             ];
@@ -53,11 +53,11 @@ class CatalogSynchronizationTest extends TestCase
         $this->post(self::CHECK)->assertRedirect(self::HISTORY);
         $this->page(self::HISTORY)->assertOk()->assertSeeText('Синхронизировано — 4 из 4')
             ->assertSeeText('Опубликовано новых тарифов — 3')->assertSeeText('Привязано существующих — 1')->assertSee(self::SYNC);
-        $pro = Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
+        $pro = Product::query()->where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
         Assert::true($pro->is_published);
-        $catalog = $this->withoutVite()->page('/find')->assertOk()->viewData('products');
-        Assert::true($catalog->firstWhere('slug', 'claude')['plans']->contains('name', 'Ultra'));
-        Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'ultra')->firstOrFail()->update(['is_published' => false]);
+        $catalog = $this->withoutVite()->page('/find')->assertOk()->products();
+        Assert::true($catalog->firstOrFail('slug', 'claude')['plans']->contains('name', 'Ultra'));
+        Product::query()->where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'ultra')->firstOrFail()->update(['is_published' => false]);
         Assert::same($pro->price_cents, 2000);
         Assert::same($pro->source->url, 'https://claude.com/pricing');
         $pro->update(['name' => 'Личный Pro', 'note' => 'Сохранить текст']);
@@ -68,19 +68,19 @@ class CatalogSynchronizationTest extends TestCase
             'note' => 'Сохранить текст', 'is_published' => true,
         ]);
         $this->page(self::HISTORY)->assertOk()->assertSeeText('Обновлено цен — 1');
-        $catalog = $this->page('/find')->assertOk()->assertSee('22.50')->viewData('products');
-        Assert::false($catalog->firstWhere('slug', 'claude')['plans']->contains('name', 'Ultra'));
+        $catalog = $this->page('/find')->assertOk()->assertSee('22.50')->products();
+        Assert::false($catalog->firstOrFail('slug', 'claude')['plans']->contains('name', 'Ultra'));
         $this->travel(1)->day();
         $this->post(self::CHECK)->assertRedirect();
-        Assert::same($pro->refresh()->verified_on->toDateString(), '2026-12-12');
+        Assert::same($pro->refresh()->verified_on?->toDateString(), '2026-12-12');
         $this->travel(1)->day();
         $this->post(self::CHECK)->assertRedirect();
-        Assert::same($pro->refresh()->verified_on->toDateString(), '2026-12-12');
+        Assert::same($pro->refresh()->verified_on?->toDateString(), '2026-12-12');
         Assert::same($pro->price_cents, 2250);
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x']);
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x-1m']);
-        $this->assertDatabaseHas('plan_terms', ['slug' => 'max', 'product_id' => $pro->product_id, 'price_cents' => 10000]);
-        Assert::same(ProductPlan::where('product_id', $pro->product_id)->where('channel', 'feed')->count(), 4);
+        $this->assertDatabaseHas('plan_terms', ['slug' => 'max', 'product_id' => $pro->product_id, 'price_cents' => 10_000]);
+        Assert::same(ProductPlan::query()->where('product_id', $pro->product_id)->where('channel', 'feed')->count(), 4);
         $this->page('/admin/resource/product-plan-resource/product-plan-index-page')->assertOk()
             ->assertSeeText('Личный Pro')->assertSeeText('Вручную')->assertSeeText('Парсер');
     }
@@ -99,12 +99,12 @@ class CatalogSynchronizationTest extends TestCase
         $this->travel(2)->days();
         $file = UploadedFile::fake()->createWithContent('local.json', json_encode($this->prices(500), JSON_THROW_ON_ERROR));
         $this->artisan('parsers:check', ['key' => 'claude.subscription-pricing', 'snapshot' => $file->getRealPath()])->assertSuccessful();
-        $plan = Product::where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
+        $plan = Product::query()->where('slug', 'claude')->firstOrFail()->plans()->where('slug', 'pro')->firstOrFail();
         Assert::same($plan->price_cents, 2000);
         $plan->update(['price_cents' => 1550]);
         $this->post(self::SYNC)->assertRedirect(self::HISTORY);
         Assert::same($plan->refresh()->price_cents, 2000);
-        Assert::same($plan->verified_on->toDateString(), '2026-12-02');
+        Assert::same($plan->verified_on?->toDateString(), '2026-12-02');
         Assert::same(DB::table('parser_runs')->where('parser_key', 'claude.subscription-pricing')->count(), 3);
         Http::assertSentCount(2);
     }
@@ -113,12 +113,12 @@ class CatalogSynchronizationTest extends TestCase
     public function test_conflicting_manual_plans_are_reported_and_left_intact(): void
     {
         $product = Product::factory()->create(['slug' => 'claude']);
-        $manual = ProductPlan::factory()->for($product)->create(['name' => 'Max', 'price_cents' => 12235]);
+        $manual = ProductPlan::factory()->for($product)->create(['name' => 'Max', 'price_cents' => 12_235]);
         Http::fake([ClaudeSubscriptionPricing::SOURCE => Http::response($this->prices())]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->post(self::CHECK)->assertRedirect();
         $this->page(self::HISTORY)->assertOk()->assertSeeText('Синхронизировано — 3 из 4')->assertSeeText('«Max»');
-        Assert::same($manual->refresh()->price_cents, 12235);
+        Assert::same($manual->refresh()->price_cents, 12_235);
         Assert::same($manual->channel, 'manual');
         $this->assertDatabaseCount('plan_terms', 4);
     }
@@ -138,7 +138,7 @@ class CatalogSynchronizationTest extends TestCase
         $this->assertDatabaseCount('product_plans', 0);
         $this->assertDatabaseCount('sources', 0);
         $this->assertDatabaseCount('parser_runs', 1);
-        Assert::true(json_decode(DB::table('parser_runs')->value('catalog_sync'), true)['error']);
+        Assert::true(json_decode((string) DB::table('parser_runs')->value('catalog_sync'), true)['error'] ?? null);
     }
 
     #[Test]

@@ -7,8 +7,10 @@ use App\Models\Product;
 use App\Models\ProductPlan;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
@@ -34,10 +36,11 @@ class AdministrationTest extends TestCase
     #[Test]
     public function test_admin_can_sign_in_and_see_the_catalog_dashboard(): void
     {
-        $admin = MoonshineUser::factory()->create(['password' => Hash::make('Example12!admin')]);
+        $password = Str::password();
+        $admin = MoonshineUser::factory()->create(['password' => Hash::make($password)]);
         $plan = ProductPlan::factory()->create(['price_cents' => 1355]);
 
-        $this->post('/admin/authenticate', ['username' => $admin->email, 'password' => 'Example12!admin'])->assertRedirect();
+        $this->post('/admin/authenticate', ['username' => $admin->email, 'password' => $password])->assertRedirect();
         $this->assertAuthenticatedAs($admin, 'moonshine');
         $this->page('/admin')->assertOk()->assertSeeText('Последние изменения тарифов')
             ->assertSeeText($plan->product->name)->assertSeeText('13,55')->assertSeeText('Администраторы');
@@ -56,8 +59,9 @@ class AdministrationTest extends TestCase
             ->assertSessionHas('url.intended', $origin.'/admin/page/parsers');
         $this->page($local.'/login')->assertOk()->assertSee($origin.'/admin/authenticate');
 
-        $admin = MoonshineUser::factory()->create(['password' => Hash::make('Example12!admin')]);
-        $this->post($local.'/authenticate', ['username' => $admin->email, 'password' => 'Example12!admin'])
+        $password = Str::password();
+        $admin = MoonshineUser::factory()->create(['password' => Hash::make($password)]);
+        $this->post($local.'/authenticate', ['username' => $admin->email, 'password' => $password])
             ->assertRedirect($origin.'/admin/page/parsers');
         $this->page($local)->assertOk()
             ->assertSee($origin.'/admin/page/parsers')
@@ -80,13 +84,16 @@ class AdministrationTest extends TestCase
     #[Test]
     public function test_logout_revokes_remembered_admin_access(): void
     {
-        $admin = MoonshineUser::factory()->create(['password' => Hash::make('Example12!admin')]);
-        $rememberCookie = Auth::guard('moonshine')->getRecallerName();
+        $password = Str::password();
+        $admin = MoonshineUser::factory()->create(['password' => Hash::make($password)]);
+        /** @var SessionGuard $guard */
+        $guard = Auth::guard('moonshine');
+        $rememberCookie = $guard->getRecallerName();
         $login = $this->post('/admin/authenticate', [
-            'username' => $admin->email, 'password' => 'Example12!admin', 'remember' => true,
+            'username' => $admin->email, 'password' => $password, 'remember' => true,
         ])->assertRedirect()->assertCookie($rememberCookie);
 
-        $this->withCookie($rememberCookie, TestResponse::fromBaseResponse($login->response())->getCookie($rememberCookie)->getValue());
+        $this->withCookie($rememberCookie, TestResponse::fromBaseResponse($login->response())->getCookie($rememberCookie)?->getValue() ?? throw new \LogicException('Missing remember cookie'));
         $logout = $this->delete('/admin/logout')->assertRedirect(route('moonshine.login'));
         TestResponse::fromBaseResponse($logout->response())->assertCookieExpired($rememberCookie);
 
@@ -99,14 +106,14 @@ class AdministrationTest extends TestCase
     public function test_new_administrators_have_hashed_passwords(): void
     {
         $admin = MoonshineUser::factory()->create();
-        $password = 'Example-Password-12';
+        $password = Str::password();
 
         $this->actingAs($admin, 'moonshine')->postJson('/admin/resource/moon-shine-user-resource/crud', [
             'name' => 'Ольга', 'email' => 'olga@example.test',
             'password' => $password, 'password_confirmation' => $password,
         ])->assertCreated();
 
-        Assert::true(Hash::check($password, MoonshineUser::whereEmail('olga@example.test')->firstOrFail()->password));
+        Assert::true(Hash::check($password, MoonshineUser::query()->where('email', 'olga@example.test')->firstOrFail()->password));
     }
 
     #[Test]
@@ -219,8 +226,8 @@ class AdministrationTest extends TestCase
     public function test_admin_cannot_delete_a_merchant_source_or_service_linked_only_to_an_offer(): void
     {
         $this->artisan('parsers:refresh', ['--manual' => true])->assertSuccessful();
-        $source = Source::where('name', 'Каталог · Болото')->firstOrFail();
-        $product = Product::where('slug', 'gemini')->firstOrFail();
+        $source = Source::query()->where('name', 'Каталог · Болото')->firstOrFail();
+        $product = Product::query()->where('slug', 'gemini')->firstOrFail();
         Assert::same($product->plans()->count(), 0);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
             ->deleteJson('/admin/resource/source-resource/crud/'.$source->id)->assertForbidden();
@@ -245,7 +252,7 @@ class AdministrationTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->putJson('/admin/resource/faq-resource/crud/'.$faq->id, [
             'question' => 'Где данные?', 'answer' => 'На сайте A & B <пример>', 'sort_order' => 10, 'is_published' => 1,
         ])->assertOk();
-        Assert::same($faq->fresh()->answer, 'На сайте A & B <пример>');
+        Assert::same($faq->fresh()?->answer, 'На сайте A & B <пример>');
         $this->withoutVite()->page('/')->assertSeeTextInOrder(['Где данные?', 'На сайте A & B <пример>'])
             ->assertDontSee('<пример>', false);
     }

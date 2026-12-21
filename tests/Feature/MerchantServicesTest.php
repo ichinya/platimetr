@@ -32,7 +32,7 @@ class MerchantServicesTest extends TestCase
             'grok' => 'грок', 'cursor' => 'курсор', 'perplexity' => 'перплексити',
             'opencode' => 'опенкод', 'muse-ai' => 'мьюз', 'kimi' => 'кими',
         ];
-        $catalog = $this->page('/find')->assertOk()->viewData('products')->keyBy('slug');
+        $catalog = $this->page('/find')->assertOk()->products()->keyBy('slug');
         foreach ($services as $slug => $alias) {
             Assert::same($catalog[$slug]['path'], '/find/'.$slug);
             Assert::contains(explode(', ', $catalog[$slug]['aliases']), $alias);
@@ -45,7 +45,7 @@ class MerchantServicesTest extends TestCase
         $this->page('/')->assertOk()->assertSee(url('/find/kling'))->assertSee(url('/find/gemini'))->assertSeeText('Все сервисы');
         $this->page('/find/kling')->assertOk()->assertViewIs('plans')->assertSeeText('Ultra+');
         $this->page('/find/gemini/pro')->assertNotFound();
-        Product::where('slug', 'gemini')->update(['name' => 'Google Gemini', 'is_published' => false]);
+        Product::query()->where('slug', 'gemini')->update(['name' => 'Google Gemini', 'is_published' => false]);
         app(ServiceCatalog::class)->initialize();
         $this->assertDatabaseCount('products', 12);
         $this->assertDatabaseHas('products', ['slug' => 'gemini', 'name' => 'Google Gemini', 'is_published' => false]);
@@ -67,7 +67,7 @@ class MerchantServicesTest extends TestCase
                 'gemini-ultra-5x-na-1-mesyac', 'Gemini Ultra 5x на 1 месяц\",\"categoryName\":\"Gemini',
                 'runaway-max-1-mesyac', 'Runway MAX 1 месяц\",\"categoryName\":\"Runway',
             ],
-            file_get_contents(__DIR__.'/../Fixtures/lachuga.html'),
+            $this->fixture('lachuga.html'),
         );
         Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push(str_replace('1596000', '1620000', $html));
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
@@ -85,11 +85,11 @@ class MerchantServicesTest extends TestCase
         $this->page('/find/runway')->assertOk()->assertDontSeeText('Runway Max')->assertDontSee('/shops/');
 
         $this->page('/shops/lachuga/kling-pro-1-mesyac')->assertOk()->assertSee('/find/kling/pro');
-        $offers = $this->page('/find/kling/pro')->assertOk()->viewData('merchants')['lachuga']['items'];
+        $offers = $this->page('/find/kling/pro')->assertOk()->merchants()['lachuga']['items'];
         Assert::same(array_column($offers, 'plan'), ['Pro']);
-        Assert::same($offers[0]['quote']['sbp'], 1596000);
+        Assert::same($offers[0]['quote']['sbp'], 1_596_000);
         $this->artisan('parsers:check', ['key' => LachugaStore::KEY])->assertSuccessful();
-        Assert::same($this->page('/find/kling/pro')->viewData('merchants')['lachuga']['items'][0]['quote']['sbp'], 1620000);
+        Assert::same($this->page('/find/kling/pro')->merchants()['lachuga']['items'][0]['quote']['sbp'], 1_620_000);
         $this->page('/find/kling')->assertOk()->assertDontSeeText('16 200 ₽')->assertDontSeeText('15 960 ₽');
         Http::assertSentCount(2);
     }
@@ -119,7 +119,7 @@ class MerchantServicesTest extends TestCase
         $this->page('/find/claude/max')->assertOk()->assertDontSee('Готовый аккаунт')->assertDontSee('KYC-верификация');
         $this->page('/find/claude/kyc/sg')->assertNotFound();
         $this->page('/find/suno/kyc')->assertNotFound();
-        Product::where('slug', 'claude')->update(['is_published' => false]);
+        Product::query()->where('slug', 'claude')->update(['is_published' => false]);
         $this->page('/find/claude/kyc')->assertNotFound();
         $this->page('/shops/boloto/claude-kyc-verifikatsiya')->assertOk()->assertDontSee('/find/claude/kyc');
         Http::assertNothingSent();
@@ -136,7 +136,7 @@ class MerchantServicesTest extends TestCase
                 .'{\"topCategorySlug\":\"razovye-uslugi\",\"slug\":\"claude-rs\",\"name\":\"Claude Верификация личности Сербия\",\"variants\":[{\"id\":\"rs\",\"priceCents\":403200,\"available\":true}]',
                 '\"count\":8',
             ],
-            file_get_contents(__DIR__.'/../Fixtures/lachuga.html'),
+            $this->fixture('lachuga.html'),
         );
         Http::fakeSequence(LachugaStore::SOURCE)->push($html)->push(str_replace('403200', '355000', $html))
             ->push(str_replace('403200,\"available\":true', '355000,\"available\":false', $html));

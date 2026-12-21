@@ -6,6 +6,7 @@ namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
 
+/** @phpstan-import-type Plan from \App\Domains\Cards\CardContract */
 final class Pipl extends CardProvider
 {
     protected const bool COMPARE_SUBSCRIPTIONS = false;
@@ -58,6 +59,9 @@ final class Pipl extends CardProvider
         ];
     }
 
+    /**
+     * @param  Plan  $plan
+     */
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);

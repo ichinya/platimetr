@@ -61,16 +61,16 @@ final class CbrUsdRate implements Parser
         }
 
         $rates = [];
-        foreach ($xml->Valute as $quote) {
+        foreach ($xml->Valute ?? [] as $quote) {
             $code = (string) $quote->CharCode;
             if (! isset(self::CURRENCIES[$code])) {
                 continue;
             }
-            if (isset($rates[$code]) || count($quote->CharCode) !== 1 || count($quote->NumCode) !== 1
+            if (isset($rates[$code]) || $quote->CharCode?->count() !== 1 || $quote->NumCode?->count() !== 1
                 || (string) $quote->NumCode !== self::CURRENCIES[$code]) {
                 throw new UnexpectedValueException("Не удалось проверить курс {$code}.");
             }
-            $rates[$code] = $this->parseRate($quote, $code, $date);
+            $rates[$code] = CbrQuote::parse($quote, $code, $date);
         }
 
         if (! isset($rates['USD'])) {
@@ -78,32 +78,5 @@ final class CbrUsdRate implements Parser
         }
 
         return $rates;
-    }
-
-    /** @return array{effective_on: string, nominal: int, rub_ten_thousandths: int} */
-    private function parseRate(SimpleXMLElement $quote, string $code, string $date): array
-    {
-        $nominal = (string) $quote->Nominal;
-        if (count($quote->Nominal) !== 1 || ! preg_match('/^10{0,4}$/D', $nominal)
-            || ($code === 'USD' && ((string) $quote['ID'] !== 'R01235' || $nominal !== '1'))) {
-            throw new UnexpectedValueException("Проверьте номинал {$code}.");
-        }
-
-        if (count($quote->Value) !== 1 || ! preg_match('/^(\d{1,6}),(\d{4})$/D', (string) $quote->Value, $parts)) {
-            throw new UnexpectedValueException("Не удалось прочитать курс {$code}.");
-        }
-        $units = (int) ($parts[1].$parts[2]);
-        if ($units === 0) {
-            throw new UnexpectedValueException("Банк России вернул нулевой курс {$code}.");
-        }
-
-        if (isset($quote->VunitRate)) {
-            if (count($quote->VunitRate) !== 1 || ! preg_match('/^(\d{1,6}),(\d{1,8})$/D', (string) $quote->VunitRate, $unit)
-                || (int) ($unit[1].str_pad($unit[2], 8, '0')) * (int) $nominal !== $units * 10_000) {
-                throw new UnexpectedValueException("Не совпадает курс за единицу {$code}.");
-            }
-        }
-
-        return ['effective_on' => $date, 'nominal' => (int) $nominal, 'rub_ten_thousandths' => $units];
     }
 }

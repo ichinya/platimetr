@@ -97,6 +97,7 @@ return [
     // Authentication and profile
     'user_fields' => [
         'username' => 'email',
+        /** @mago-expect lint:no-literal-password Имя поля формы входа. */
         'password' => 'password',
         'name' => 'name',
         'avatar' => 'avatar',

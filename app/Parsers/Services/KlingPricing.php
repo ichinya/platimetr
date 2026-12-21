@@ -24,16 +24,16 @@ final class KlingPricing extends ManualPricing
             'name' => 'Pro', 'period' => 'месяц', 'price_cents' => 3256,
             'note' => 'Показана стоимость продления. Первый месяц по акции — $25,99. Цена без скидок — $37.',
         ],
-        'pro-1y' => ['name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 29304],
+        'pro-1y' => ['name' => 'Pro (год)', 'period' => 'год', 'price_cents' => 29_304],
         'premier' => [
-            'name' => 'Premier', 'period' => 'месяц', 'price_cents' => 18199,
+            'name' => 'Premier', 'period' => 'месяц', 'price_cents' => 18_199,
             'note' => 'Показана стоимость продления. Первый месяц по акции — $144,99. Цена без скидок — $207.',
         ],
-        'premier-1y' => ['name' => 'Premier (год)', 'period' => 'год', 'price_cents' => 163999],
+        'premier-1y' => ['name' => 'Premier (год)', 'period' => 'год', 'price_cents' => 163_999],
         'ultra-plus' => [
-            'name' => 'Ultra+', 'period' => 'месяц', 'price_cents' => 54499,
+            'name' => 'Ultra+', 'period' => 'месяц', 'price_cents' => 54_499,
             'note' => 'Показана стоимость продления. Первый месяц по акции — $432,99. Цена без скидок — $619.',
         ],
-        'ultra-plus-1y' => ['name' => 'Ultra+ (год)', 'period' => 'год', 'price_cents' => 490299],
+        'ultra-plus-1y' => ['name' => 'Ultra+ (год)', 'period' => 'год', 'price_cents' => 490_299],
     ];
 }

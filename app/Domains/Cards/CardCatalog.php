@@ -5,8 +5,15 @@ declare(strict_types=1);
 namespace App\Domains\Cards;
 
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @phpstan-import-type Provider from CardContract
+ * @phpstan-import-type Plan from CardContract
+ * @phpstan-import-type CardFee from CardContract
+ * @phpstan-import-type CardLimit from CardContract
+ */
 final class CardCatalog
 {
     public function __construct(private readonly CardRegistry $registry) {}
@@ -17,7 +24,7 @@ final class CardCatalog
         return array_map(static fn (CardContract $provider): array => $provider->page(), $this->providers());
     }
 
-    /** @return array{cardPlans:list<array<string,mixed>>, exchangeRates:array<string,array>, altynCard:?array, altynRate:?array, altynRules:?array} */
+    /** @return array{cardPlans:list<array<string,mixed>>, exchangeRates:array<string,array>, altynCard:?array, altynRate:?array, altynRules:?array,...} */
     public function calculatorData(): array
     {
         $rates = $this->officialRates();
@@ -35,6 +42,7 @@ final class CardCatalog
     private function providers(): array
     {
         $classes = $this->registry->all();
+        /** @var Collection<int,Provider> $providers */
         $providers = DB::table('card_providers')->where('is_published', true)->whereNotNull('profile')
             ->whereIn('slug', array_keys($classes))->orderBy('id')->get();
         if ($providers->isEmpty()) {
@@ -43,6 +51,7 @@ final class CardCatalog
 
         $latestQuote = DB::table('exchange_rates')->select('id')->whereColumn('card_plan_id', 'c.id')
             ->where('currency', 'USD')->orderByDesc('effective_at')->orderByDesc('id')->limit(1);
+        /** @var Collection<int,object{id:int,provider_id:int,options:?string,quote_id:?int}> $plans */
         $plans = DB::table('card_plans as c')->join('sources as s', 's.id', '=', 'c.source_id')
             ->whereIn('c.provider_id', $providers->pluck('id'))->where('c.is_published', true)
             ->select(['c.*', 's.url as source_url'])->selectSub($latestQuote, 'quote_id')->orderBy('c.id')->get();
@@ -53,19 +62,28 @@ final class CardCatalog
             ->get()->groupBy('card_plan_id');
         $quotes = DB::table('exchange_rates')->whereIn('id', $plans->pluck('quote_id'))->get()->keyBy('id');
 
+        /** @var array<int,non-empty-list<Plan>> $grouped */
         $grouped = [];
-        foreach ($plans as $plan) {
-            $plan->fees = [];
-            $plan->limits = [];
-            foreach ($fees->get($plan->id, []) as $fee) {
+        foreach ($plans as $row) {
+            $planFees = [];
+            $planLimits = [];
+            /** @var CardFee $fee */
+            foreach ($fees->get($row->id, []) as $fee) {
                 $name = $fee->condition_code === 'standard' ? $fee->operation : $fee->operation.'.'.$fee->condition_code;
-                $plan->fees[$name] = $fee;
+                $planFees[$name] = $fee;
             }
-            foreach ($limits->get($plan->id, []) as $limit) {
-                $plan->limits[$limit->operation.'.'.$limit->period] = $limit;
+            /** @var CardLimit $limit */
+            foreach ($limits->get($row->id, []) as $limit) {
+                $planLimits[$limit->operation.'.'.$limit->period] = $limit;
             }
-            $plan->quote = $quotes->get($plan->quote_id);
-            $plan->options = json_decode($plan->options ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+            /** @var Plan $plan */
+            $plan = (object) [
+                ...(array) $row,
+                'fees' => $planFees,
+                'limits' => $planLimits,
+                'quote' => $row->quote_id === null ? null : $quotes->get($row->quote_id),
+                'options' => json_decode($row->options ?? '{}', true, flags: JSON_THROW_ON_ERROR),
+            ];
             $grouped[$plan->provider_id][] = $plan;
         }
 
@@ -73,7 +91,7 @@ final class CardCatalog
         foreach ($providers as $provider) {
             if (isset($grouped[$provider->id])) {
                 $class = $classes[$provider->slug];
-                $result[$provider->slug] = new $class($provider, $grouped[$provider->id]);
+                $result[$provider->slug] = new \ReflectionClass($class)->newInstance($provider, $grouped[$provider->id]);
             }
         }
 
@@ -85,18 +103,21 @@ final class CardCatalog
     {
         $quotes = DB::table('exchange_rates')->where('kind', 'official');
         $date = (clone $quotes)->where('currency', 'USD')->max('effective_at');
-        if (! $date) {
+        if (! is_string($date)) {
             return [];
         }
 
-        $rates = [];
-        foreach ($quotes->where('effective_at', $date)->get() as $row) {
-            $rates[$row->currency] = [
-                'effective_on' => Carbon::parse($date)->format('d.m.Y'),
-                'nominal' => $row->nominal, 'rub_ten_thousandths' => $row->rub_ten_thousandths,
-            ];
-        }
+        $effectiveOn = Carbon::parse($date)->format('d.m.Y');
+        /** @var Collection<int,object{currency:string,nominal:int,rub_ten_thousandths:int}> $rows */
+        $rows = $quotes->where('effective_at', $date)->get();
 
-        return $rates;
+        return $rows->mapWithKeys(static function (object $row) use ($effectiveOn): array {
+            /** @var object{currency:string,nominal:int,rub_ten_thousandths:int} $row */
+            return [$row->currency => [
+                'effective_on' => $effectiveOn,
+                'nominal' => $row->nominal,
+                'rub_ten_thousandths' => $row->rub_ten_thousandths,
+            ]];
+        })->all();
     }
 }

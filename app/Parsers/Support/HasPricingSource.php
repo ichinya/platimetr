@@ -8,6 +8,10 @@ use Illuminate\Support\Str;
 
 trait HasPricingSource
 {
+    protected const string SERVICE = '';
+
+    public const string SOURCE = '';
+
     public function productSlug(): string
     {
         return Str::slug(static::SERVICE);

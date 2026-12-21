@@ -41,7 +41,7 @@ class HomePageTest extends TestCase
         ])->assertSee(url('/find/claude/max'))->assertSee('data-amount="100.00"', false)
             ->assertDontSee('example=1')->assertDontSeeText('Исторический пример');
 
-        $response->viewData('featuredPlan')->update(['is_published' => false]);
+        $response->featuredPlan()->update(['is_published' => false]);
         $this->page('/')->assertDontSee('/find/claude/max');
     }
 

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use UnexpectedValueException;
 
+/** @property-read string $mark */
 #[Fillable(['name', 'slug', 'aliases', 'sort_order', 'is_published'])]
 class Product extends Model
 {
@@ -28,7 +29,7 @@ class Product extends Model
     /** @return list<string> */
     public static function reservedSlugs(): array
     {
-        return ['find', 'tools', 'cards', 'shops', 'up', 'storage', 'build', 'custom', config('moonshine.prefix')];
+        return ['find', 'tools', 'cards', 'shops', 'up', 'storage', 'build', 'custom', (string) config('moonshine.prefix')];
     }
 
     protected function casts(): array

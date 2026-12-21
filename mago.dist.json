@@ -1,0 +1,30 @@
+{
+    "extends": "vendor/ichinya/laramago/presets/laravel.toml",
+    "php-version": "8.5",
+    "source": {
+        "paths": [
+            "app",
+            "bootstrap",
+            "config",
+            "database",
+            "lang",
+            "public/index.php",
+            "routes",
+            "testo.php",
+            "tests"
+        ],
+        "includes": [
+            "vendor"
+        ]
+    },
+    "extension-hosts": {
+        "laramago": {
+            "command": [
+                "php",
+                "vendor/ichinya/laramago/bin/laramago-worker.php",
+                "vendor/autoload.php"
+            ],
+            "maximum-payload-size": 8388608
+        }
+    }
+}

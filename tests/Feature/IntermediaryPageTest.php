@@ -39,12 +39,12 @@ class IntermediaryPageTest extends TestCase
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»');
         $items = app(MerchantCatalog::class)->get(app(Boloto::class), includeUnavailable: true)['items'];
         Assert::count(array_unique(array_column($items, 'path')), 41);
-        Assert::same($this->page('/tools')->assertOk()->viewData('merchants')['boloto']['items'], array_values(array_filter($items, fn (array $item): bool => $item['stock'] > 0)));
+        Assert::same($this->page('/tools')->assertOk()->merchants()['boloto']['items'], array_values(array_filter($items, fn (array $item): bool => $item['stock'] > 0)));
         $store->assertDontSeeText('Muse AI')->assertDontSeeText('Нет в наличии');
         foreach ($items as $item) {
             Assert::string($item['path'])->matchesRegex('~^/shops/boloto/[a-z0-9]+(?:-[a-z0-9]+)*$~D');
             $page = $this->page($item['path'])->assertOk()->assertSeeText($item['title']);
-            Assert::same($page->viewData('item'), $item);
+            Assert::same($page->item(), $item);
             if ($item['stock'] === 0) {
                 $store->assertDontSee('href="'.$item['path'].'"', false);
                 $page->assertSeeText('Нет в наличии')->assertDontSeeText('Цена витрины')->assertDontSee('t.me/');
@@ -68,15 +68,15 @@ class IntermediaryPageTest extends TestCase
             ->assertSeeText('15 700 ₽')->assertSeeText('Комиссия 6% +942 ₽')->assertSeeText('16 642 ₽')
             ->assertSeeText('По чеку')->assertSeeText('≈ 16 799 ₽')->assertSeeText('≈ 15 229 ₽')
             ->assertSee('/find/chatgpt/pro-200')->assertSee('https://t.me/BolotoStore_bot');
-        $item = $page->viewData('item');
+        $item = $page->item();
         Assert::same($item['path'], self::PRO);
-        Assert::same(collect($this->page('/find/chatgpt/pro')->viewData('merchants')['boloto']['items'])->firstWhere('plan', 'Pro 200'), $item);
+        Assert::same(collect($this->page('/find/chatgpt/pro')->merchants()['boloto']['items'])->firstWhere('plan', 'Pro 200'), $item);
         foreach ([100 => 10, 500 => 50] as $amount => $multiplier) {
             $page->assertSee(self::PRO.'-'.$amount);
             $this->page(self::PRO.'-'.$amount)->assertOk()->assertSeeText("ChatGPT Pro {$amount}/X{$multiplier}")
                 ->assertDontSeeText('По чеку')->assertDontSeeText('на вашем аккаунте');
         }
-        ProductPlan::where('slug', 'pro-200')->update(['is_published' => false]);
+        ProductPlan::query()->where('slug', 'pro-200')->update(['is_published' => false]);
         $this->page(self::PRO)->assertOk()->assertViewHas('comparison', null);
     }
 
@@ -84,11 +84,11 @@ class IntermediaryPageTest extends TestCase
     public function test_checkout_and_estimates_come_from_the_same_snapshot(): void
     {
         $gemini = $this->page(self::STORE.'/gemini-pro')->assertOk()
-            ->assertSeeText('2 109,40 ₽')->assertSeeText('2 129,30 ₽')->assertSeeText('По счёту')->viewData('item');
+            ->assertSeeText('2 109,40 ₽')->assertSeeText('2 129,30 ₽')->assertSeeText('По счёту')->item();
         Assert::true($gemini['own']);
         Assert::same($gemini['quote'], [
-            'sbpFee' => 11940, 'cardFee' => 13930, 'receipt' => false, 'checkout' => true,
-            'sbp' => 210940, 'card' => 212930, 'crypto' => 193030,
+            'sbpFee' => 11_940, 'cardFee' => 13_930, 'receipt' => false, 'checkout' => true,
+            'sbp' => 210_940, 'card' => 212_930, 'crypto' => 193_030,
         ]);
         $this->page(self::STORE.'/suno-pro')->assertOk()
             ->assertSeeText('≈ 1 325 ₽')->assertSeeText('≈ 1 337,50 ₽')->assertDontSeeText('на вашем аккаунте');
@@ -100,22 +100,23 @@ class IntermediaryPageTest extends TestCase
         $store = $this->page(self::STORE)->assertOk()->assertSeeTextInOrder([
             'Gemini Pro', '1 мес.', '2 109,40 ₽',
         ])->assertDontSee('gemini-pro-3-mes')->assertDontSeeText('Нет в наличии');
-        Assert::same(substr_count($store->getContent(), 'Gemini Pro'), 1);
+        Assert::same(substr_count($store->html(), 'Gemini Pro'), 1);
 
         $page = $this->page(self::STORE.'/gemini-pro-3-mes?months=12')->assertOk()
             ->assertSee('<h1>Gemini Pro</h1>', false)->assertSee('data-months="3"', false);
-        $terms = $page->viewData('terms');
+        $terms = $page->terms();
         Assert::same($terms->pluck('months')->all(), [1]);
         Assert::same($terms->pluck('plan')->unique()->all(), ['Pro']);
-        Assert::same($terms->first()['quote']['sbp'], 210940);
-        Assert::same($this->page(self::STORE.'/gemini-pro')->viewData('terms')->all(), $terms->all());
-        Assert::blank($this->page(self::STORE.'/gemini-plus-6-mes')->viewData('terms'));
+        Assert::same($terms->firstOrFail()['quote']['sbp'], 210_940);
+        Assert::same($this->page(self::STORE.'/gemini-pro')->terms()->all(), $terms->all());
+        Assert::blank($this->page(self::STORE.'/gemini-plus-6-mes')->terms());
     }
 
     #[Test]
     public function test_imported_terms_keep_the_plan_and_calculate_fees_for_each_purchase(): void
     {
         $parser = new BolotoStore;
+        /** @var array<string,list<string>> $buttons */
         $buttons = json_decode($parser->editableSnapshot(), true, flags: JSON_THROW_ON_ERROR);
         $buttons['Gemini'] = [
             'Gemini Pro • 1990 ₽ • 1 шт',
@@ -129,14 +130,14 @@ class IntermediaryPageTest extends TestCase
         ];
         $result = app(ParserRunner::class)->check($parser, 'admin', json_encode($buttons, JSON_THROW_ON_ERROR));
         Assert::same($result['status'], 'baseline');
-        $terms = $this->page(self::STORE.'/gemini-pro')->assertOk()->viewData('terms');
+        $terms = $this->page(self::STORE.'/gemini-pro')->assertOk()->terms();
         Assert::same($terms->pluck('months')->all(), [1, 3, 7]);
         $allTerms = collect(app(Boloto::class)->snapshot()['items'])->where('service', 'gemini')->where('plan', 'Pro');
         Assert::same($allTerms->pluck('months')->sort()->values()->all(), [1, 3, 7, 12, 18, 24]);
         $quarter = $terms[1];
-        Assert::same($quarter['quote']['sbp'], 530000);
-        Assert::same($quarter['quote']['card'], 535000);
-        Assert::same($quarter['quote']['crypto'], 485000);
+        Assert::same($quarter['quote']['sbp'], 530_000);
+        Assert::same($quarter['quote']['card'], 535_000);
+        Assert::same($quarter['quote']['crypto'], 485_000);
         Assert::false($quarter['quote']['checkout']);
         Assert::false($quarter['monthly']);
         $this->page(self::STORE)->assertOk()->assertSeeText('≈ 1 766,67 ₽/мес.');
@@ -166,7 +167,7 @@ class IntermediaryPageTest extends TestCase
     public function test_account_with_included_kyc_is_not_a_verification_service_or_subscription(): void
     {
         $this->seed(ExampleCatalogSeeder::class);
-        $items = collect($this->page('/tools')->assertOk()->viewData('merchants')['boloto']['items'])->keyBy('title');
+        $items = collect($this->page('/tools')->assertOk()->merchants()['boloto']['items'])->keyBy('title');
         $account = $items['Готовый аккаунт с KYC'];
         $kyc = $items['KYC-верификация'];
         Assert::same($account['access'], 'account');

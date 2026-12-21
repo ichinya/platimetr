@@ -21,7 +21,7 @@ final class MusePricing extends ServicePricing
         if (! str_contains($page->title, 'About Muse subscriptions')) {
             throw new UnexpectedValueException('Нет статьи Meta о подписках Muse.');
         }
-        $text = $this->text($page->body->textContent);
+        $text = $this->text($page->body?->textContent);
         $text = str_replace('\\', '', $text);
         preg_match_all('~\b(Power|Max) plan \(USD ([\d.]+)/month\)~', $text, $matches, PREG_SET_ORDER);
         $seen = [];

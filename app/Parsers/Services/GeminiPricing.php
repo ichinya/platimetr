@@ -6,6 +6,7 @@ namespace App\Parsers\Services;
 
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Support\ServicePricing;
+use Dom\Element;
 use UnexpectedValueException;
 
 final class GeminiPricing extends ServicePricing implements HasPricingReference
@@ -37,12 +38,13 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
     public function applyReference(array $records, string $reference): array
     {
         $switches = $this->document($reference)->querySelectorAll('input#tabs-calc-ai-pro-billing');
+        /** @var Element|null $switch */
         $switch = $switches->item(0);
         $monthly = $switch?->previousElementSibling;
         $annual = $switch?->nextElementSibling;
         if (count($switches) !== 1 || $monthly?->getAttribute('for') !== 'tabs-calc-ai-pro-billing'
             || ! preg_match('/^Monthly \(\$([\d.]+)\)$/D', $this->text($monthly->textContent), $month)
-            || ! preg_match('/^Annual \(\$([\d.]+)\)$/D', $this->text($annual?->textContent ?? ''), $year)
+            || ! preg_match('/^Annual \(\$([\d.]+)\)$/D', $this->text($annual?->textContent), $year)
             || $this->cents($month[1]) !== ($records['gemini.pro.month']['amount_minor'] ?? null)
             || $this->cents($year[1]) <= $this->cents($month[1])) {
             throw new UnexpectedValueException('Проверьте месячную и годовую цены Google AI Pro в Google One.');
@@ -64,8 +66,9 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
             if (! in_array($title, ['Free', 'Google AI Plus', 'Google AI Pro', 'Google AI Ultra'], true)) {
                 continue;
             }
-            $card = $heading->parentElement->parentElement;
-            foreach ($card->querySelectorAll('[class*="_cardPricingTitle_"]') as $price) {
+            $card = $heading->parentElement?->parentElement;
+            /** @var Element $price */
+            foreach ($card?->querySelectorAll('[class*="_cardPricingTitle_"]') ?? [] as $price) {
                 if (! preg_match('/^\$([\d.]+) per month(?: with a Google Account)?$/D', $this->text($price->textContent), $parts)) {
                     continue;
                 }

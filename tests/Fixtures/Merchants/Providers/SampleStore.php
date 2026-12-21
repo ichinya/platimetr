@@ -30,8 +30,8 @@ final class SampleStore extends MerchantProvider
                 'kycIncluded' => false,
                 'available' => true,
                 'days' => 30,
-                'priceKop' => 123000,
-                'quote' => ['sbp' => 123000],
+                'priceKop' => 123_000,
+                'quote' => ['sbp' => 123_000],
             ]],
         ];
     }
