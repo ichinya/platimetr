@@ -10,6 +10,7 @@ use App\Domains\Services\ServiceCatalog;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\MerchantParser;
+use Closure;
 use Throwable;
 
 final class CatalogRefresh
@@ -22,12 +23,15 @@ final class CatalogRefresh
         private readonly CardSynchronizer $cards,
     ) {}
 
-    /** @param callable(string,bool):void $output */
-    public function run(callable $output, bool $manualOnly = false): bool
+    /**
+     * @param  Closure(string):void  $onError
+     * @param  (Closure(string):void)|null  $onInfo
+     */
+    public function run(Closure $onError, ?Closure $onInfo = null, RefreshScope $scope = RefreshScope::Full): bool
     {
         $failed = false;
         foreach ($this->registry->errors() as $error) {
-            $output($error, true);
+            $onError($error);
             $failed = true;
         }
 
@@ -39,35 +43,40 @@ final class CatalogRefresh
             if ($parser instanceof MerchantParser) {
                 $shopsWithParser[] = $parser->productSlug();
             }
-            if ($manualOnly && ! $parser instanceof LocalParser) {
+            if ($scope === RefreshScope::Local && ! $parser instanceof LocalParser) {
                 continue;
             }
             if ($parser instanceof CatalogParser) {
                 $services[] = $parser;
-            } elseif ($parser instanceof MerchantParser) {
-                $merchants[] = $parser;
-            } else {
-                $cards[] = $parser;
+
+                continue;
             }
+            if ($parser instanceof MerchantParser) {
+                $merchants[] = $parser;
+
+                continue;
+            }
+
+            $cards[] = $parser;
         }
 
-        $output('Сервисы', false);
+        $onInfo?->__invoke('Сервисы');
         $this->services->initialize();
-        $failed = ! $this->batch->checkAll($services, $output) || $failed;
+        $failed = ! $this->batch->checkAll($services, $onError, $onInfo) || $failed;
 
-        $output('Посредники', false);
-        $failed = ! $this->batch->checkAll($merchants, $output) || $failed;
+        $onInfo?->__invoke('Посредники');
+        $failed = ! $this->batch->checkAll($merchants, $onError, $onInfo) || $failed;
         try {
             $this->merchants->sync(except: $shopsWithParser);
         } catch (Throwable $exception) {
             report($exception);
-            $output('Не удалось сохранить встроенные предложения посредников. Подробности в журнале приложения.', true);
+            $onError('Не удалось сохранить встроенные предложения посредников. Подробности в журнале приложения.');
             $failed = true;
         }
 
-        if (! $manualOnly) {
-            $output('Карты и курсы', false);
-            $failed = ! $this->batch->checkAll($cards, $output) || $failed;
+        if ($scope === RefreshScope::Full) {
+            $onInfo?->__invoke('Карты и курсы');
+            $failed = ! $this->batch->checkAll($cards, $onError, $onInfo) || $failed;
             $this->cards->sync();
         }
 

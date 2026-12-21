@@ -13,7 +13,7 @@ final class PriceHistory
     public static function currentPlanPrices(): Builder
     {
         return DB::table('plan_prices as price')->whereNull('price.closed_at')
-            ->where(function (Builder $query): void {
+            ->where(static function (Builder $query): void {
                 $query->where('price.channel', 'manual')
                     ->orWhereNotExists(DB::table('plan_prices as manual')
                         ->whereColumn('manual.term_id', 'price.term_id')
@@ -29,7 +29,7 @@ final class PriceHistory
         $key = ['term_id' => $term->id, 'market' => '*'];
 
         $obsolete = DB::table('plan_prices')->where($key)
-            ->where(function (Builder $query) use ($prices, $term): void {
+            ->where(static function (Builder $query) use ($prices, $term): void {
                 $query->whereNotIn('currency', array_keys($prices))->orWhere('channel', '!=', $term->channel);
             });
         $this->close($obsolete);

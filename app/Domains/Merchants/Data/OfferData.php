@@ -13,6 +13,12 @@ use UnexpectedValueException;
  */
 final readonly class OfferData
 {
+    /**
+     * @param  array{
+     *     baseTitle?: string, own?: bool, monthly?: bool, activationCode?: bool,
+     *     sourceSlug?: string, available?: bool, cryptoKop?: ?int, warning?: ?string
+     * }  $details
+     */
     public function __construct(
         public string $slug,
         public string $title,

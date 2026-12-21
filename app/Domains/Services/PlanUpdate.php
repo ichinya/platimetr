@@ -17,36 +17,17 @@ final class PlanUpdate
     public function save(?ProductPlan $plan, PlanData $data, Source $planSource, string $verifiedOn): void
     {
         $product = $this->product;
-        $result = $this->result;
         $manual = $data->manual;
         if ($manual !== null && $this->skipManualUpdate($plan, $manual->hash)) {
             return;
         }
-        if ($plan === null) {
-            $plan = new ProductPlan([
-                'product_id' => $product->id,
-                'source_id' => $planSource->id,
-                'name' => $data->name,
-                'period' => $data->price->period,
-                'is_published' => true,
-            ]);
-            $plan->slug = $data->slug;
-            $result->created++;
-        }
-        if ($plan->exists) {
-            if ($plan->source_id !== $planSource->id || $plan->period !== $data->price->period) {
-                $result->conflicts[] = $plan->name;
+        if ($plan !== null && ($plan->source_id !== $planSource->id || $plan->period !== $data->price->period)) {
+            $this->result->conflicts[] = $plan->name;
 
-                return;
-            }
-            if (! $manual && $plan->channel !== 'feed') {
-                $result->attached++;
-            }
-            if ($plan->price_cents !== $data->price->cents || $plan->regional_prices !== $data->price->regionalPrices) {
-                $result->changed++;
-            }
+            return;
         }
 
+        $plan = $this->preparePlan($plan, $data, $planSource);
         $plan->channel = $manual ? 'manual' : 'feed';
         $plan->input_hash = $manual?->hash;
         if ($manual) {
@@ -63,6 +44,31 @@ final class PlanUpdate
                 ['plan_id' => $plan->plan_id, 'alias' => $alias, 'kind' => 'legacy']
             );
         }
+    }
+
+    private function preparePlan(?ProductPlan $plan, PlanData $data, Source $planSource): ProductPlan
+    {
+        if ($plan === null) {
+            $plan = new ProductPlan([
+                'product_id' => $this->product->id,
+                'source_id' => $planSource->id,
+                'name' => $data->name,
+                'period' => $data->price->period,
+                'is_published' => true,
+            ]);
+            $plan->slug = $data->slug;
+            $this->result->created++;
+
+            return $plan;
+        }
+        if ($data->manual === null && $plan->channel !== 'feed') {
+            $this->result->attached++;
+        }
+        if ($plan->price_cents !== $data->price->cents || $plan->regional_prices !== $data->price->regionalPrices) {
+            $this->result->changed++;
+        }
+
+        return $plan;
     }
 
     private function skipManualUpdate(?ProductPlan $plan, string $inputHash): bool

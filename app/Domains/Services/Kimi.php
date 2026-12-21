@@ -15,17 +15,31 @@ final class Kimi
         'Ultra' => 'VIVACE',
     ];
 
-    public static function forOffer(string $title, bool $withDetails = false): ?string
+    public static function forAccountOffer(string $title): ?string
+    {
+        $label = self::offerLabel($title);
+
+        return $label === null ? null : self::planName(explode(' ', $label, 2)[0]);
+    }
+
+    public static function forOffer(string $title): ?string
+    {
+        $label = self::offerLabel($title);
+
+        return $label === null ? null : self::planName($label);
+    }
+
+    private static function offerLabel(string $title): ?string
     {
         if (! preg_match('~^Kimi\s+(.+)$~i', $title, $match)) {
             return null;
         }
 
-        $label = strtoupper(preg_replace('~\s*/\s*~', '/', $match[1]));
-        if ($withDetails) {
-            $label = explode(' ', $label, 2)[0];
-        }
+        return strtoupper(preg_replace('~\s*/\s*~', '/', $match[1]));
+    }
 
+    private static function planName(string $label): ?string
+    {
         foreach (self::LEGACY_NAMES as $current => $legacy) {
             $name = strtoupper($current);
             if (in_array($label, [$name, $legacy, $legacy.'/'.$name, $name.'/'.$legacy], true)) {

@@ -64,7 +64,7 @@ enum OfferType: string
                 return self::Account;
             }
             $includesPlan = preg_match('/\b(?:pro|plus|max|super|premium|ultra)\b/iu', $title)
-                || Kimi::forOffer($title, withDetails: true) !== null
+                || Kimi::forAccountOffer($title) !== null
                 || preg_match('/подписка с аккаунтом|\+\s*подписк|с (?:активной )?подписк|с тарифом|подписка (?:включена|активна)/iu', $title.' '.$summary);
 
             return match ((bool) $includesPlan) {

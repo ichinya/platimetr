@@ -87,7 +87,7 @@ class ProductPlan extends Model
         [$base, $ending] = PlanSlug::slugParts($name, $period);
         $slug = $base.$ending;
         $index = 2;
-        while (self::where('product_id', $productId)->where('slug', $slug)->when($except, fn (Builder $query): Builder => $query->whereKeyNot($except))->exists()) {
+        while (self::where('product_id', $productId)->where('slug', $slug)->when($except, static fn (Builder $query): Builder => $query->whereKeyNot($except))->exists()) {
             $slug = $base.'-'.$index++.$ending;
         }
 

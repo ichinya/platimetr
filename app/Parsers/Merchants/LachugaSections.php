@@ -16,9 +16,11 @@ final class LachugaSections
     {
         $services = [];
         foreach ($cards as $card) {
-            if (isset(LachugaCategory::TYPES[$card['topCategorySlug'] ?? '']) && is_string($card['categoryName'] ?? null)) {
-                $services[mb_strtolower(trim($card['categoryName']))] = trim($card['categoryName']);
+            if (! isset(LachugaCategory::TYPES[$card['topCategorySlug'] ?? '']) || ! is_string($card['categoryName'] ?? null)) {
+                continue;
             }
+
+            $services[mb_strtolower(trim($card['categoryName']))] = trim($card['categoryName']);
         }
 
         return $services;

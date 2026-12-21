@@ -155,9 +155,9 @@ final class Kartli extends CardProvider
             $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее '.$this->charge($plan->fees['maintenance.after_first_year'] ?? null).'/мес.';
         }
         $tariff['rows']['Месяц без покупок'] = isset($plan->fees['maintenance.inactive'])
-            ? $this->charge($plan->fees['maintenance.inactive'], true) : 'Бесплатно';
+            ? $this->charge($plan->fees['maintenance.inactive'], zeroLabel: 'Бесплатно') : 'Бесплатно';
         $tariff['rows']['Оплата не в USD'] = isset($plan->fees['conversion'])
-            ? $this->charge($plan->fees['conversion'], true) : 'Без доплаты';
+            ? $this->charge($plan->fees['conversion'], zeroLabel: 'Бесплатно') : 'Без доплаты';
 
         return $tariff;
     }

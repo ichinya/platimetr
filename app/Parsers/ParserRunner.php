@@ -40,11 +40,11 @@ final class ParserRunner
     }
 
     /** @return CheckResult */
-    public function check(Parser $parser, string $origin, ?string $snapshot = null, ?string $reference = null, bool $batch = false): array
+    public function check(Parser $parser, string $origin, ?string $snapshot = null, ?string $reference = null, SyncMode $mode = SyncMode::Immediate): array
     {
         /** @var CheckResult|false $result */
         $result = Cache::lock('parser:'.$parser->key(), $parser instanceof HasSourceComparison ? 100 : 60)->get(
-            fn (): array => $this->run($parser, $origin, $snapshot, $reference, $batch)
+            fn (): array => $this->run($parser, $origin, $snapshot, $reference, $mode)
         );
 
         return $result === false
@@ -53,7 +53,7 @@ final class ParserRunner
     }
 
     /** @return CheckResult */
-    private function run(Parser $parser, string $origin, ?string $snapshot, ?string $reference, bool $batch): array
+    private function run(Parser $parser, string $origin, ?string $snapshot, ?string $reference, SyncMode $mode): array
     {
         $context = [
             'parser_key' => $parser->key(),
@@ -89,11 +89,11 @@ final class ParserRunner
             return $source + ['status' => 'failed', 'records' => [], 'error' => $error];
         }
 
-        $status = $this->history->save($parser, $context, $source, $records, $json, $batch);
+        $status = $this->history->save($parser, $context, $source, $records, $json, $mode);
         $result = $source + ['status' => $status, 'records' => $records, 'error' => null];
         if ($parser instanceof CatalogParser && ($source['source_url'] !== null || $parser instanceof LocalParser)
             && in_array($origin, ['admin', 'schedule'], true)) {
-            $result['sync'] = $this->services->syncLatest($parser, relink: ! $batch);
+            $result['sync'] = $this->services->syncLatest($parser, $mode);
         }
 
         return $result;

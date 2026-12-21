@@ -28,12 +28,10 @@ final class ServiceSynchronizer
     {
         $runs = DB::table('parser_runs')
             ->where('parser_key', $parser->key())
-            ->where('product_slug', $parser->productSlug())
-            ->whereNull('source_url', not: ! $parser instanceof ManualPricing);
-
-        if ($parser instanceof ManualPricing) {
-            $runs->whereIn('origin', ['admin', 'schedule']);
-        }
+            ->where('product_slug', $parser->productSlug());
+        $runs = $parser instanceof ManualPricing
+            ? $runs->whereNull('source_url')->whereIn('origin', ['admin', 'schedule'])
+            : $runs->whereNotNull('source_url');
 
         /** @var object{id:int,checked_at:string,record_count:int}|null $run */
         $run = (clone $runs)->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id')->first();

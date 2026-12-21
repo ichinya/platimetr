@@ -56,7 +56,13 @@ abstract class ParserTestCase extends TestCase
         Http::preventStrayRequests();
     }
 
-    protected function snapshot(int $monthly = 10, bool $reverse = false): string
+    protected function snapshot(int $monthly = 10): string
+    {
+        return $this->encodeSnapshot($this->plans($monthly));
+    }
+
+    /** @return list<array<string,mixed>> */
+    protected function plans(int $monthly): array
     {
         $plans = [];
         foreach (['free' => [0, 0], 'pro' => [$monthly, 96], 'premier' => [30, 288], 'artist' => [120, 1200]] as $key => [$month, $year]) {
@@ -73,8 +79,14 @@ abstract class ParserTestCase extends TestCase
             ];
         }
 
+        return $plans;
+    }
+
+    /** @param list<array<string,mixed>> $plans */
+    protected function encodeSnapshot(array $plans): string
+    {
         return json_encode([
-            'plans' => $reverse ? array_reverse($plans) : $plans,
+            'plans' => $plans,
             'metadata' => 'protected raw data',
         ], JSON_THROW_ON_ERROR);
     }

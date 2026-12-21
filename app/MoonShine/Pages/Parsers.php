@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MoonShine\Pages;
 
 use App\Domains\Merchants\MerchantCatalog;
+use App\Domains\Merchants\OfferVisibility;
 use App\Models\Product;
 use App\MoonShine\Resources\Product\ProductResource;
 use App\MoonShine\Resources\ProductPlan\ProductPlanResource;
@@ -56,7 +57,7 @@ final class Parsers extends Page
         return [
             FlexibleRender::make(view('moonshine.parsers', [
                 'groups' => $groups,
-                'stores' => app(MerchantCatalog::class)->all(includeUnavailable: true),
+                'stores' => app(MerchantCatalog::class)->all(OfferVisibility::AllPublished),
                 'warnings' => $registry->errors(),
                 'products' => $products,
                 'productResource' => moonshine()->getResources()->findByClass(ProductResource::class),

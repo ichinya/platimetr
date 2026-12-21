@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('parser_runs', function (Blueprint $table): void {
+        Schema::create('parser_runs', static function (Blueprint $table): void {
             $table->id();
             $table->string('parser_key', 100);
             $table->string('product_slug', 180);

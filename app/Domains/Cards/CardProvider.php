@@ -45,7 +45,7 @@ abstract class CardProvider implements CardContract
         ] + $profile + [
             'description' => $this->provider->name,
             'checked' => 'Условия на '.$first->checked_at,
-            'rate_label' => $first->quote?->effective_at ?? 'Курс не указан',
+            'rate_label' => $first->quote->effective_at ?? 'Курс не указан',
             'rate_note' => 'Перед оплатой уточните курс у провайдера.',
             'bank' => $first->issuer ?? 'Не указан',
             'billing' => 'Уточните реквизиты у провайдера.',
@@ -116,9 +116,11 @@ abstract class CardProvider implements CardContract
             'conversionBps' => $fees['conversion']->fee_bps ?? 0,
         ];
         foreach (['inactive' => 'inactiveMonthlyUsd', 'after_first_year' => 'afterFirstYearMonthlyUsd'] as $condition => $field) {
-            if (isset($fees['maintenance.'.$condition])) {
-                $data[$field] = $fees['maintenance.'.$condition]->fixed_minor / 100;
+            if (! isset($fees['maintenance.'.$condition])) {
+                continue;
             }
+
+            $data[$field] = $fees['maintenance.'.$condition]->fixed_minor / 100;
         }
 
         return $data;
@@ -135,13 +137,13 @@ abstract class CardProvider implements CardContract
     }
 
     /** @param CardFee|null $fee */
-    protected function charge(?object $fee, bool $freeLabel = false): string
+    protected function charge(?object $fee, ?string $zeroLabel = null): string
     {
         if (! $fee) {
             return 'Нет данных';
         }
-        if ($fee->fixed_minor === 0 && $fee->fee_bps === 0 && $freeLabel) {
-            return 'Бесплатно';
+        if ($fee->fixed_minor === 0 && $fee->fee_bps === 0 && $zeroLabel !== null) {
+            return $zeroLabel;
         }
         $parts = [];
         if ($fee->fixed_minor || ! $fee->fee_bps) {
@@ -185,7 +187,7 @@ abstract class CardProvider implements CardContract
         $wallet = self::wallet($plan);
         $maintenance = $plan->fees['maintenance'] ?? null;
         $rows = [
-            'Обслуживание' => $this->charge($maintenance, true).($maintenance?->fixed_minor ? '/мес.' : ''),
+            'Обслуживание' => $this->charge($maintenance, zeroLabel: 'Бесплатно').($maintenance?->fixed_minor ? '/мес.' : ''),
             'За покупку' => $this->charge($plan->fees['purchase'] ?? null),
         ];
         if (($plan->limits['purchase.month']->maximum_minor ?? null) !== null) {

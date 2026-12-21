@@ -10,6 +10,7 @@ use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\MerchantParser;
 use App\Parsers\Contracts\Parser;
+use App\Parsers\SyncMode;
 use Illuminate\Support\Facades\DB;
 
 final class ParserHistory
@@ -19,18 +20,14 @@ final class ParserHistory
      * @param  array{source_url:?string,reference_url:?string,fallback_reason:?string}  $source
      * @param  array<string,array<string,mixed>>  $records
      */
-    public function save(Parser $parser, array $context, array $source, array $records, string $json, bool $batch): string
+    public function save(Parser $parser, array $context, array $source, array $records, string $json, SyncMode $mode): string
     {
         $origin = $context['origin'];
         $history = DB::table('parser_runs')->where('parser_key', $context['parser_key']);
         if ($parser instanceof LocalParser) {
             $history->whereIn('origin', $parser instanceof CatalogParser && $origin !== 'cli' ? ['admin', 'schedule'] : [$origin]);
         }
-        if ($source['source_url'] === null) {
-            $history->whereNull('source_url');
-        } else {
-            $history->whereNotNull('source_url');
-        }
+        $history = $source['source_url'] === null ? $history->whereNull('source_url') : $history->whereNotNull('source_url');
         /** @var string|null $previous */
         $previous = $history->whereNotNull('snapshot')->latest('id')->value('snapshot');
 
@@ -54,12 +51,12 @@ final class ParserHistory
             'snapshot' => $status === 'unchanged' ? null : $json,
             'changed_keys' => $status === 'changed' ? json_encode($changed, JSON_THROW_ON_ERROR) : null,
         ];
-        DB::transaction(static function () use ($run, $parser, $origin, $source, $batch): void {
+        DB::transaction(static function () use ($run, $parser, $origin, $source, $mode): void {
             DB::table('parser_runs')->insert($run);
             if ($parser instanceof MerchantParser && $parser->shouldSync($origin, $source['source_url'])) {
                 app(MerchantSynchronizer::class)->sync($parser->productSlug());
             }
-            if (! $batch && $source['source_url'] !== null && ! $parser instanceof CatalogParser && ! $parser instanceof MerchantParser) {
+            if ($mode === SyncMode::Immediate && $source['source_url'] !== null && ! $parser instanceof CatalogParser && ! $parser instanceof MerchantParser) {
                 app(CardSynchronizer::class)->sync($parser);
             }
         });

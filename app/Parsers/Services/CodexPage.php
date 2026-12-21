@@ -18,7 +18,7 @@ final class CodexPage
             throw new UnexpectedValueException('На странице Codex не найден однозначный блок данных тарифов.');
         }
 
-        $page = json_decode($scripts->item(0)?->textContent ?? '', true, flags: JSON_THROW_ON_ERROR)['page'] ?? null;
+        $page = json_decode($scripts->item(0)->textContent ?? '', true, flags: JSON_THROW_ON_ERROR)['page'] ?? null;
         if (($page['slug'] ?? null) !== 'codex/pricing' || ! is_array($page['sections'] ?? null)) {
             throw new UnexpectedValueException('Изменилась структура страницы тарифов Codex.');
         }

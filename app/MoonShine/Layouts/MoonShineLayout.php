@@ -19,14 +19,14 @@ final class MoonShineLayout extends AppLayout
     protected function menu(): array
     {
         return [
-            MenuItem::make(fn (): string => route('moonshine.index'), 'Обзор')->icon('squares-2x2'),
+            MenuItem::make(static fn (): string => route('moonshine.index'), 'Обзор')->icon('squares-2x2'),
             MenuItem::make(ProductResource::class)->icon('rectangle-stack'),
             MenuItem::make(ProductPlanResource::class)->icon('banknotes'),
             MenuItem::make(SourceResource::class)->icon('link'),
             MenuItem::make(Parsers::class, 'Парсеры')->icon('code-bracket'),
             MenuItem::make(FaqResource::class)->icon('question-mark-circle'),
             MenuItem::make(MoonShineUserResource::class)->icon('users'),
-            MenuItem::make(fn (): string => route('home'), 'Открыть сайт', blank: true)->icon('arrow-top-right-on-square'),
+            MenuItem::make(static fn (): string => route('home'), 'Открыть сайт', blank: true)->icon('arrow-top-right-on-square'),
         ];
     }
 

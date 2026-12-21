@@ -5,6 +5,7 @@ use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\ParserRegistry;
 use App\Parsers\ParserRunner;
+use App\Parsers\RefreshScope;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -86,13 +87,11 @@ Artisan::command('parsers:sync {key?}', function (ParserRegistry $registry, Pars
 })->purpose('Синхронизировать каталог с последней успешной проверкой без повторной загрузки');
 
 Artisan::command('parsers:refresh {--manual : Только встроенные данные парсеров без доступа к сети}', function (CatalogRefresh $refresh): int {
-    $ok = $refresh->run(function (string $message, bool $error): void {
-        if ($error) {
-            $this->error($message);
-        } else {
-            $this->line($message);
-        }
-    }, manualOnly: (bool) $this->option('manual'));
+    $ok = $refresh->run(
+        onError: $this->error(...),
+        onInfo: $this->line(...),
+        scope: $this->option('manual') ? RefreshScope::Local : RefreshScope::Full,
+    );
 
     return $ok ? 0 : 1;
 })->purpose('Загрузить сервисы, предложения посредников, карты и курсы');

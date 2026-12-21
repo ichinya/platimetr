@@ -91,10 +91,12 @@ final class CardCatalog
 
         $result = [];
         foreach ($providers as $provider) {
-            if (isset($grouped[$provider->id])) {
-                $class = $classes[$provider->slug];
-                $result[$provider->slug] = new \ReflectionClass($class)->newInstance($provider, $grouped[$provider->id]);
+            if (! isset($grouped[$provider->id])) {
+                continue;
             }
+
+            $class = $classes[$provider->slug];
+            $result[$provider->slug] = new \ReflectionClass($class)->newInstance($provider, $grouped[$provider->id]);
         }
 
         return $result;
@@ -113,14 +115,16 @@ final class CardCatalog
         /** @var Collection<int,object{currency:string,nominal:int,rub_ten_thousandths:int}> $rows */
         $rows = $quotes->where('effective_at', $date)->get();
 
-        return $rows->mapWithKeys(static function (object $row) use ($effectiveOn): array {
-            /** @var object{currency:string,nominal:int,rub_ten_thousandths:int} $row */
-            return [$row->currency => [
+        $rates = [];
+        foreach ($rows as $row) {
+            $rates[$row->currency] = [
                 'effective_on' => $effectiveOn,
                 'nominal' => $row->nominal,
                 'rub_ten_thousandths' => $row->rub_ten_thousandths,
-            ]];
-        })->all();
+            ];
+        }
+
+        return $rates;
     }
 
     /**

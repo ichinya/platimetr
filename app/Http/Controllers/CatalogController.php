@@ -35,7 +35,7 @@ final class CatalogController extends Controller
         ?string $tax = null,
     ): View|RedirectResponse {
         $products = $this->products()
-            ->with(['plans' => fn (Relation $plans) => $plans
+            ->with(['plans' => static fn (Relation $plans) => $plans
                 ->where('is_published', true)->orderBy('id')->with('source:id,name,url')])
             ->get();
 
@@ -72,13 +72,13 @@ final class CatalogController extends Controller
             'service' => $service,
             'selectedPlan' => $selected?->id,
             'tax' => $tax === null ? null : CatalogSelection::resolveTax($tax),
-            'products' => $products->map(fn (Product $product): array => [
+            'products' => $products->map(static fn (Product $product): array => [
                 'slug' => $product->slug,
                 'path' => route('catalog.plan', ['service' => $product->slug], false),
                 'name' => $product->name,
                 'mark' => $product->mark,
                 'aliases' => $product->aliases,
-                'plans' => $product->plans->map(fn (ProductPlan $plan): array => [
+                'plans' => $product->plans->map(static fn (ProductPlan $plan): array => [
                     'id' => $plan->id,
                     'planId' => $plan->plan_id,
                     'months' => $plan->months,

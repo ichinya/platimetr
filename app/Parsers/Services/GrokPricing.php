@@ -32,16 +32,21 @@ final class GrokPricing extends ServicePricing
             foreach ($table->querySelectorAll('tbody tr') as $row) {
                 $cells = $row->querySelectorAll('td');
                 $name = $cells->item(0)?->textContent;
-                $month = $cells->item(1)?->textContent ?? '';
-                $year = $cells->item(2)?->textContent ?? '';
+                $month = $cells->item(1)->textContent ?? '';
+                $year = $cells->item(2)->textContent ?? '';
                 if ($name === 'Free' && $month === '$0' && $year === '$0') {
                     yield ['Free', 'free', 0];
-                } elseif (in_array($name, self::PLANS, true)
-                    && preg_match('~^\$([\d.]+)/mo$~D', $month, $monthly)
-                    && preg_match('~^\$([\d.]+)/yr(?: \(\$[\d.]+/mo\))?$~D', $year, $annual)) {
-                    yield [$name, 'month', $this->cents($monthly[1])];
-                    yield [$name, 'year', $this->cents($annual[1])];
+
+                    continue;
                 }
+                if (! in_array($name, self::PLANS, true)
+                    || ! preg_match('~^\$([\d.]+)/mo$~D', $month, $monthly)
+                    || ! preg_match('~^\$([\d.]+)/yr(?: \(\$[\d.]+/mo\))?$~D', $year, $annual)) {
+                    continue;
+                }
+
+                yield [$name, 'month', $this->cents($monthly[1])];
+                yield [$name, 'year', $this->cents($annual[1])];
             }
         }
     }

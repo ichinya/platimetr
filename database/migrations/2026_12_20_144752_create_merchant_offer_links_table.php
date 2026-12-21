@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('merchant_offer_links', function (Blueprint $table): void {
+        Schema::create('merchant_offer_links', static function (Blueprint $table): void {
             $table->foreignId('offer_id')->constrained('merchant_offers')->cascadeOnDelete();
             $table->foreignId('product_id')->constrained();
             $table->foreignId('plan_id')->nullable();

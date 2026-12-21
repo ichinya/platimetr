@@ -21,7 +21,10 @@ final class CheckParserGroupController extends Controller
             $result = $runner->check($parser, 'admin');
             if ($result['status'] === 'busy') {
                 $busy[$key] = $result['error'];
-            } elseif ($result['status'] === 'failed' || ($result['sync']['error'] ?? false)) {
+
+                continue;
+            }
+            if ($result['status'] === 'failed' || ($result['sync']['error'] ?? false)) {
                 $failed++;
             }
         }

@@ -21,8 +21,10 @@ final class SunoUsdPrices
             if ($month !== 0 || $year !== 0 || $plan['prices'] !== []) {
                 throw new UnexpectedValueException('Изменились условия бесплатного тарифа Suno.');
             }
-            $usd = ['free' => 0];
-        } elseif ($month === 0 || $year === 0 || ($usd['month'] ?? null) !== $month || ($usd['year'] ?? null) !== $year) {
+
+            return ['free' => 0];
+        }
+        if ($month === 0 || $year === 0 || ($usd['month'] ?? null) !== $month || ($usd['year'] ?? null) !== $year) {
             throw new UnexpectedValueException("Отсутствуют или расходятся цены USD для {$code}.");
         }
 

@@ -44,18 +44,19 @@ final class CatalogSelection
             if ($plan === null && $product->slug === 'chatgpt' && $tariff === 'pro') {
                 $plan = $plans->firstWhere('slug', 'pro-200');
             }
-        } elseif ($request->filled('tariff')) {
-            $plan = $plans->firstWhere('name', '===', $request->query('tariff'));
-        } elseif ($request->filled('plan')) {
-            $plan = $plans->first(fn (ProductPlan $plan): bool => (string) $plan->id === $request->query('plan'));
-        } elseif ($product->slug === 'claude' && $request->query('example') === '1') {
-            $plan = $plans->firstWhere('slug', 'max');
-        } else {
-            return null;
+
+            return $plan ?? abort(404);
+        }
+        if ($request->filled('tariff')) {
+            return $plans->firstWhere('name', '===', $request->query('tariff')) ?? abort(404);
+        }
+        if ($request->filled('plan')) {
+            return $plans->first(static fn (ProductPlan $plan): bool => (string) $plan->id === $request->query('plan')) ?? abort(404);
+        }
+        if ($product->slug === 'claude' && $request->query('example') === '1') {
+            return $plans->firstWhere('slug', 'max') ?? abort(404);
         }
 
-        abort_if($plan === null, 404);
-
-        return $plan;
+        return null;
     }
 }

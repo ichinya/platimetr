@@ -247,10 +247,10 @@ final class Altyn implements HasPricingReference, HasSourceComparison
      */
     private static function verifyFees(array $card, array $fees, mixed $expected): array
     {
-        $issue = self::rubles($card['Выпуск'] ?? '', true);
+        $issue = self::rubles($card['Выпуск'] ?? '', suffix: ' единоразово');
         $maintenance = self::rubles($card['Обслуживание'] ?? '');
         $purchase = self::percent($card['Комиссия за оплату'] ?? '');
-        if ($issue !== $expected || $issue !== self::rubles($fees['Выпуск карты USD'] ?? '', true)) {
+        if ($issue !== $expected || $issue !== self::rubles($fees['Выпуск карты USD'] ?? '', suffix: ' единоразово')) {
             throw new UnexpectedValueException('Цена выпуска Алтына на странице карты и в FAQ расходится.');
         }
         if ($maintenance !== self::rubles($fees['Обслуживание карт'] ?? '')
@@ -271,7 +271,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
             'topup' => ['bps' => self::percent($fees['Пополнение кошелька'] ?? '')] + self::fundingMethods($document),
             'withdrawal' => ['bps' => self::percent($fees['Вывод себе'] ?? '')],
             'transfer' => ['bps' => self::percent($fees['Перевод другому человеку'] ?? '')],
-            'stablecoin_withdrawal' => ['bps' => self::percent($fees['Вывод в стейблкоинах'] ?? '', true), 'network_fee_extra' => true],
+            'stablecoin_withdrawal' => ['bps' => self::percent($fees['Вывод в стейблкоинах'] ?? '', suffix: ' + комиссия сети'), 'network_fee_extra' => true],
         ];
     }
 
@@ -323,7 +323,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         if (preg_match('/выберите способ: ([^.]+)\./u', $text, $options)) {
             $names = ['переводом из банка по СБП' => 'СБП', 'по банковским реквизитам' => 'Банковские реквизиты', 'в стейблкоинах' => 'Стейблкоины'];
             foreach (preg_split('/, | или | и /u', $options[1]) as $method) {
-                if (! (isset($names[$method]))) {
+                if (! isset($names[$method])) {
                     continue;
                 }
 
@@ -429,20 +429,18 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         return (int) $integer * 100 + (int) str_pad($fraction, 2, '0');
     }
 
-    private static function rubles(string $value, bool $once = false): int
+    private static function rubles(string $value, string $suffix = ''): int
     {
-        $suffix = $once ? ' единоразово' : '';
-        if (! preg_match('/^((?:\d{1,7}|\d{1,3}(?: \d{3}){1,2})(?:[.,]\d{1,2})?) ?₽'.$suffix.'$/uD', $value, $matches)) {
+        if (! preg_match('/^((?:\d{1,7}|\d{1,3}(?: \d{3}){1,2})(?:[.,]\d{1,2})?) ?₽'.preg_quote($suffix, '/').'$/uD', $value, $matches)) {
             throw new UnexpectedValueException('Не распознана цена выпуска или обслуживания карты Алтын.');
         }
 
         return self::hundredths($matches[1]);
     }
 
-    private static function percent(string $value, bool $networkFee = false): int
+    private static function percent(string $value, string $suffix = ''): int
     {
-        $suffix = $networkFee ? ' \+ комиссия сети' : '';
-        if (! preg_match('/^(\d{1,3}(?:[.,]\d{1,2})?) ?%'.$suffix.'$/uD', $value, $matches)
+        if (! preg_match('/^(\d{1,3}(?:[.,]\d{1,2})?) ?%'.preg_quote($suffix, '/').'$/uD', $value, $matches)
             || self::hundredths($matches[1]) > 10_000) {
             throw new UnexpectedValueException('Не распознана комиссия из FAQ Алтына.');
         }

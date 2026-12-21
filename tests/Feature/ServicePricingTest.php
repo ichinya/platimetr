@@ -84,7 +84,7 @@ class ServicePricingTest extends TestCase
         $this->page('/find/'.$service.'?invoice=1')->assertOk()->assertViewIs('find')->assertViewHas('selectedPlan', null);
         Http::assertSentCount($service === 'gemini' ? 5 : 3);
         if ($service === 'kimi') {
-            Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            Http::assertSent(static fn (Request $request): bool => $request->method() === 'POST'
                 && $request->url() === KimiPricing::SOURCE
                 && $request->hasHeader('Connect-Protocol-Version', '1')
                 && ! $request->hasHeader('Authorization')

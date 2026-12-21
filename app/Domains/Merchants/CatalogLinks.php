@@ -19,14 +19,11 @@ final class CatalogLinks
      * @param  list<Offer>  $items
      * @return list<LinkedOffer>
      */
-    public static function attach(string $shop, array $items, bool $includeUnavailable = false): array
+    public static function attach(string $shop, array $items): array
     {
-        if (! $includeUnavailable) {
-            $items = array_values(array_filter($items, static fn (array $item): bool => $item['quote'] !== null));
-        }
         $links = MerchantOfferLinks::forShop($shop)->get();
         $products = Product::query()->whereIn('id', $links->pluck('product_id')->unique())->where('is_published', true)
-            ->with(['plans' => fn (Relation $plans) => $plans->where('is_published', true)
+            ->with(['plans' => static fn (Relation $plans) => $plans->where('is_published', true)
                 ->select('id', 'product_id', 'plan_id', 'months', 'name', 'slug', 'period')])
             ->get(['id', 'slug', 'name'])->keyBy('id');
         /** @var Collection<string,Collection<int,object{product_id:int,plan_id:?int}>> $byOffer */

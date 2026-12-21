@@ -72,11 +72,16 @@ final class MerchantCatalog
             return null;
         }
         $offers = $visibility === OfferVisibility::AllPublished ? DB::table('merchant_offers')->where('is_published', true) : self::availableOffers();
-        /** @var Collection<int,Offer> $items */
-        $items = $offers->where('merchant_id', $merchant->id)->orderBy('sort_order')
-            ->pluck('details')->map(static fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+        /** @var Collection<int,string> $details */
+        $details = $offers->where('merchant_id', $merchant->id)->orderBy('sort_order')->pluck('details');
+        $items = [];
+        foreach ($details as $json) {
+            /** @var Offer $item */
+            $item = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            $items[] = $item;
+        }
 
-        return ['date' => $merchant->snapshot_date, 'items' => array_values($items->all()), 'source' => $merchant->url];
+        return ['date' => $merchant->snapshot_date, 'items' => $items, 'source' => $merchant->url];
     }
 
     /** @return array{merchants: array<string, array{items:list<LinkedOffer>,renewals:array<int,list<LinkedOffer>>,...}>, related: array<int, list<array<string, mixed>>>} */

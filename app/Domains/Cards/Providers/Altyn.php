@@ -196,12 +196,14 @@ final class Altyn extends CardProvider
     private static function syncLimits(object $plan, CardWriter $writer, string $checked, array $limits): void
     {
         foreach (self::LIMITS as $field => $period) {
-            if (array_key_exists($field, $limits)) {
-                $max = $limits[$field];
-                $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $max === null ? null : $max * 100);
-            } else {
+            if (! array_key_exists($field, $limits)) {
                 DB::table('card_limits')->where(['card_plan_id' => $plan->id, 'operation' => 'purchase', 'period' => $period, 'currency' => 'USD', 'method' => '*'])->delete();
+
+                continue;
             }
+
+            $max = $limits[$field];
+            $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $max === null ? null : $max * 100);
         }
     }
 

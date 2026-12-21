@@ -32,7 +32,7 @@ final class MerchantOfferLinks
 
     public function relink(?int $merchantId = null): void
     {
-        $offers = DB::table('merchant_offers')->when($merchantId, fn ($query) => $query->where('merchant_id', $merchantId));
+        $offers = DB::table('merchant_offers')->when($merchantId, static fn ($query) => $query->where('merchant_id', $merchantId));
         /** @var Collection<int,string> $items */
         $items = (clone $offers)->where('is_published', true)->pluck('details', 'id');
         if ($items->isEmpty()) {
@@ -67,14 +67,5 @@ final class MerchantOfferLinks
         foreach (array_chunk($rows, 150) as $chunk) {
             DB::table('merchant_offer_links')->insert($chunk);
         }
-    }
-
-    /**
-     * @param  list<Offer>  $items
-     * @return list<LinkedOffer>
-     */
-    public function catalogItems(string $shop, array $items, bool $includeUnavailable = false): array
-    {
-        return CatalogLinks::attach($shop, $items, $includeUnavailable);
     }
 }

@@ -15,11 +15,13 @@ final class LachugaPage
         $document = HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
         $stream = '';
         foreach ($document->querySelectorAll('script:not([src])') as $script) {
-            if (preg_match('/^self\.__next_f\.push\((\[1,.*\])\);?$/sD', trim((string) $script->textContent), $match)) {
-                $chunk = json_decode($match[1], true, flags: JSON_THROW_ON_ERROR);
-                if (is_string($chunk[1] ?? null)) {
-                    $stream .= $chunk[1];
-                }
+            if (! preg_match('/^self\.__next_f\.push\((\[1,.*\])\);?$/sD', trim((string) $script->textContent), $match)) {
+                continue;
+            }
+
+            $chunk = json_decode($match[1], true, flags: JSON_THROW_ON_ERROR);
+            if (is_string($chunk[1] ?? null)) {
+                $stream .= $chunk[1];
             }
         }
 

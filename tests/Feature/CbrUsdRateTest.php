@@ -37,7 +37,7 @@ class CbrUsdRateTest extends TestCase
         $this->page('/find')->assertViewHas('altynRate', null);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->post('/admin/parsers/cbr.usd/check')->assertRedirect('/admin/page/parsers?history=cbr.usd');
-        Http::assertSent(fn (Request $request): bool => $request->url() === CbrUsdRate::SOURCE.'?date_req=19/12/2026'
+        Http::assertSent(static fn (Request $request): bool => $request->url() === CbrUsdRate::SOURCE.'?date_req=19/12/2026'
             && $request->hasHeader('Accept', 'application/xml'));
         $this->page('/admin/page/parsers?history=cbr.usd')->assertOk()->assertSeeText('USD / RUB')
             ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,37 ₽/$')

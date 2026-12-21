@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('plan_aliases', function (Blueprint $table): void {
+        Schema::create('plan_aliases', static function (Blueprint $table): void {
             $table->foreignId('product_id');
             $table->foreignId('plan_id');
             $table->string('alias', 255);

@@ -51,7 +51,7 @@ final class ParserRecords
             ksort($record);
         }
         foreach ($record as $key => $value) {
-            if (! (is_array($value))) {
+            if (! is_array($value)) {
                 continue;
             }
 

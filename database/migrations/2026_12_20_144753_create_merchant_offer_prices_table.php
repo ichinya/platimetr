@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('merchant_offer_prices', function (Blueprint $table): void {
+        Schema::create('merchant_offer_prices', static function (Blueprint $table): void {
             $table->id();
             $table->foreignId('offer_id')->constrained('merchant_offers');
             $table->string('method', 64)->default('base');

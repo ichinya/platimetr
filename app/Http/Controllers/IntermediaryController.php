@@ -8,6 +8,7 @@ use App\Domains\Merchants\MerchantCatalog;
 use App\Domains\Merchants\MerchantContract;
 use App\Domains\Merchants\MerchantRegistry;
 use App\Domains\Merchants\OfferType;
+use App\Domains\Merchants\OfferVisibility;
 use App\Parsers\Merchants\BolotoStore;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -53,7 +54,7 @@ final class IntermediaryController extends Controller
     public function show(string $shop, string $offer): View
     {
         $provider = $this->provider($shop);
-        $catalog = $this->catalog->get($provider, includeUnavailable: true);
+        $catalog = $this->catalog->get($provider, OfferVisibility::AllPublished);
         $item = collect($catalog['items'])->firstWhere('slug', '===', $offer);
         abort_if($item === null, 404);
 

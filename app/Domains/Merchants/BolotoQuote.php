@@ -16,9 +16,15 @@ final class BolotoQuote
         'crypto' => 3,
     ];
 
-    /** @return array{sbpFee: int, cardFee: int, receipt: bool, checkout: bool, sbp: int, card: int, crypto: int} */
-    public static function calculate(int $price, bool $receipt, bool $checkout): array
+    /** @return array{sbpFee:int,cardFee:int,receipt:bool,checkout:bool,sbp:int,card:int,crypto:int}|null */
+    public static function forOffer(string $service, string $title, ?int $price, int $stock): ?array
     {
+        if ($price === null || $stock < 1) {
+            return null;
+        }
+        $receipt = $service === 'chatgpt' && $title === self::RECEIPT['title'] && $price === self::RECEIPT['priceKop'];
+        $checkout = $service === 'gemini' && $title === self::CHECKOUT['title'] && $price === self::CHECKOUT['priceKop'];
+
         $charge = static fn (string $method): int => intdiv($price * self::FEES[$method] + 50, 100);
         $sbp = match (true) {
             $receipt => self::RECEIPT['paidKop'],
@@ -32,17 +38,5 @@ final class BolotoQuote
             'receipt' => $receipt, 'checkout' => $checkout,
             'sbp' => $sbp, 'card' => $card, 'crypto' => $price - $charge('crypto'),
         ];
-    }
-
-    /** @return array{sbpFee:int,cardFee:int,receipt:bool,checkout:bool,sbp:int,card:int,crypto:int}|null */
-    public static function forOffer(string $service, string $title, ?int $price, int $stock): ?array
-    {
-        if ($price === null || $stock < 1) {
-            return null;
-        }
-        $receipt = $service === 'chatgpt' && $title === self::RECEIPT['title'] && $price === self::RECEIPT['priceKop'];
-        $checkout = $service === 'gemini' && $title === self::CHECKOUT['title'] && $price === self::CHECKOUT['priceKop'];
-
-        return self::calculate($price, $receipt, $checkout);
     }
 }

@@ -6,6 +6,8 @@ namespace App\Parsers\Support;
 
 use App\Parsers\Contracts\Parser;
 use App\Parsers\ParserRunner;
+use App\Parsers\SyncMode;
+use Closure;
 use Throwable;
 
 final class ParserBatch
@@ -14,21 +16,29 @@ final class ParserBatch
 
     /**
      * @param  list<Parser>  $parsers
-     * @param  callable(string,bool):void  $output
+     * @param  Closure(string):void  $onError
+     * @param  (Closure(string):void)|null  $onInfo
      */
-    public function checkAll(array $parsers, callable $output): bool
+    public function checkAll(array $parsers, Closure $onError, ?Closure $onInfo): bool
     {
         $success = true;
         foreach ($parsers as $parser) {
             try {
-                $result = $this->runner->check($parser, 'schedule', batch: true);
+                $result = $this->runner->check($parser, 'schedule', mode: SyncMode::Batched);
                 $error = $result['error'] !== null || ($result['sync']['error'] ?? false);
                 $message = $result['error'] ?? $result['status'].' '.($result['sync']['message'] ?? count($result['records']));
-                $output($parser->key().' — '.$message, $error);
-                $success = $success && ! $error;
+                $line = $parser->key().' — '.$message;
+                if ($error) {
+                    $onError($line);
+                    $success = false;
+
+                    continue;
+                }
+
+                $onInfo?->__invoke($line);
             } catch (Throwable $exception) {
                 report($exception);
-                $output($parser->key().' — ошибка сохранения. Подробности в журнале приложения.', true);
+                $onError($parser->key().' — ошибка сохранения. Подробности в журнале приложения.');
                 $success = false;
             }
         }

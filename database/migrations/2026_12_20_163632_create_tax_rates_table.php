@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('tax_rates', function (Blueprint $table): void {
+        Schema::create('tax_rates', static function (Blueprint $table): void {
             $table->id();
             $table->string('country', 2);
             $table->string('subdivision', 16)->default('');

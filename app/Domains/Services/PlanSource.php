@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Services;
 
+use App\Domains\Services\Data\PlanData;
 use App\Models\Source;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasPricingReference;
@@ -26,9 +27,9 @@ final class PlanSource
         $this->primary = $source;
     }
 
-    public function resolve(bool $fromReference): Source
+    public function resolve(PlanData $plan): Source
     {
-        if ($fromReference && $this->parser instanceof HasPricingReference) {
+        if ($plan->fromReference && $this->parser instanceof HasPricingReference) {
             return $this->reference ??= Source::firstOrCreate(['url' => $this->parser->referenceUrl()], ['name' => $this->parser->catalogSource()['name'].' · дополнительный источник']);
         }
 

@@ -35,14 +35,15 @@ final class CardWriter
         }
 
         $profile = json_encode($service['profile'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        if ($provider === null) {
-            $id = DB::table('card_providers')->insertGetId($details + [
-                'slug' => $slug, 'is_published' => true, 'profile' => $profile,
-            ]);
-        } else {
-            $id = $provider->id;
-            DB::table('card_providers')->where('id', $id)->update(['profile' => $profile]);
+        if ($provider !== null) {
+            DB::table('card_providers')->where('id', $provider->id)->update(['profile' => $profile]);
+
+            return ['id' => $provider->id] + $details;
         }
+
+        $id = DB::table('card_providers')->insertGetId($details + [
+            'slug' => $slug, 'is_published' => true, 'profile' => $profile,
+        ]);
 
         return ['id' => $id] + $details;
     }
@@ -61,16 +62,18 @@ final class CardWriter
         }
         $json = json_encode($plan->calculatorOptions($service['name']), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $checked = $plan->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
-        if ($row === null) {
-            $sourceId = Source::firstOrCreate(['url' => $plan->sourceUrl ?? $service['url']], ['name' => 'Условия карты · '.$service['name'].' · '.$plan->name])->id;
-            $id = $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
-            $this->seedConditions($id, $sourceId, $checked, $plan);
-        } else {
-            $id = $row->id;
-            $sourceId = $row->source_id;
-            DB::table('card_plans')->where('id', $id)->update(['options' => $json]);
+        if ($row !== null) {
+            DB::table('card_plans')->where('id', $row->id)->update(['options' => $json]);
         }
 
+        $sourceId = $row->source_id ?? Source::firstOrCreate(
+            ['url' => $plan->sourceUrl ?? $service['url']],
+            ['name' => 'Условия карты · '.$service['name'].' · '.$plan->name],
+        )->id;
+        $id = $row->id ?? $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
+        if ($row === null) {
+            $this->seedConditions($id, $sourceId, $checked, $plan);
+        }
         $this->seedRate($id, $sourceId, $plan, $checked);
 
         return (object) ['id' => $id, 'provider_id' => $service['id'], 'source_id' => $sourceId, 'options' => $json];
@@ -198,7 +201,10 @@ final class CardWriter
     {
         if ($dollars !== null && ($rubles ?? 0) <= 0) {
             $this->fee($planId, $sourceId, 'issue', 'USD', (int) round($dollars * 100));
-        } elseif ($rubles !== null) {
+
+            return;
+        }
+        if ($rubles !== null) {
             $this->fee($planId, $sourceId, 'issue', 'RUB', (int) round($rubles * 100));
         }
     }

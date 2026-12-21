@@ -38,12 +38,17 @@ final class CursorPricing extends ServicePricing
             foreach ($table->querySelectorAll('tbody tr') as $row) {
                 $cells = $row->querySelectorAll('td');
                 $name = $cells->item(0)?->textContent;
-                $price = $cells->item(1)?->textContent ?? '';
+                $price = $cells->item(1)->textContent ?? '';
                 if ($name === 'Free' && $price === '$0') {
                     yield ['Free', 'free', 0];
-                } elseif (in_array($name, self::PLANS, true) && preg_match('~^\$([\d.]+)/mo$~D', $price, $monthly)) {
-                    yield [$name, 'month', $this->cents($monthly[1])];
+
+                    continue;
                 }
+                if (! in_array($name, self::PLANS, true) || ! preg_match('~^\$([\d.]+)/mo$~D', $price, $monthly)) {
+                    continue;
+                }
+
+                yield [$name, 'month', $this->cents($monthly[1])];
             }
         }
         foreach ($page->querySelectorAll('p') as $paragraph) {

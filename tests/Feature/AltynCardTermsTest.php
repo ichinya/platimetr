@@ -54,7 +54,7 @@ class AltynCardTermsTest extends TestCase
         $this->post('/admin/parsers/altyn.card-terms/check')->assertRedirect($history);
         Http::assertSentCount(5);
         foreach ([Altyn::SOURCE, Altyn::REFERENCE, Altyn::SECONDARY_SOURCE, Altyn::SECONDARY_REFERENCE, Altyn::ARTICLE] as $source) {
-            Http::assertSent(fn (Request $request): bool => $request->url() === $source && $request->hasHeader('Accept', 'text/html'));
+            Http::assertSent(static fn (Request $request): bool => $request->url() === $source && $request->hasHeader('Accept', 'text/html'));
         }
         $this->page($history)->assertOk()->assertSeeText('Выпуск 2 990 ₽')->assertSeeText('50 000 USD')
             ->assertSeeText('1,50% + комиссия сети')->assertSeeText('Сингапур')->assertSee(Altyn::REFERENCE)

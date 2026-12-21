@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Models\ProductPlan;
+use Closure;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Testing\Constraints\SeeInHtml;
@@ -25,30 +26,36 @@ final class PageResponse extends TestResponse
 {
     public function assertSeeText(mixed $value, mixed $escape = true): static
     {
-        return $this->checkText(array_values(Arr::wrap($value)), $escape);
+        return $this->checkText(
+            new SeeInHtml($this->html()), array_values(Arr::wrap($value)),
+            'На странице отсутствует текст', $escape ? e(...) : null,
+        );
     }
 
     public function assertDontSeeText(mixed $value, mixed $escape = true): static
     {
-        return $this->checkText(array_values(Arr::wrap($value)), $escape, negate: true);
+        return $this->checkText(
+            new SeeInHtml($this->html(), negate: true), array_values(Arr::wrap($value)),
+            'На странице найден лишний текст', $escape ? e(...) : null,
+        );
     }
 
     /** @param list<string> $values */
     public function assertSeeTextInOrder(array $values, mixed $escape = true): static
     {
-        return $this->checkText($values, $escape, ordered: true);
+        return $this->checkText(
+            new SeeInHtml($this->html(), ordered: true), $values,
+            'Ожидался текст в указанном порядке', $escape ? e(...) : null,
+        );
     }
 
-    /** @param list<string> $values */
-    private function checkText(array $values, bool $escape, bool $ordered = false, bool $negate = false): static
+    /**
+     * @param  list<string>  $values
+     * @param  (Closure(string):string)|null  $escape
+     */
+    private function checkText(SeeInHtml $constraint, array $values, string $expectation, ?Closure $escape): static
     {
-        $constraint = new SeeInHtml($this->html(), $ordered, $negate);
-        $expectation = match (true) {
-            $ordered => 'Ожидался текст в указанном порядке',
-            $negate => 'На странице найден лишний текст',
-            default => 'На странице отсутствует текст',
-        };
-        Assert::true($constraint->matches($escape ? array_map(e(...), $values) : $values), $expectation.' «'.implode('», «', $values).'»');
+        Assert::true($constraint->matches($escape ? array_map($escape, $values) : $values), $expectation.' «'.implode('», «', $values).'»');
 
         return $this;
     }

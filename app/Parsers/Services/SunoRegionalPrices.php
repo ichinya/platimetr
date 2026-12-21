@@ -46,9 +46,11 @@ final class SunoRegionalPrices
     {
         $regional = [];
         foreach ($byCurrency as $currency => $amounts) {
-            if (isset($amounts[$period])) {
-                $regional[$currency] = $amounts[$period];
+            if (! isset($amounts[$period])) {
+                continue;
             }
+
+            $regional[$currency] = $amounts[$period];
         }
 
         return $regional;

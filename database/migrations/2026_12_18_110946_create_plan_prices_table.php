@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('plan_prices', function (Blueprint $table): void {
+        Schema::create('plan_prices', static function (Blueprint $table): void {
             $table->id();
             $table->foreignId('term_id')->constrained('plan_terms')->cascadeOnDelete();
             $table->string('market', 32)->default('*');

@@ -172,7 +172,7 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(SunoUsagePlans::SOURCE)
             ->push($this->snapshot())
             ->push($this->snapshot(11))
-            ->push($this->snapshot(11, true))
+            ->push($this->encodeSnapshot(array_reverse($this->plans(11))))
             ->push('{')
             ->push($this->snapshot(11));
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
@@ -216,7 +216,7 @@ class ParsersTest extends ParserTestCase
             'snapshot' => UploadedFile::fake()->createWithContent('invalid.json', '{'),
         ])->assertRedirect();
         Http::assertSentCount(1);
-        Http::assertSent(fn (Request $request): bool => $request->url() === SunoUsagePlans::SOURCE
+        Http::assertSent(static fn (Request $request): bool => $request->url() === SunoUsagePlans::SOURCE
             && $request->method() === 'GET' && $request->hasHeader('Accept', 'application/json'));
         $this->assertDatabaseHas('parser_runs', ['status' => 'baseline', 'origin' => 'admin', 'record_count' => 7]);
     }
@@ -294,10 +294,12 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
         Http::fakeSequence(GeminiPricing::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pricing-google-one.html');
         foreach (app(ParserRegistry::class)->all() as $parser) {
-            if ($parser instanceof ServicePricing) {
-                $extension = $parser::ACCEPT === 'application/json' ? 'json' : 'html';
-                Http::fakeSequence($parser->sourceUrl())->pushFile(__DIR__.'/../Fixtures/pricing-'.$parser->productSlug().'.'.$extension);
+            if (! $parser instanceof ServicePricing) {
+                continue;
             }
+
+            $extension = $parser::ACCEPT === 'application/json' ? 'json' : 'html';
+            Http::fakeSequence($parser->sourceUrl())->pushFile(__DIR__.'/../Fixtures/pricing-'.$parser->productSlug().'.'.$extension);
         }
     }
 

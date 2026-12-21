@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('card_plans', function (Blueprint $table): void {
+        Schema::create('card_plans', static function (Blueprint $table): void {
             $table->id();
             $table->foreignId('provider_id')->constrained('card_providers');
             $table->string('slug', 190);

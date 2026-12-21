@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('sources', function (Blueprint $table): void {
+        Schema::create('sources', static function (Blueprint $table): void {
             $table->id();
             $table->string('name', 255)->unique();
             $table->text('url')->nullable();

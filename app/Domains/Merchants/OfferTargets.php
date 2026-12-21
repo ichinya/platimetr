@@ -19,7 +19,7 @@ final class OfferTargets
         $title = $item['title'];
         if ($item['access'] === OfferType::AccountWithSubscription->value) {
             if ($service === 'kimi') {
-                return ['kimi' => Kimi::forOffer($title, withDetails: true)];
+                return ['kimi' => Kimi::forAccountOffer($title)];
             }
             if ($service === 'cursor' && preg_match('/^Cursor (Super|Ultra) \+ Grok \1\b/iu', $title, $match)) {
                 return ['cursor' => $match[1], 'grok' => $match[1]];
