@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 final class AltynCardSnapshot
 {
-    private const int ESTIMATED_MARKUP_BPS = 345;
+    private const int ESTIMATED_MARKUP_BPS = 350;
 
     public function __construct(private readonly AltynCardTerms $parser) {}
 
@@ -31,7 +31,7 @@ final class AltynCardSnapshot
         return [
             'effective_on' => $quote['effective_on'],
             'cbr_units' => $units,
-            'kopecks' => intdiv($units * (10_000 + self::ESTIMATED_MARKUP_BPS) + 500_000, 1_000_000),
+            'kopecks' => intdiv($units * (10_000 + self::ESTIMATED_MARKUP_BPS) + 999_999, 1_000_000),
             'url' => 'https://www.cbr.ru/currency_base/daily/?UniDbQuery.Posted=True&UniDbQuery.To='.$quote['effective_on'],
         ];
     }
