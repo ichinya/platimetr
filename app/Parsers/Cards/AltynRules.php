@@ -8,7 +8,7 @@ use App\Parsers\Contracts\Parser;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
 
-final class AltynCardRules implements Parser
+final class AltynRules implements Parser
 {
     public const string ACCEPT = 'text/html';
 

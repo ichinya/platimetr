@@ -45,7 +45,9 @@ class CatalogRebuildTest extends TestCase
         $this->assertDatabaseHas('merchant_payment_methods', ['method' => 'sbp', 'fee_bps' => 600]);
         $this->assertDatabaseHas('merchant_offer_prices', ['method' => 'sbp', 'amount_minor' => 1_664_200]);
         $this->assertDatabaseCount('card_providers', 4);
-        $this->assertDatabaseCount('card_plans', 6);
+        $this->assertDatabaseCount('card_plans', 5);
+        $this->assertDatabaseHas('card_providers', ['slug' => 'zarub']);
+        $this->assertDatabaseMissing('card_plans', ['slug' => 'zarub']);
         $this->assertDatabaseHas('tax_rates', ['country' => 'SG', 'rate_ppm' => 90_000]);
         $this->assertDatabaseHas('tax_rates', ['country' => 'US', 'subdivision' => 'OR', 'rate_ppm' => 0]);
         foreach (['product_plans', 'plan_terms'] as $table) {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Cards;
 
-use App\Parsers\Contracts\Parser;
+use App\Domains\Cards\Contracts\CardContract;
 use Illuminate\Support\Str;
 
 /**
@@ -26,13 +26,6 @@ abstract class CardProvider implements CardContract
     {
         return Str::kebab(class_basename(static::class));
     }
-
-    public static function initialData(): ?array
-    {
-        return null;
-    }
-
-    public static function sync(CardWriter $writer, ?Parser $parser): void {}
 
     /** @return array<string,mixed> */
     public function page(): array
@@ -77,11 +70,11 @@ abstract class CardProvider implements CardContract
             'provider' => $this->provider->name, 'plan' => $plan->name,
             'network' => $plan->network, 'currency' => $plan->currency,
             'country' => $plan->issuer_country, 'billingCountry' => $plan->billing_country,
-            'lifeMonths' => $plan->validity_months, 'walletSupport' => CardTariff::wallet($plan),
+            'lifeMonths' => $plan->validity_months, 'walletSupport' => self::wallet($plan),
             'sourceUrl' => $plan->source_url, 'rate' => $this->rate($plan),
         ];
 
-        return $data + CardAmounts::forPlan($plan) + $plan->options + [
+        return $data + self::calculatorAmounts($plan) + $plan->options + [
             'compareSubscriptions' => static::COMPARE_SUBSCRIPTIONS,
             'featured' => $plan === $this->plans[0],
             'notes' => [],
@@ -96,15 +89,91 @@ abstract class CardProvider implements CardContract
         return $plan->quote ? $plan->quote->rub_ten_thousandths / (10_000 * $plan->quote->nominal) : null;
     }
 
+    /**
+     * @param  Plan  $plan
+     * @return array<string,int|float|null>
+     */
+    private static function calculatorAmounts(object $plan): array
+    {
+        $fees = $plan->fees;
+        $limits = $plan->limits;
+        $issue = $fees['issue'] ?? null;
+        $purchase = $fees['purchase'] ?? null;
+        $maintenance = $fees['maintenance'] ?? null;
+        $data = [
+            'issueRub' => self::issueFee($issue, 'RUB'),
+            'issueUsd' => self::issueFee($issue, 'USD'),
+            'purchaseFeeUsd' => self::minor($purchase?->fixed_minor),
+            'purchasePercent' => self::minor($purchase?->fee_bps),
+            'monthlyUsd' => $maintenance?->currency === 'USD' ? $maintenance->fixed_minor / 100 : null,
+            'topupPercent' => self::minor($fees['topup']->fee_bps ?? null),
+            'transferPercent' => self::minor($fees['transfer']->fee_bps ?? null),
+            'minBankFeeRub' => ($fees['topup']->minimum_fee_minor ?? 0) / 100,
+            'minTransferUsd' => self::minor($limits['transfer.operation']->minimum_minor ?? null),
+            'minFundingRub' => self::minor($limits['topup.operation']->minimum_minor ?? null),
+            'monthlyLimitUsd' => self::minor($limits['purchase.month']->maximum_minor ?? null),
+            'conversionFeeUsd' => ($fees['conversion']->fixed_minor ?? 0) / 100,
+            'conversionBps' => $fees['conversion']->fee_bps ?? 0,
+        ];
+        foreach (['inactive' => 'inactiveMonthlyUsd', 'after_first_year' => 'afterFirstYearMonthlyUsd'] as $condition => $field) {
+            if (isset($fees['maintenance.'.$condition])) {
+                $data[$field] = $fees['maintenance.'.$condition]->fixed_minor / 100;
+            }
+        }
+
+        return $data;
+    }
+
+    private static function minor(?int $minor): ?float
+    {
+        return $minor === null ? null : $minor / 100;
+    }
+
     protected function number(float $value): string
     {
-        return CardCharges::number($value);
+        return rtrim(rtrim(number_format($value, 2, ',', ' '), '0'), ',');
     }
 
     /** @param CardFee|null $fee */
     protected function charge(?object $fee, bool $freeLabel = false): string
     {
-        return CardCharges::charge($fee, $freeLabel);
+        if (! $fee) {
+            return 'Нет данных';
+        }
+        if ($fee->fixed_minor === 0 && $fee->fee_bps === 0 && $freeLabel) {
+            return 'Бесплатно';
+        }
+        $parts = [];
+        if ($fee->fixed_minor || ! $fee->fee_bps) {
+            $parts[] = number_format($fee->fixed_minor / 100, $fee->fixed_minor % 100 ? 2 : 0, ',', ' ').($fee->currency === 'RUB' ? ' ₽' : ' $');
+        }
+        if ($fee->fee_bps) {
+            $parts[] = $this->number($fee->fee_bps / 100).'%';
+        }
+
+        return implode(' + ', $parts);
+    }
+
+    /** @param CardFee|null $fee */
+    private static function issueFee(?object $fee, string $currency): ?float
+    {
+        if ($fee === null) {
+            return null;
+        }
+
+        return $fee->currency === $currency ? $fee->fixed_minor / 100 : 0;
+    }
+
+    /**
+     * @param  Plan  $plan
+     */
+    private static function wallet(object $plan): ?bool
+    {
+        if ($plan->apple_pay === null || $plan->google_pay === null) {
+            return null;
+        }
+
+        return $plan->apple_pay && $plan->google_pay;
     }
 
     /**
@@ -113,7 +182,26 @@ abstract class CardProvider implements CardContract
      */
     protected function tariff(object $plan): array
     {
-        return CardTariff::tariff($plan);
+        $wallet = self::wallet($plan);
+        $maintenance = $plan->fees['maintenance'] ?? null;
+        $rows = [
+            'Обслуживание' => $this->charge($maintenance, true).($maintenance?->fixed_minor ? '/мес.' : ''),
+            'За покупку' => $this->charge($plan->fees['purchase'] ?? null),
+        ];
+        if (($plan->limits['purchase.month']->maximum_minor ?? null) !== null) {
+            $rows['Покупки в месяц'] = 'до '.$this->number($plan->limits['purchase.month']->maximum_minor / 100).' $';
+        }
+        $rows['Apple Pay и Google Pay'] = match ($wallet) {
+            true => 'Да',
+            false => 'Нет',
+            null => 'Уточняется',
+        };
+
+        return [
+            'id' => $plan->slug, 'name' => $plan->name,
+            'issue' => $this->charge($plan->fees['issue'] ?? null),
+            'purchase' => $rows['За покупку'], 'wallet' => $wallet, 'rows' => $rows,
+        ];
     }
 
     /**

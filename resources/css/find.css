@@ -1062,6 +1062,16 @@ p {
     font-size: 14px;
     margin-top: 4px;
 }
+.offer-total .offer-issue {
+    margin-top: 10px;
+}
+.offer-issue b {
+    color: var(--ink);
+    white-space: nowrap;
+}
+.card-total button {
+    margin-top: 14px;
+}
 .offer-bottom {
     grid-column: 1/-1;
     display: flex;
@@ -1081,7 +1091,8 @@ p {
     font-weight: 700;
     white-space: nowrap;
 }
-.offer-bottom button {
+.offer-bottom button,
+.card-total button {
     font-size: 14px;
     color: var(--blue);
     border: 0;
@@ -1172,6 +1183,30 @@ dialog::backdrop {
 .dialog-total strong {
     font-size: 32px;
     letter-spacing: -1px;
+}
+.card-scenarios {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 8px;
+}
+.card-scenarios button {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+    color: var(--muted);
+    text-align: left;
+    font-size: 14px;
+    padding: 14px 16px;
+}
+.card-scenarios button[aria-pressed=true] {
+    color: #264391;
+    border-color: var(--blue);
+    background: #f3f6ff;
+}
+.card-scenarios strong {
+    display: block;
+    font-size: 21px;
+    margin-top: 4px;
 }
 .steps {
     margin: 0 0 24px;
@@ -1294,6 +1329,13 @@ dialog::backdrop {
     .offer-total small {
         margin: 0;
     }
+    .card-total {
+        row-gap: 4px;
+    }
+    .card-total .offer-issue {
+        flex-basis: 100%;
+        margin-top: 0;
+    }
     .offer-heading {
         margin-bottom: 10px;
     }
@@ -1302,7 +1344,8 @@ dialog::backdrop {
         align-items: stretch;
         gap: 14px;
     }
-    .offer-bottom button {
+    .offer-bottom button,
+    .card-total button {
         width: 100%;
         padding: 13px;
     }

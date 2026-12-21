@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Cards\CardSynchronizer;
-use App\Parsers\Cards\AltynCardSnapshot;
-use App\Parsers\Cards\AltynCardTerms;
+use App\Domains\Cards\Providers\Altyn as AltynCard;
+use App\Parsers\Cards\Altyn;
 use App\Parsers\ParserRunner;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,14 +30,14 @@ class AltynCardTermsTest extends TestCase
         $this->withoutVite();
         $this->card = $this->fixture('altyn-card.html');
         $this->faq = $this->fixture('altyn-faq.html');
-        Http::fakeSequence(AltynCardTerms::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushFile(__DIR__.'/../Fixtures/altyn-limits.html');
+        Http::fakeSequence(Altyn::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushFile(__DIR__.'/../Fixtures/altyn-limits.html');
     }
 
     private function matchingMirror(): void
     {
         $card = str_replace('altyn.one', 'altyn.in', $this->card);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_SOURCE)->push($card)->push($card);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_REFERENCE)->push($this->faq)->push($this->faq);
+        Http::fakeSequence(Altyn::SECONDARY_SOURCE)->push($card)->push($card);
+        Http::fakeSequence(Altyn::SECONDARY_REFERENCE)->push($this->faq)->push($this->faq);
     }
 
     #[Test]
@@ -45,20 +45,20 @@ class AltynCardTermsTest extends TestCase
     {
         $this->matchingMirror();
         Http::fake([
-            AltynCardTerms::SOURCE => Http::response($this->card),
-            AltynCardTerms::REFERENCE => Http::response($this->faq),
+            Altyn::SOURCE => Http::response($this->card),
+            Altyn::REFERENCE => Http::response($this->faq),
         ]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $history = '/admin/page/parsers?history=altyn.card-terms';
         $this->page('/find')->assertViewHas('altynCard', null);
         $this->post('/admin/parsers/altyn.card-terms/check')->assertRedirect($history);
         Http::assertSentCount(5);
-        foreach ([AltynCardTerms::SOURCE, AltynCardTerms::REFERENCE, AltynCardTerms::SECONDARY_SOURCE, AltynCardTerms::SECONDARY_REFERENCE, AltynCardTerms::ARTICLE] as $source) {
+        foreach ([Altyn::SOURCE, Altyn::REFERENCE, Altyn::SECONDARY_SOURCE, Altyn::SECONDARY_REFERENCE, Altyn::ARTICLE] as $source) {
             Http::assertSent(fn (Request $request): bool => $request->url() === $source && $request->hasHeader('Accept', 'text/html'));
         }
         $this->page($history)->assertOk()->assertSeeText('Выпуск 2 990 ₽')->assertSeeText('50 000 USD')
-            ->assertSeeText('1,50% + комиссия сети')->assertSeeText('Сингапур')->assertSee(AltynCardTerms::REFERENCE)
-            ->assertSeeText('Расхождение лимитов')->assertSeeText('16 000 USD')->assertSee(AltynCardTerms::SECONDARY_REFERENCE)
+            ->assertSeeText('1,50% + комиссия сети')->assertSeeText('Сингапур')->assertSee(Altyn::REFERENCE)
+            ->assertSeeText('Расхождение лимитов')->assertSeeText('16 000 USD')->assertSee(Altyn::SECONDARY_REFERENCE)
             ->assertSeeText('Госуслуги')->assertSeeText('Эмитент карты RUB')->assertSeeText('Банк Пэйджин')
             ->assertDontSee('/admin/parsers/altyn.card-terms/sync');
         $this->assertDatabaseCount('products', 0);
@@ -95,7 +95,7 @@ class AltynCardTermsTest extends TestCase
     #[Test]
     public function test_unrecognised_faq_answers_do_not_confirm_services_or_discard_prices(): void
     {
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $terms = $parser->applyReference($parser->parse($this->card), str_replace(
             ['Да, карту USD', 'q-top-up-answer', 'по карте USD приходят', 'Страну и адрес'],
             ['Нет, карту USD', 'q-other-answer', 'по карте RUB приходят', 'Обновление'],
@@ -111,7 +111,7 @@ class AltynCardTermsTest extends TestCase
     #[Test]
     public function test_verification_and_issuer_are_read_only_from_their_own_sections(): void
     {
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $faq = str_replace(
             ['q-verification-answer', 'q-rub-card-answer', 'Страна выпуска</th>'],
             ['q-previous-verification-answer', 'q-previous-card-answer', 'Банк-эмитент</th><td>Другой банк</td></tr><tr><th>Страна выпуска</th>'],
@@ -127,26 +127,26 @@ class AltynCardTermsTest extends TestCase
     public function test_incomplete_or_conflicting_conditions_keep_the_previous_online_snapshot(): void
     {
         $this->matchingMirror();
-        Http::fakeSequence(AltynCardTerms::SOURCE)
+        Http::fakeSequence(Altyn::SOURCE)
             ->push($this->card)->push(str_replace('RUB', 'EUR', $this->card))
             ->push(str_replace('200 000', '15 000', $this->card))
             ->push($this->card)->push($this->card)->push($this->card)->push($this->card)->push($this->card);
-        Http::fakeSequence(AltynCardTerms::REFERENCE)
+        Http::fakeSequence(Altyn::REFERENCE)
             ->push($this->faq)->push(str_replace('2 990', '9 990', $this->faq))
             ->push(str_replace('0 %', '1 %', $this->faq))
             ->push(str_replace('Пополнение кошелька', 'Другой сбор', $this->faq))
             ->pushStatus(503)->push($this->faq);
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $previous = app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot');
+        $previous = AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot');
         for ($i = 0; $i < 6; $i++) {
             Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-            Assert::same(app(AltynCardSnapshot::class)->latest(), $previous);
+            Assert::same(AltynCard::latestTerms(), $previous);
         }
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
-        $current = app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot');
+        $current = AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot');
         Assert::notSame($current['checked_on'], $previous['checked_on']);
         Assert::same($current['terms'], $previous['terms']);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
@@ -157,17 +157,17 @@ class AltynCardTermsTest extends TestCase
     {
         $other = str_replace('2990', '3200.50', $this->card);
         $faq = str_replace(['2&nbsp;990', '2 990', 'кошелька</th><td>0%'], ['3 200,50', '3 200,50', 'кошелька</th><td>0,75%'], $this->faq);
-        Http::fakeSequence(AltynCardTerms::SOURCE)->push($this->card)->push($other);
-        Http::fakeSequence(AltynCardTerms::REFERENCE)->push($this->faq)->push($faq);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_SOURCE)->push($this->card)->push($other);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_REFERENCE)->push($this->faq)->push($faq);
-        $parser = app(AltynCardTerms::class);
+        Http::fakeSequence(Altyn::SOURCE)->push($this->card)->push($other);
+        Http::fakeSequence(Altyn::REFERENCE)->push($this->faq)->push($faq);
+        Http::fakeSequence(Altyn::SECONDARY_SOURCE)->push($this->card)->push($other);
+        Http::fakeSequence(Altyn::SECONDARY_REFERENCE)->push($this->faq)->push($faq);
+        $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         $runner->check($parser, 'schedule');
         Assert::null($runner->check($parser, 'cli', $other, $faq)['error']);
-        Assert::same((app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms']['issue']['kopecks'], 299_000);
+        Assert::same((AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms']['issue']['kopecks'], 299_000);
         Assert::same($runner->check($parser, 'admin')['status'], 'changed');
-        $terms = (app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms'];
+        $terms = (AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms'];
         Assert::same($terms['issue']['kopecks'], 320_050);
         Assert::same($terms['topup']['bps'], 75);
         Assert::same(json_decode((string) DB::table('parser_runs')->latest('id')->value('changed_keys'), true), ['issue', 'topup']);
@@ -176,22 +176,22 @@ class AltynCardTermsTest extends TestCase
     #[Test]
     public function test_different_fees_and_missing_mirror_leave_confirmed_terms_in_place(): void
     {
-        Http::fakeSequence(AltynCardTerms::SOURCE)->push($this->card)->push($this->card)->push($this->card);
-        Http::fakeSequence(AltynCardTerms::REFERENCE)->push($this->faq)->push($this->faq)->push($this->faq);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_SOURCE)->push($this->card)->push($this->card)->pushStatus(503);
-        Http::fakeSequence(AltynCardTerms::SECONDARY_REFERENCE)->push($this->faq)
+        Http::fakeSequence(Altyn::SOURCE)->push($this->card)->push($this->card)->push($this->card);
+        Http::fakeSequence(Altyn::REFERENCE)->push($this->faq)->push($this->faq)->push($this->faq);
+        Http::fakeSequence(Altyn::SECONDARY_SOURCE)->push($this->card)->push($this->card)->pushStatus(503);
+        Http::fakeSequence(Altyn::SECONDARY_REFERENCE)->push($this->faq)
             ->push(str_replace('кошелька</th><td>0%', 'кошелька</th><td>2%', $this->faq));
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $original = app(AltynCardSnapshot::class)->latest();
+        $original = AltynCard::latestTerms();
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page('/admin/page/parsers?history=altyn.card-terms')->assertOk()
             ->assertSeeText('Расхождение условий altyn.one / altyn.in')->assertSeeText('0,00% / 2,00%');
         Assert::string($runner->check($parser, 'schedule')['error'])->contains('altyn.in');
-        Assert::same(app(AltynCardSnapshot::class)->latest(), $original);
+        Assert::same(AltynCard::latestTerms(), $original);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
     }
 
@@ -199,14 +199,14 @@ class AltynCardTermsTest extends TestCase
     public function test_warning_disappears_when_both_sites_adopt_the_limits_in_the_article(): void
     {
         $revised = str_replace('До 50\u00a0000 $ на одну операцию и до 200 000 $ в сутки.', '16 000 $ на одну операцию, дневного и месячного лимита нет.', $this->card);
-        foreach ([AltynCardTerms::SOURCE, AltynCardTerms::SECONDARY_SOURCE] as $url) {
+        foreach ([Altyn::SOURCE, Altyn::SECONDARY_SOURCE] as $url) {
             Http::fakeSequence($url)->push($this->card)->push($revised);
         }
-        foreach ([AltynCardTerms::REFERENCE, AltynCardTerms::SECONDARY_REFERENCE] as $url) {
+        foreach ([Altyn::REFERENCE, Altyn::SECONDARY_REFERENCE] as $url) {
             Http::fakeSequence($url)->push($this->faq)->push($this->faq);
         }
         $runner = app(ParserRunner::class);
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $runner->check($parser, 'schedule');
         $this->page('/cards/altyn')->assertSeeText('Источники указывают разные лимиты');
         $result = $runner->check($parser, 'schedule');
@@ -218,17 +218,36 @@ class AltynCardTermsTest extends TestCase
     }
 
     #[Test]
+    public function test_card_and_faq_from_different_domains_cannot_replace_verified_terms(): void
+    {
+        $run = [
+            'parser_key' => Altyn::KEY, 'product_slug' => 'altyn', 'origin' => 'admin', 'status' => 'changed',
+            'source_url' => Altyn::SOURCE, 'checked_at' => now(),
+        ];
+        DB::table('parser_runs')->insert($run + [
+            'reference_url' => Altyn::REFERENCE,
+            'snapshot' => json_encode(['issue' => ['kopecks' => 299_000]], JSON_THROW_ON_ERROR),
+        ]);
+        DB::table('parser_runs')->insert($run + [
+            'reference_url' => Altyn::SECONDARY_REFERENCE,
+            'snapshot' => json_encode(['issue' => ['kopecks' => 999_000]], JSON_THROW_ON_ERROR),
+        ]);
+
+        Assert::same(AltynCard::latestTerms()['terms']['issue']['kopecks'] ?? null, 299_000);
+    }
+
+    #[Test]
     public function test_legacy_online_snapshot_is_still_available_before_first_dual_check(): void
     {
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $terms = $parser->applyReference($parser->parse(str_replace('altyn.one', 'altyn.in', $this->card)), $this->faq);
         DB::table('parser_runs')->insert([
             'parser_key' => $parser->key(), 'product_slug' => 'altyn', 'origin' => 'admin', 'status' => 'baseline',
-            'source_url' => AltynCardTerms::SECONDARY_SOURCE, 'reference_url' => AltynCardTerms::SECONDARY_REFERENCE,
+            'source_url' => Altyn::SECONDARY_SOURCE, 'reference_url' => Altyn::SECONDARY_REFERENCE,
             'snapshot' => json_encode($terms, JSON_THROW_ON_ERROR), 'checked_at' => now(),
         ]);
         app(CardSynchronizer::class)->sync();
-        Assert::same((app(AltynCardSnapshot::class)->latest() ?? throw new \LogicException('Missing card snapshot'))['terms'], $terms);
+        Assert::same((AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms'], $terms);
         $this->page('/cards/altyn')->assertOk()->assertSeeText('2 990 ₽')->assertDontSeeText('совпали на обоих доменах');
     }
 }

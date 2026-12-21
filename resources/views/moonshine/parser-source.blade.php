@@ -1,6 +1,7 @@
 @php
-    $isAltyn = $parser instanceof \App\Parsers\Cards\AltynCardTerms;
-    $isAltynRules = $parser instanceof \App\Parsers\Cards\AltynCardRules;
+    $isAltyn = $parser instanceof \App\Parsers\Cards\Altyn;
+    $isAltynRules = $parser instanceof \App\Parsers\Cards\AltynRules;
+    $isZarub = $parser instanceof \App\Parsers\Cards\Zarub;
     $isCbr = $parser instanceof \App\Parsers\Rates\CbrUsdRate;
     $isBoloto = $parser instanceof \App\Parsers\Merchants\BolotoStore;
     $isManualPricing = $parser instanceof \App\Parsers\Support\ManualPricing;
@@ -24,7 +25,7 @@
 <dl>
     @unless ($grouped)
         <div>
-            <dt>{{ $store ? 'Посредник' : ($isCbr ? 'Курсы к рублю' : (($isAltyn || $isAltynRules) ? 'Карта' : 'Сервис')) }}</dt>
+            <dt>{{ $store ? 'Посредник' : ($isCbr ? 'Курсы к рублю' : (($isAltyn || $isAltynRules || $isZarub) ? 'Карта' : 'Сервис')) }}</dt>
             <dd>
                 @if ($isCbr)
                     USD / RUB
@@ -35,6 +36,10 @@
                     {{ $store['name'] }} · {{ parse_url($store['source'], PHP_URL_HOST) }}
                 @elseif ($isAltyn || $isAltynRules)
                     Алтын · виртуальная USD
+                @elseif ($isZarub && in_array($parser->productSlug(), array_column($cardPlans, 'service'), true))
+                    <a href="{{ route('cards.show', $parser->productSlug()) }}">Zarub · виртуальная Visa</a>
+                @elseif ($isZarub)
+                    Zarub · виртуальная Visa <small>Тариф пока не опубликован</small>
                 @elseif ($service)
                     <a href="{{ $productResource->getFormPageUrl($service->id) }}">{{ $service->name }}</a>
                 @else
@@ -294,6 +299,9 @@
         <a href="{{ $parser::SECONDARY_SOURCE }}" target="_blank" rel="noopener noreferrer">Карта .in ↗</a>
         <a href="{{ $parser::SECONDARY_REFERENCE }}" target="_blank" rel="noopener noreferrer">FAQ .in ↗</a>
         <a href="{{ $parser::ARTICLE }}" target="_blank" rel="noopener noreferrer">Статья о картах ↗</a>
+    @elseif ($isZarub)
+        <a href="{{ $parser->sourceUrl() }}#card-restrictions" target="_blank" rel="noopener noreferrer">Тарифы и ограничения ↗</a>
+        <a href="{{ $parser->referenceUrl() }}" target="_blank" rel="noopener noreferrer">Виртуальная карта ↗</a>
     @elseif ($parser instanceof \App\Parsers\Contracts\HasJsonRequest)
         <a href="{{ $parser->catalogSource()['url'] }}" target="_blank" rel="noopener noreferrer">Страница тарифов ↗</a>
     @elseif ($parser instanceof \App\Parsers\Contracts\HasPricingReference)

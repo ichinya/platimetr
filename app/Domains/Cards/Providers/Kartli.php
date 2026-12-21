@@ -5,17 +5,26 @@ declare(strict_types=1);
 namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
+use App\Domains\Cards\CardWriter;
+use App\Parsers\Contracts\Parser;
 
-/** @phpstan-import-type Plan from \App\Domains\Cards\CardContract */
+/** @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract */
 final class Kartli extends CardProvider
 {
-    public static function initialData(): array
+    public static function service(): array
     {
         return [
             'name' => 'Kartli',
+            'url' => 'https://kartli.io/tarify/',
             'profile' => self::profile(),
-            'plans' => self::plans(),
         ];
+    }
+
+    public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
+    {
+        foreach (self::plans() as $plan) {
+            $writer->ensurePlan($service, $plan);
+        }
     }
 
     /** @return array<string,mixed> */
@@ -43,7 +52,7 @@ final class Kartli extends CardProvider
         ];
     }
 
-    /** @return non-empty-list<array{id:string,plan:string,sourceUrl:string,...}> */
+    /** @return non-empty-list<array{id:string,plan:string,sourceUrl:string,...<string,mixed>}> */
     private static function plans(): array
     {
         $common = [

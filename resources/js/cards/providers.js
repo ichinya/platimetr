@@ -1,3 +1,5 @@
+import { calculateTopup } from '../pricing/engine.js';
+
 function cardConditions(snapshot) {
     const { terms, checked_on } = snapshot;
     const fx = terms.third_currency;
@@ -83,3 +85,27 @@ const plans = JSON.parse(data?.cardPlans ?? '[]');
 export const PROVIDERS = plans
     .filter((card) => card.id !== 'altyn' || snapshot)
     .map((card) => withAltynTerms(card, snapshot, estimate, rules));
+
+export function cardOffers(productSlug, options, excludeIssue = false, providers = PROVIDERS) {
+    const offers = [];
+    const payment = { ...options, productSlug, purchaseCount: 1, method: 'sbp', includeMaintenance: true };
+    for (const provider of providers) {
+        if (!provider.compareSubscriptions) continue;
+        const withoutIssue = calculateTopup(provider, { ...payment, newCard: false });
+        const withIssue = calculateTopup(provider, { ...payment, newCard: true });
+        const calc = excludeIssue ? withoutIssue : withIssue;
+        if (calc.status === 'unavailable') continue;
+        offers.push({
+            id: provider.id,
+            provider,
+            name: provider.provider + ' · ' + provider.plan,
+            mark: provider.service[0].toUpperCase(),
+            kind: 'card',
+            first: calc.cashTotalKop,
+            calc,
+            withoutIssue,
+            withIssue,
+        });
+    }
+    return offers;
+}

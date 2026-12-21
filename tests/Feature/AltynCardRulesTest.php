@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Parsers\Cards\AltynCardRules;
-use App\Parsers\Cards\AltynCardSnapshot;
+use App\Domains\Cards\Providers\Altyn as AltynCard;
+use App\Parsers\Cards\AltynRules;
 use App\Parsers\ParserRunner;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -30,15 +30,15 @@ class AltynCardRulesTest extends TestCase
     #[Test]
     public function test_admin_checks_rules_independently_and_public_pages_explain_the_restrictions(): void
     {
-        Http::fake([AltynCardRules::SOURCE => Http::response($this->document)]);
+        Http::fake([AltynRules::SOURCE => Http::response($this->document)]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->post('/admin/parsers/altyn.card-rules/check')->assertRedirect('/admin/page/parsers?history=altyn.card-rules');
         $this->page('/admin/page/parsers?history=altyn.card-rules')->assertOk()
             ->assertSeeText('Пробный период')->assertSeeText('Авторизация на 0 $')->assertSeeText('Запрос отклоняется')
-            ->assertSee(AltynCardRules::SOURCE)->assertDontSee('/admin/parsers/altyn.card-rules/sync');
+            ->assertSee(AltynRules::SOURCE)->assertDontSee('/admin/parsers/altyn.card-rules/sync');
         $this->page('/cards/altyn')->assertOk()->assertSeeText('Не поддерживается')
-            ->assertSeeText('Запрос отклоняется')->assertSeeText('Перевыпуск')->assertSee(AltynCardRules::SOURCE);
-        $rules = app(AltynCardSnapshot::class)->rules() ?? throw new \LogicException('Missing card rules');
+            ->assertSeeText('Запрос отклоняется')->assertSeeText('Перевыпуск')->assertSee(AltynRules::SOURCE);
+        $rules = AltynCard::latestRules() ?? throw new \LogicException('Missing card rules');
         Assert::false($rules['terms']['subscriptions']['free_trial']);
         Assert::false($rules['terms']['subscriptions']['zero_authorization']);
         Assert::true($rules['terms']['exchange']['rub_usd_set_by_service']);
@@ -52,28 +52,27 @@ class AltynCardRulesTest extends TestCase
     public function test_unknown_edits_and_outages_preserve_the_last_confirmed_rules_and_local_checks_stay_private(): void
     {
         $other = str_replace('н&#x435;</p>', '</p>', $this->document);
-        Http::fakeSequence(AltynCardRules::SOURCE)->push($this->document)->push($this->document)
+        Http::fakeSequence(AltynRules::SOURCE)->push($this->document)->push($this->document)
             ->push('<html></html>')->push(str_replace('активируются', 'проверяются', $this->document))
             ->pushStatus(503)->push($other);
-        $parser = app(AltynCardRules::class);
+        $parser = app(AltynRules::class);
         $runner = app(ParserRunner::class);
-        $snapshots = app(AltynCardSnapshot::class);
         $runner->check($parser, 'cli', $other);
-        Assert::null($snapshots->rules());
+        Assert::null(AltynCard::latestRules());
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
-        $verified = $snapshots->rules() ?? throw new \LogicException('Missing card rules');
+        $verified = AltynCard::latestRules() ?? throw new \LogicException('Missing card rules');
         Assert::false($verified['terms']['subscriptions']['zero_authorization']);
         $this->travel(1)->day();
         foreach (['приложение', '9.2', '503'] as $problem) {
             $result = $runner->check($parser, 'admin');
             Assert::same($result['status'], 'failed');
             Assert::string($result['error'])->contains($problem);
-            Assert::same($snapshots->rules(), $verified);
+            Assert::same(AltynCard::latestRules(), $verified);
         }
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
-        Assert::true($snapshots->rules()['terms']['subscriptions']['free_trial'] ?? null);
+        Assert::true(AltynCard::latestRules()['terms']['subscriptions']['free_trial'] ?? null);
         $this->page('/cards/altyn')->assertOk()->assertDontSeeText('Запрос отклоняется');
         Assert::string(DB::table('parser_runs')->latest('id')->value('changed_keys'))->contains('subscriptions');
         Http::assertSentCount(6);

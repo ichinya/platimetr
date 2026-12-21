@@ -208,6 +208,7 @@ function unavailable(card, reason, notes = []) {
         bankFeeKop: null,
         bankTotalKop: null,
         issueRubKop: null,
+        issuePriceKop: null,
         cashTotalKop: null,
         cardRemainderCents: null,
         walletRemainderCents: null,
@@ -216,6 +217,7 @@ function unavailable(card, reason, notes = []) {
         steps: [],
         notes: dedupe(notes),
         minApplied: false,
+        minimumTransferAppliedCents: 0,
         dataVersion: DATA_VERSION,
     };
 }
@@ -288,8 +290,9 @@ export function calculateTopup(card, options = {}) {
             minimumValue === null || minimumValue === undefined
                 ? 0n
                 : cents(minimumValue, 'Минимум перевода');
+        const isNew = options.newCard === true;
         let minApplied = false;
-        if (gross > 0n && minimum > 0n) {
+        if ((gross > 0n || isNew) && minimum > 0n) {
             const grossMinimum =
                 card.minTransferBasis === 'net'
                     ? ceilDiv(minimum * transfer.d, transfer.d - transfer.n)
@@ -301,13 +304,12 @@ export function calculateTopup(card, options = {}) {
             if (hasMinimumOverride) notes.push('Минимум перевода задан пользователем для сценария.');
             if (minApplied && card.minTransferBasis === 'gross-assumed')
                 notes.push(
-                    'Сработал минимум $10 по исходящей сумме: это допущение, база минимума не подтверждена.',
+                    `Минимум ${moneyString(num(minimum))} применён к сумме перевода до комиссии. Уточните это условие перед пополнением.`,
                 );
         }
         if (!card.directToCard && (minimumValue === null || minimumValue === undefined))
             notes.push('Минимум пополнения в исходных данных неизвестен; сумма ориентировочная.');
         const net = (gross * (transfer.d - transfer.n)) / transfer.d; // conservative credit rounded down to cents
-        const isNew = options.newCard === true;
         if (isNew && (card.issueUsd == null || card.issueRub == null))
             throw new Error('Неизвестна стоимость выпуска карты');
         const issueUsd = isNew ? cents(card.issueUsd) : 0n;
@@ -347,10 +349,9 @@ export function calculateTopup(card, options = {}) {
         if (walletRemaining < 0n || cardRemaining < 0n)
             throw new Error('Прямой проверке не хватило средств после округления');
         const cashTotal = bankTotal + issueRub;
-        const issueEstimate =
-            issueRub +
-            priceKop(issueUsd, rate) +
-            ceilDiv(priceKop(issueUsd, rate) * bankPercent.n, bankPercent.d);
+        const walletIssueKop = priceKop(issueUsd, rate);
+        const issuePriceKop = issueRub + walletIssueKop;
+        const issueEstimate = issuePriceKop + ceilDiv(walletIssueKop * bankPercent.n, bankPercent.d);
         const balanceDifference = cardBalance + walletBalance - cardRemaining - walletRemaining;
         const economicCost = cashTotal + halfUp(balanceDifference * rate.n, rate.d);
         if (cardBalance > 0n || walletBalance > 0n || minApplied || bankMinimumApplied)
@@ -399,14 +400,14 @@ export function calculateTopup(card, options = {}) {
                 detail:
                     gross === 0n
                         ? 'Пополнение не требуется'
-                        : `${card.transferPercent ?? 0}% удержанием${minApplied ? '; применён минимум' : minimum > 0n ? `; минимум ${moneyString(num(minimum))} выполнен` : ''}`,
+                        : `Комиссия ${card.transferPercent ?? 0}%${minApplied ? `. Учтён минимум ${moneyString(num(minimum))}` : ''}`,
             },
         ];
         if (transfer.n > 0n)
             steps.push({
                 label: 'Удержано при зачислении',
                 value: moneyString(num(gross - net)),
-                detail: 'Уже учтено в переводе на карту',
+                detail: `На карту поступит ${moneyString(num(net))}`,
             });
         if (issueUsd > 0n)
             steps.push({
@@ -482,6 +483,7 @@ export function calculateTopup(card, options = {}) {
             bankFeeKop: num(bankFee),
             bankTotalKop: num(bankTotal),
             issueRubKop: num(issueEstimate),
+            issuePriceKop: num(issuePriceKop),
             issueSeparateRubKop: num(issueRub),
             issueUsdCents: num(issueUsd),
             issueIncludedInTopup: issueUsd > 0n,
@@ -496,6 +498,7 @@ export function calculateTopup(card, options = {}) {
             status: 'estimate',
             failureReason: null,
             minApplied: minApplied || bankMinimumApplied,
+            minimumTransferAppliedCents: minApplied ? num(minimum) : 0,
             newCard: isNew,
             dataVersion: DATA_VERSION,
             roundingLabel:

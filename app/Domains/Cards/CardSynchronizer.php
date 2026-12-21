@@ -17,7 +17,6 @@ final class CardSynchronizer
     public function __construct(
         private readonly CardRegistry $registry,
         private readonly CardWriter $writer,
-        private readonly CardDefaults $defaults,
         private readonly TaxRegions $taxRegions,
     ) {}
 
@@ -33,16 +32,14 @@ final class CardSynchronizer
         }
 
         DB::transaction(function () use ($parser, $providers, $refreshRates): void {
-            if ($parser === null || DB::table('card_providers')->whereIn('slug', array_keys($providers))
-                ->whereNotNull('profile')->count() < count($providers)) {
-                $this->defaults->initialize($this->registry);
-            }
             if ($refreshRates) {
                 $this->rates();
             }
-            foreach ($providers as $class) {
+            foreach ($providers as $slug => $class) {
                 /** @mago-expect analysis:possibly-static-access-on-interface ProviderDiscovery проверяет isInstantiable() перед регистрацией. */
-                $class::sync($this->writer, $parser);
+                $service = $this->writer->register($slug, $class::service());
+                /** @mago-expect analysis:possibly-static-access-on-interface ProviderDiscovery проверяет isInstantiable() перед регистрацией. */
+                $class::sync($this->writer, $service, $parser);
             }
             if ($parser === null) {
                 $this->taxRegions->sync();

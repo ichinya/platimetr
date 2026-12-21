@@ -62,12 +62,13 @@ const labels = {
     shops: 'Магазины подписок',
 };
 const STORAGE = 'sravni-oplatu-v2';
+const defaultCard = PROVIDERS.find((card) => card.id === 'zarub') ?? PROVIDERS[0];
 const DEFAULT = {
     page: 'home',
     quickAmount: 100,
     quickCount: 3,
     quickMethod: 'sbp',
-    pins: ['zarub'],
+    pins: defaultCard ? [defaultCard.id] : [],
     productSlug: null,
     amount: '21.80',
     currency: 'USD',
@@ -78,7 +79,7 @@ const DEFAULT = {
     method: 'sbp',
     newCard: false,
     includeMaintenance: true,
-    balanceCard: 'zarub',
+    balanceCard: defaultCard?.id ?? '',
     balances: {},
     rateOverride: '',
     topN: 5,
@@ -102,7 +103,8 @@ try {
 } catch {}
 const state = { ...structuredClone(DEFAULT), ...stored };
 if (!Array.isArray(state.basket)) state.basket = structuredClone(DEFAULT.basket);
-if (!Array.isArray(state.pins)) state.pins = ['zarub'];
+if (!Array.isArray(state.pins)) state.pins = [...DEFAULT.pins];
+if (!PROVIDERS.some((card) => card.id === state.balanceCard)) state.balanceCard = DEFAULT.balanceCard;
 state.balances = state.balances || {};
 const initialHash = location.hash.slice(1);
 state.page = Object.hasOwn(labels, initialHash) ? initialHash : 'home';
@@ -284,13 +286,16 @@ function topupResults() {
     return `<div class="result-toolbar"><h2>Ваши варианты <span class="count-tag">${ranked.length}</span></h2><select class="select sort-select" name="sort" aria-label="Сортировка"><option value="cash" ${state.sort === 'cash' ? 'selected' : ''}>Меньше внести сейчас</option><option value="economic" ${state.sort === 'economic' ? 'selected' : ''}>Меньше расходов</option></select></div><div class="recommended-card"><div><span class="recommended-eyebrow">${icon('sparkles', 17)} ${state.sort === 'cash' ? 'Минимальный взнос в модели' : 'Меньше расходов в модели'}</span><h3>${esc(best.p.provider)} <span>· ${esc(best.p.plan)}</span></h3><p>${state.newCard ? 'Стоимость выпуска включена' : 'Для уже оформленной карты'}</p></div><div class="recommended-price"><strong>${rub(state.sort === 'cash' ? best.r.cashTotalKop : best.r.economicCostKop)}</strong><small>${state.sort === 'cash' ? 'всего новых денег' : 'расход с учётом остатков'}</small></div></div><div class="funding-list">${shown.map((x, i) => fundingRow(x, i + 1)).join('')}</div>${pinned.length ? `<div class="pinned-heading">${icon('pin', 16)} Всегда под рукой · закреплённые</div><div class="funding-list">${pinned.map((x) => fundingRow(x, ranked.findIndex((y) => y.p.id === x.p.id) + 1)).join('')}</div>` : ''}<div class="comparison-foot"><span>Закрепление не меняет место в рейтинге.</span><div class="segmented compact"><button data-action="top-n" data-value="5" class="${state.topN === 5 ? 'active' : ''}">Топ-5</button><button data-action="top-n" data-value="10" class="${state.topN === 10 ? 'active' : ''}">Топ-10</button></div></div><div class="flow-preview panel"><div class="section-head"><h3>Куда пойдут деньги</h3><button class="text-button" data-action="topup-details" data-id="${best.p.id}">Полный расчёт</button></div><div class="money-flow"><div><span class="flow-symbol">${icon('bank', 21)}</span><small>Из вашего банка</small><strong>${rub(best.r.bankTotalKop)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol">${icon('wallet', 21)}</span><small>На карту</small><strong>${usd(best.r.cardCreditCents)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol green">${icon('check', 21)}</span><small>Оплата сервиса</small><strong>${usd(best.r.invoiceCents)}</strong></div></div>${best.r.issueSeparateRubKop > 0 ? `<p class="field-hint">Выпуск оплачивается отдельно: ${rub(best.r.issueSeparateRubKop)}.</p>` : ''}</div>`;
 }
 function fundingRow({ p, r, filtered }, rank) {
+    const minimumLabel = r.minimumTransferAppliedCents
+        ? `Пополнение карты от ${usd(r.minimumTransferAppliedCents)}`
+        : 'Применён минимум';
     const tax = r.estimatedTax?.region;
     const taxLabel = r.estimatedTax?.label ?? (tax ? `${tax.name} · налог ${fmt(tax.rate)}%` : 'До налога · ставка неизвестна');
     const fx = r.conversion;
     const conversion = fx ? `<span>${fx.kind === 'estimate' ? 'Эквивалент ≈ ' : ''}${esc(localMoney(fx.gross, fx.currency))} → ≈ ${usd(r.invoiceCents)}</span>` : '';
     if (r.status === 'unavailable' || filtered)
         return `<article class="funding-row panel unavailable">${badge(p)}<div class="funding-name"><strong>${esc(p.provider)}</strong><p>${esc(filtered ? 'Поддержка оплаты телефоном не подтверждена' : r.failureReason)}</p></div><button class="icon-btn pinned" data-action="pin" data-id="${p.id}" aria-label="Открепить ${esc(p.provider)}">${icon('pin')}</button></article>`;
-    return `<article class="funding-row panel"><div class="funding-provider">${badge(p)}<div><h3>${esc(p.provider)} <small>#${rank}</small></h3><span>${esc(p.plan)}</span>${r.estimatedTax ? `<span>${esc(taxLabel)}</span>` : ''}${conversion}${r.minApplied ? '<small class="min-label">Применён минимум</small>' : ''}</div></div><div class="funding-number"><small>Спишется из банка</small><strong>${rub(r.bankTotalKop)}</strong>${r.issueSeparateRubKop > 0 ? `<span>+ ${rub(r.issueSeparateRubKop)} выпуск</span>` : `<span>все комиссии пополнения</span>`}</div><div class="funding-number field-value"><small>Введите в форме</small><strong>${rub(r.fieldRubKop)}</strong><span>остаток карты ${usd(r.cardRemainderCents)}</span></div><div class="funding-actions"><button class="icon-btn ${state.pins.includes(p.id) ? 'pinned' : ''}" data-action="pin" data-id="${p.id}" aria-label="${state.pins.includes(p.id) ? 'Открепить' : 'Закрепить'} ${esc(p.provider)}">${icon('pin', 17)}</button><button class="text-button" data-action="topup-details" data-id="${p.id}">Как рассчитано</button></div></article>`;
+    return `<article class="funding-row panel"><div class="funding-provider">${badge(p)}<div><h3>${esc(p.provider)} <small>#${rank}</small></h3><span>${esc(p.plan)}</span>${r.estimatedTax ? `<span>${esc(taxLabel)}</span>` : ''}${conversion}${r.minApplied ? `<small class="min-label">${minimumLabel}</small>` : ''}</div></div><div class="funding-number"><small>Спишется из банка</small><strong>${rub(r.bankTotalKop)}</strong>${r.issueSeparateRubKop > 0 ? `<span>+ ${rub(r.issueSeparateRubKop)} выпуск</span>` : `<span>все комиссии пополнения</span>`}</div><div class="funding-number field-value"><small>Введите в форме</small><strong>${rub(r.fieldRubKop)}</strong><span>остаток карты ${usd(r.cardRemainderCents)}</span></div><div class="funding-actions"><button class="icon-btn ${state.pins.includes(p.id) ? 'pinned' : ''}" data-action="pin" data-id="${p.id}" aria-label="${state.pins.includes(p.id) ? 'Открепить' : 'Закрепить'} ${esc(p.provider)}">${icon('pin', 17)}</button><button class="text-button" data-action="topup-details" data-id="${p.id}">Как рассчитано</button></div></article>`;
 }
 function subscriptions() {
     return `${pageHeading('КАЛЬКУЛЯТОР ПОДПИСОК', 'Все подписки. Один понятный бюджет.', 'Добавьте сервисы и посмотрите, как меняется стоимость карты со временем.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить</button>`)}<div class="basket-layout"><aside><div class="panel basket-panel"><div class="section-head"><h2>Мой набор</h2><span class="count-tag">${state.basket.length}</span></div><div class="basket-items">${state.basket.map((s, i) => `<div class="basket-item"><div class="basket-item-head"><span class="service-avatar service-${i % 4}">${esc(s.name.slice(0, 1).toUpperCase())}</span><input data-basket="${esc(s.id)}" name="name" value="${esc(s.name)}" aria-label="Название подписки ${i + 1}"><button class="icon-btn" data-action="remove-sub" data-id="${esc(s.id)}" aria-label="Удалить ${esc(s.name)}">${icon('close', 16)}</button></div><div class="basket-item-fields"><label class="field"><span>Сумма, $</span><input class="field-input" data-basket="${esc(s.id)}" name="amount" type="number" min="0" step="0.01" value="${esc(s.amount)}"></label><label class="field"><span>Период</span><select class="select" data-basket="${esc(s.id)}" name="period"><option value="monthly" ${s.period === 'monthly' ? 'selected' : ''}>Месяц</option><option value="yearly" ${s.period === 'yearly' ? 'selected' : ''}>Год</option></select></label></div><label class="basket-count">Платежей на эту сумму <input type="number" min="1" max="1000" data-basket="${esc(s.id)}" name="count" value="${s.count}"></label></div>`).join('')}</div><button class="btn btn-dashed btn-full" data-action="add-sub">${icon('plus', 17)} Добавить подписку</button><div class="basket-total"><span>В среднем в месяц</span><strong>${usd(basketMonthly())}</strong></div><label class="check-line"><input type="checkbox" name="basketNew" ${state.basketNew ? 'checked' : ''}> Учесть выпуск новой карты</label><details class="advanced"><summary>Допущения и начало ${icon('chevron', 15)}</summary><label class="field"><span>Дата начала</span><input class="field-input" name="startDate" type="date" value="${esc(state.startDate)}"></label><label class="check-line"><input type="checkbox" name="renewalAssumption" ${state.renewalAssumption ? 'checked' : ''}> Перевыпуск по цене выпуска</label><p class="field-hint">Для карт с известным сроком. Будущая цена — допущение.</p></details></div><div class="basket-presets"><span>Попробовать сценарий</span>${[25, 100, 200, 500].map((v) => `<button class="chip" data-action="basket-preset" data-value="${v}">$${v}</button>`).join('')}</div></aside><section id="subscription-results">${subscriptionResults()}</section></div>`;
@@ -402,7 +407,7 @@ function showProvider(id) {
             ],
             ['Срок карты', p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Требует уточнения'],
             ['Страна выпуска', p.country || 'Требует уточнения'],
-            ['Минимум перевода', p.minTransferUsd ? usd(p.minTransferUsd * 100) : 'Требует уточнения'],
+            ['Минимальное пополнение карты', p.minTransferUsd ? usd(p.minTransferUsd * 100) : 'Требует уточнения'],
         ]
             .map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`)
             .join(

@@ -8,8 +8,9 @@ use App\Domains\Merchants\MerchantOfferLinks;
 use App\Models\Product;
 use App\Models\ProductPlan;
 use App\Models\User;
-use App\Parsers\Cards\AltynCardRules;
-use App\Parsers\Cards\AltynCardTerms;
+use App\Parsers\Cards\Altyn;
+use App\Parsers\Cards\AltynRules;
+use App\Parsers\Cards\Zarub;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\MerchantParser;
@@ -98,7 +99,7 @@ class ParsersTest extends ParserTestCase
 
         $this->page(self::PAGE)->assertOk()
             ->assertSeeTextInOrder(['Успешно проверено 1 из 2.', 'С ошибками — 1.', 'Правила карты и подписок', 'HTTP 503', 'Условия виртуальной карты USD', 'Первая загрузка']);
-        $this->assertDatabaseHas('parser_runs', ['parser_key' => AltynCardRules::KEY, 'status' => 'failed']);
+        $this->assertDatabaseHas('parser_runs', ['parser_key' => AltynRules::KEY, 'status' => 'failed']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline']);
         Http::assertSentCount(6);
     }
@@ -109,13 +110,13 @@ class ParsersTest extends ParserTestCase
         $this->fakeAltynSources();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
 
-        Cache::lock('parser:'.AltynCardRules::KEY, 60)->get(function (): void {
+        Cache::lock('parser:'.AltynRules::KEY, 60)->get(function (): void {
             $this->post(self::ALTYN_CHECK)->assertRedirect(self::PAGE.'#parsers-altyn');
         });
 
         $this->page(self::PAGE)->assertOk()->assertSeeText('Уже выполняются — 1.')
             ->assertSeeText('Этот парсер уже выполняет проверку.');
-        $this->assertDatabaseMissing('parser_runs', ['parser_key' => AltynCardRules::KEY]);
+        $this->assertDatabaseMissing('parser_runs', ['parser_key' => AltynRules::KEY]);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline']);
         Http::assertSentCount(5);
     }
@@ -142,8 +143,9 @@ class ParsersTest extends ParserTestCase
         Assert::instanceOf($groups['boloto']['boloto.catalog'], MerchantParser::class);
         Assert::instanceOf($groups['lachuga']['lachuga.catalog'], MerchantParser::class);
         Assert::false($groups['lachuga']['lachuga.catalog'] instanceof LocalParser);
-        Assert::instanceOf($groups['altyn']['altyn.card-rules'], AltynCardRules::class);
-        Assert::instanceOf($groups['altyn']['altyn.card-terms'], AltynCardTerms::class);
+        Assert::instanceOf($groups['altyn']['altyn.card-rules'], AltynRules::class);
+        Assert::instanceOf($groups['altyn']['altyn.card-terms'], Altyn::class);
+        Assert::instanceOf($groups['zarub']['zarub.card-terms'], Zarub::class);
         Assert::instanceOf($groups['usd-rub']['cbr.usd'], CbrUsdRate::class);
         $this->assertDatabaseCount('parser_runs', 0);
         Http::assertNothingSent();
@@ -261,7 +263,7 @@ class ParsersTest extends ParserTestCase
             $this->post(self::CHECK)->assertRedirect()->assertSessionHas('parser_busy');
             $this->artisan('parsers:refresh')->assertFailed();
         });
-        Http::assertSentCount(19);
+        Http::assertSentCount(21);
         $this->assertDatabaseMissing('parser_runs', ['parser_key' => 'suno.usage-plans']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'codex.pricing', 'status' => 'baseline']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'claude.subscription-pricing', 'status' => 'baseline']);
@@ -269,13 +271,13 @@ class ParsersTest extends ParserTestCase
 
     private function fakeAltynSources(int $rulesStatus = 200): void
     {
-        Http::fakeSequence(AltynCardRules::SOURCE)->pushFile(__DIR__.'/../Fixtures/altyn-rules.html', $rulesStatus);
+        Http::fakeSequence(AltynRules::SOURCE)->pushFile(__DIR__.'/../Fixtures/altyn-rules.html', $rulesStatus);
         foreach ([
-            AltynCardTerms::SOURCE => 'card',
-            AltynCardTerms::REFERENCE => 'faq',
-            AltynCardTerms::SECONDARY_SOURCE => 'card',
-            AltynCardTerms::SECONDARY_REFERENCE => 'faq',
-            AltynCardTerms::ARTICLE => 'limits',
+            Altyn::SOURCE => 'card',
+            Altyn::REFERENCE => 'faq',
+            Altyn::SECONDARY_SOURCE => 'card',
+            Altyn::SECONDARY_REFERENCE => 'faq',
+            Altyn::ARTICLE => 'limits',
         ] as $url => $file) {
             Http::fakeSequence($url)->pushFile(__DIR__.'/../Fixtures/altyn-'.$file.'.html');
         }
@@ -288,6 +290,8 @@ class ParsersTest extends ParserTestCase
 
     private function fakeServicePrices(): void
     {
+        Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
+        Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
         Http::fakeSequence(GeminiPricing::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pricing-google-one.html');
         foreach (app(ParserRegistry::class)->all() as $parser) {
             if ($parser instanceof ServicePricing) {
@@ -310,7 +314,7 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(CodexPricing::REFERENCE)->push(self::CODEX_USD);
         $this->artisan('parsers:refresh')->assertSuccessful();
         $this->artisan('parsers:check', ['key' => 'suno.usage-plans'])->assertSuccessful();
-        Http::assertSentCount(21);
+        Http::assertSentCount(23);
         $this->assertRefreshHistory();
         $this->assertPublishedCatalog();
         Assert::true(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
@@ -318,14 +322,15 @@ class ParsersTest extends ParserTestCase
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'official', 'currency' => 'USD']);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'currency' => 'USD']);
         $runs = DB::table('parser_runs')->where('origin', 'schedule')->orderBy('id')->pluck('parser_key')->all();
-        Assert::same(array_slice($runs, 12), ['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd']);
+        Assert::same(array_slice($runs, 12), ['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd', 'zarub.card-terms']);
+        $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'rub_ten_thousandths' => 1_015_092]);
         $count = DB::table('plan_prices')->count();
         $this->artisan('parsers:sync')->assertSuccessful();
         $this->assertDatabaseCount('plan_prices', $count);
         $this->assertDatabaseCount('product_plans', 48);
         $this->assertDatabaseCount('plan_terms', 74);
         $this->assertDatabaseCount('sources', 23);
-        Http::assertSentCount(21);
+        Http::assertSentCount(23);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page(self::PAGE.'?history=suno.usage-plans')->assertOk()->assertSeeText('По расписанию');
     }
@@ -333,7 +338,7 @@ class ParsersTest extends ParserTestCase
     private function assertRefreshHistory(): void
     {
         $this->assertDatabaseHas('parser_runs', ['parser_key' => LachugaStore::KEY, 'status' => 'baseline', 'origin' => 'schedule', 'record_count' => 6]);
-        $this->assertDatabaseHas('parser_runs', ['parser_key' => AltynCardRules::KEY, 'status' => 'baseline', 'origin' => 'schedule']);
+        $this->assertDatabaseHas('parser_runs', ['parser_key' => AltynRules::KEY, 'status' => 'baseline', 'origin' => 'schedule']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'cbr.usd', 'status' => 'baseline', 'origin' => 'schedule', 'catalog_sync' => null]);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'altyn.card-terms', 'status' => 'baseline', 'origin' => 'schedule', 'catalog_sync' => null]);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'codex.pricing', 'status' => 'baseline', 'origin' => 'schedule', 'record_count' => 6]);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Parsers\Cards\AltynCardSnapshot;
+use App\Domains\Cards\Providers\Altyn as AltynCard;
 use App\Parsers\ParserRunner;
 use App\Parsers\Rates\CbrUsdRate;
 use Illuminate\Http\Client\Request;
@@ -64,18 +64,17 @@ class CbrUsdRateTest extends TestCase
             ->push(str_replace(['19.12.2026', '83,4458'], ['22.12.2026', '83,2852'], $this->xml));
         $runner = app(ParserRunner::class);
         $parser = app(CbrUsdRate::class);
-        $card = app(AltynCardSnapshot::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
         Assert::null(DB::table('parser_runs')->latest('id')->value('snapshot'));
         $runner->check($parser, 'cli', str_replace('83,4458', '95,0000', $this->xml));
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-        Assert::same($card->rateEstimate()['effective_on'] ?? null, '19.12.2026');
-        Assert::same($card->rateEstimate()['kopecks'] ?? null, 8637);
+        Assert::same(AltynCard::rateEstimate()['effective_on'] ?? null, '19.12.2026');
+        Assert::same(AltynCard::rateEstimate()['kopecks'] ?? null, 8637);
         $this->travel(2)->days();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
-        Assert::same($card->rateEstimate()['kopecks'] ?? null, 8621);
+        Assert::same(AltynCard::rateEstimate()['kopecks'] ?? null, 8621);
     }
 
     #[Test]
@@ -100,6 +99,6 @@ class CbrUsdRateTest extends TestCase
             $result = app(ParserRunner::class)->check(app(CbrUsdRate::class), 'schedule');
             Assert::same($result['status'], 'failed');
         }
-        Assert::null(app(AltynCardSnapshot::class)->rateEstimate());
+        Assert::null(AltynCard::rateEstimate());
     }
 }

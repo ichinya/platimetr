@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { calculateTopup, billingInvoice, invoiceCents, simulateHorizon } from '../../resources/js/pricing/engine.js';
-import { withAltynTerms } from '../../resources/js/cards/providers.js';
+import { cardOffers, withAltynTerms } from '../../resources/js/cards/providers.js';
 import { planPeriods, renewalOptions } from '../../resources/js/pricing/renewals.js';
 import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
 import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
@@ -19,8 +19,8 @@ const examples = {
     'kartli-travel': { ...kartli, freeActiveFirstYear: true, afterFirstYearMonthlyUsd: 1 },
     'kartli-premium': { ...noFees, rate: 95.75, country: 'Сингапур', directToCard: true },
     zarub: {
-        ...noFees, rate: 101.94, issueUsd: 19, purchaseFeeUsd: 0.35, topupPercent: 7, minBankFeeRub: 1,
-        transferPercent: 1.5, minTransferUsd: 10, minFundingRub: 100, fieldStepKop: 100, bankFeeStepKop: 100,
+        ...noFees, estimatedTaxRegion: 'SG', rate: 101.94, issueUsd: 19, purchaseFeeUsd: 0.35, topupPercent: 7, minBankFeeRub: 1,
+        transferPercent: 1.5, minTransferUsd: 10, minTransferBasis: 'net', minFundingRub: 100, fieldStepKop: 100, bankFeeStepKop: 100,
     },
 };
 const byId = (id) => examples[id];
@@ -29,6 +29,40 @@ for (const [id, card] of Object.entries(examples)) card.id = id;
 const region = (code) => TAX_REGIONS.find((item) => item.code === code);
 const quote = (units, nominal = 1) => ({ rub_ten_thousandths: units, nominal, effective_on: '19.12.2026' });
 const rates = { USD: quote(834458), SGD: quote(641496), EUR: quote(893788), SEK: quote(788485, 10) };
+
+scenarios.set('Card comparison switches the primary total while keeping the actual issue price', () => {
+    const cards = ['altyn', 'kartli-basic', 'zarub'].map((id) => ({
+        ...byId(id), service: id, provider: id, plan: 'USD', compareSubscriptions: true,
+    }));
+    const options = { amount: '20', taxMode: 'estimate', rates };
+    const included = cardOffers('claude', options, undefined, cards);
+    const excluded = cardOffers('claude', options, true, cards);
+    assert.ok(included.every((o) => o.calc === o.withIssue && o.first === o.calc.cashTotalKop));
+    assert.ok(excluded.every((o) => o.calc === o.withoutIssue && o.first === o.calc.cashTotalKop));
+    for (const offers of [included, excluded]) {
+        assert.deepEqual(offers.map((o) => o.withIssue.issuePriceKop), [299000, 99000, 193686]);
+    }
+    const [altyn, basic, zarub] = included;
+    assert.equal(excluded[0].first, 187284);
+    assert.equal(altyn.first, 187284 + 299000);
+    assert.equal(basic.calc.maintenanceCents, 0);
+    assert.equal(excluded[1].calc.maintenanceCents, 100);
+    assert.equal(basic.first - excluded[1].first, 99000 - 9575);
+    assert.equal(excluded[2].first, 245400);
+    assert.equal(zarub.calc.issueUsdCents, 1900);
+    assert.equal(zarub.first, 452700);
+    assert.equal(zarub.calc.invoiceCents, excluded[2].calc.invoiceCents);
+    const [, small] = cardOffers('suno', { ...options, amount: '5' }, false, cards);
+    assert.equal(small.first, 249000);
+    assert.equal(small.withoutIssue.cashTotalKop, 150000);
+    assert.ok(small.calc.cardRemainderCents > 0);
+    const unpriced = [{ ...cards[0], issueRub: null }];
+    assert.deepEqual(cardOffers('suno', options, false, unpriced), []);
+    const [unknown] = cardOffers('suno', options, true, unpriced);
+    assert.equal(unknown.first, 171820);
+    assert.equal(unknown.withIssue.status, 'unavailable');
+    assert.equal(unknown.withIssue.issuePriceKop, null);
+});
 
 scenarios.set('A $100 plan uses the card region and never substitutes the historical Claude invoice', () => {
     const result = calculateTopup(byId('altyn'), { amount: '100', taxMode: 'estimate', rates });
@@ -82,7 +116,8 @@ scenarios.set('Regional price is taxed in merchant currency before USD conversio
     assert.equal(billingInvoice({ ...options, rates: {} }).total, 1190);
     assert.equal(billingInvoice({ ...options, rates: {} }).conversion, null);
     assert.equal(billingInvoice({ ...options, region: region('US-OR') }).total, 1000);
-    assert.equal(calculateTopup(byId('zarub'), { ...options, taxMode: 'estimate' }).conversion, null);
+    const unknown = { ...noFees, rate: 100, directToCard: true };
+    assert.equal(calculateTopup(unknown, { ...options, taxMode: 'estimate' }).conversion, null);
 });
 
 scenarios.set('No implicit tax, no tax on a gross invoice, explicit 0%, decimal rates and fixed amounts', () => {
@@ -148,9 +183,25 @@ scenarios.set('Estimated tax applies to the subscription before card fees, issua
     assert.equal(calculateTopup(byId('kartli-basic'), { ...options, amount: 9500 }).status, 'unavailable');
 });
 
+scenarios.set('Zarub estimates Singapore GST for Claude unless the invoice or rate is supplied', () => {
+    const card = byId('zarub');
+    const options = { productSlug: 'claude', amount: 20, taxMode: 'estimate', rates };
+    const estimate = calculateTopup(card, options);
+    assert.equal(estimate.estimatedTax.region.code, 'SG');
+    assert.equal(estimate.estimatedTax.cents, 180);
+    assert.equal(estimate.invoiceCents, 2180);
+    assert.equal(estimate.conversion.currency, 'SGD');
+    assert.equal(estimate.cardNeededCents, 2215);
+    const receipt = calculateTopup(card, { ...options, amount: 21.80, taxMode: 'included' });
+    assert.equal(receipt.invoiceCents, 2180);
+    assert.equal(receipt.estimatedTax, null);
+    assert.equal(calculateTopup(card, { ...options, taxMode: 'add', taxPercent: 0 }).invoiceCents, 2000);
+    assert.equal(calculateTopup(card, { ...options, taxMode: 'add', region: region('DE') }).invoiceCents, 2380);
+});
+
 scenarios.set('Each estimate uses its own region and distinguishes unknown rates from a confirmed zero', () => {
     const options = { amount: '10.05', taxMode: 'estimate' };
-    const card = byId('zarub');
+    const card = { ...noFees, rate: 100, directToCard: true };
     const missing = calculateTopup(card, options);
     assert.equal(missing.invoiceCents, 1005);
     assert.deepEqual(missing.estimatedTax, { region: null, cents: null });
@@ -466,6 +517,53 @@ scenarios.set('Kartli applies separate fees and the minimum deposit carries a ba
     );
     assert.equal(calculateTopup(byId('kartli-premium'), { amount: 20 }).purchaseFeeCents, 0);
     assert.equal(calculateTopup(basic, { amount: 10001 }).status, 'unavailable');
+});
+
+scenarios.set('Zarub applies SBP on top, deducts the transfer fee and charges the purchase once', () => {
+    const card = { ...byId('zarub'), rate: 101.50 };
+    const topup = calculateTopup(card, { amount: '19.05' });
+    assert.equal(topup.fieldRubKop, 200000);
+    assert.equal(topup.bankFeeKop, 14000);
+    assert.equal(topup.cashTotalKop, 214000);
+    assert.equal(topup.walletDepositCents, 1970);
+
+    const transfer = calculateTopup(card, { amount: '98.15' });
+    assert.equal(transfer.transferGrossCents, 10000);
+    assert.equal(transfer.transferFeeCents, 150);
+    assert.equal(transfer.cardCreditCents, 9850);
+
+    const purchase = calculateTopup(card, { amount: '21.80', taxMode: 'included' });
+    assert.equal(purchase.purchaseFeeCents, 35);
+    assert.equal(purchase.cardNeededCents, 2215);
+    assert.equal(purchase.issueUsdCents, 0);
+
+    const minimum = calculateTopup({ ...card, minTransferBasis: 'gross-assumed', minTransferUsd: 15 }, { amount: 5 });
+    assert.ok(minimum.notes.some((note) => note.includes('$15,00')));
+});
+
+scenarios.set('Zarub applies the net minimum to each required card deposit', () => {
+    const card = byId('zarub');
+    for (const newCard of [true, false]) {
+        const quote = calculateTopup(card, { amount: 5, newCard });
+        assert.equal(quote.minimumTransferAppliedCents, 1000);
+        assert.equal(quote.transferGrossCents, 1016);
+        assert.equal(quote.transferFeeCents, 16);
+        assert.equal(quote.cardCreditCents, 1000);
+        assert.equal(quote.cardRemainderCents, 465);
+        assert.equal(quote.walletDepositNeededCents, newCard ? 2916 : 1016);
+    }
+    assert.equal(calculateTopup(card, { amount: 0, newCard: true }).cardCreditCents, 1000);
+    const covered = calculateTopup(card, { amount: 5, cardBalance: 5.35 });
+    assert.equal(covered.transferGrossCents, 0);
+    assert.equal(covered.cashTotalKop, 0);
+    assert.equal(covered.minApplied, false);
+    const above = calculateTopup(card, { amount: 10 });
+    assert.equal(above.minApplied, false);
+    assert.equal(above.cardCreditCents, 1035);
+    assert.equal(above.transferGrossCents, 1051);
+    const changed = calculateTopup({ ...card, minTransferUsd: 15 }, { amount: 5, walletBalance: 20 });
+    assert.equal(changed.cardCreditCents, 1500);
+    assert.equal(changed.cashTotalKop, 0);
 });
 
 scenarios.set('Zarub gross-up, bank fee, issue and maintenance are independent', () => {

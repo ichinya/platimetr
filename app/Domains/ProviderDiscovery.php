@@ -12,7 +12,7 @@ use Throwable;
 final class ProviderDiscovery
 {
     /**
-     * @template T of Cards\CardContract|Merchants\MerchantContract
+     * @template T of Cards\Contracts\CardContract|Merchants\MerchantContract
      *
      * @param  class-string<T>  $contract
      * @return array<string,class-string<T>>

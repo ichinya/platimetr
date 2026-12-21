@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Fixtures\Cards;
 
-use App\Domains\Cards\CardProvider;
+use Tests\Fixtures\Cards\Providers\OrbitPay;
 
-final class ConflictingCard extends CardProvider
+final class ConflictingCard extends OrbitPay
 {
     public static function slug(): string
     {

@@ -17,6 +17,13 @@
             "vendor"
         ]
     },
+    "linter": {
+        "rules": {
+            "cyclomatic-complexity": { "threshold": 100, "method-threshold": 16 },
+            "kan-defect": { "threshold": 6.0 },
+            "too-many-methods": { "threshold": 30 }
+        }
+    },
     "extension-hosts": {
         "laramago": {
             "command": [

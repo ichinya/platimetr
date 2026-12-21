@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domains\Cards;
 
+use App\Domains\Cards\Contracts\CardContract;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -119,5 +121,39 @@ final class CardCatalog
                 'rub_ten_thousandths' => $row->rub_ten_thousandths,
             ]];
         })->all();
+    }
+
+    /**
+     * @param  non-empty-array<string,?string>  $sources  Source URLs and their matching reference URLs.
+     * @return array{checked_on:string,terms:array<string,array<string,mixed>>}|null
+     */
+    public static function latestSnapshot(string $key, array $sources): ?array
+    {
+        $runs = DB::table('parser_runs')->where('parser_key', $key)
+            ->where(static function (Builder $query) use ($sources): void {
+                foreach ($sources as $source => $reference) {
+                    $query->orWhere(static function (Builder $pair) use ($source, $reference): void {
+                        $pair->where('source_url', $source)->where('reference_url', $reference);
+                    });
+                }
+            })
+            ->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id');
+        /** @var object{id:int,checked_at:string,snapshot:?string}|null $run */
+        $run = (clone $runs)->first(['id', 'checked_at', 'snapshot']);
+        if ($run === null) {
+            return null;
+        }
+        $snapshot = $run->snapshot ?? $runs->where('id', '<', $run->id)->whereNotNull('snapshot')->value('snapshot');
+
+        if (! is_string($snapshot)) {
+            return null;
+        }
+        /** @var array<string,array<string,mixed>> $terms */
+        $terms = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+
+        return [
+            'checked_on' => Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y'),
+            'terms' => $terms,
+        ];
     }
 }

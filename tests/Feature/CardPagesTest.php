@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Parsers\Cards\AltynCardTerms;
+use App\Parsers\Cards\Altyn;
 use App\Parsers\ParserRunner;
 use App\Parsers\Rates\CbrUsdRate;
 use Database\Seeders\CardSeeder;
@@ -33,7 +33,7 @@ class CardPagesTest extends TestCase
         $this->page('/find')->assertOk()->assertSee('data-cards-url="/cards"', false);
         $this->page('/tools')->assertOk()->assertSee('data-cards-url="/cards"', false);
         $response = $this->page('/cards')->assertOk()->assertViewIs('cards.index');
-        foreach (['altyn', 'kartli', 'zarub', 'pipl'] as $slug) {
+        foreach (['altyn', 'kartli', 'pipl'] as $slug) {
             $response->assertSee(route('cards.show', $slug));
         }
         $this->page('/cards/unknown')->assertNotFound();
@@ -43,8 +43,8 @@ class CardPagesTest extends TestCase
             ->assertSeeTextInOrder(['Для подписок', '990 ₽', 'Для путешествий', '2 990 ₽', 'Premium', '9 990 ₽'])
             ->assertSeeText('СБП от 1 500 ₽')->assertSeeText('Пример · октябрь 2026')
             ->assertSee('id="kartli-travel"', false)->assertSee('https://kartli.io/tarify/');
-        $this->page('/cards/zarub')->assertOk()->assertSeeText('19 $')->assertSeeText('7%, минимум 1 ₽')
-            ->assertSeeText('1,5%')->assertSeeText('0,35 $')->assertSeeText('отдельная карта');
+        $response->assertDontSee(route('cards.show', 'zarub'));
+        $this->page('/cards/zarub')->assertNotFound();
         $this->page('/cards/pipl')->assertOk()->assertSeeText('Архивный пример')
             ->assertSeeText('от 0,25 $')->assertSeeText('Уточняется')->assertSeeText('97,60 ₽/$');
         Http::assertNothingSent();
@@ -53,7 +53,7 @@ class CardPagesTest extends TestCase
     #[Test]
     public function test_missing_or_offline_snapshots_do_not_publish_historical_terms_as_current(): void
     {
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         $runner->check($parser, 'cli', $this->fixture('altyn-card.html'), $this->fixture('altyn-faq.html'));
         $this->page('/cards/altyn')->assertOk()->assertSeeText('Условия ещё не загружены')->assertSeeText('Курс ещё не загружен')
@@ -67,18 +67,18 @@ class CardPagesTest extends TestCase
     {
         $card = $this->fixture('altyn-card.html');
         $faq = $this->fixture('altyn-faq.html');
-        foreach ([AltynCardTerms::SOURCE, AltynCardTerms::SECONDARY_SOURCE] as $url) {
+        foreach ([Altyn::SOURCE, Altyn::SECONDARY_SOURCE] as $url) {
             Http::fakeSequence($url)->push($card)->push(str_replace('2990', '3200.50', $card))->pushStatus(503);
         }
-        foreach ([AltynCardTerms::REFERENCE, AltynCardTerms::SECONDARY_REFERENCE] as $url) {
+        foreach ([Altyn::REFERENCE, Altyn::SECONDARY_REFERENCE] as $url) {
             Http::fakeSequence($url)->push($faq)
                 ->push(str_replace(['2&nbsp;990', '2 990', 'кошелька</th><td>0%'], ['3 200,50', '3 200,50', 'кошелька</th><td>0,75%'], $faq));
         }
-        Http::fakeSequence(AltynCardTerms::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushStatus(503);
+        Http::fakeSequence(Altyn::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html')->pushStatus(503);
         Http::fake([CbrUsdRate::SOURCE.'*' => Http::response($this->fixture('cbr-usd.xml'))]);
 
         $runner = app(ParserRunner::class);
-        $parser = app(AltynCardTerms::class);
+        $parser = app(Altyn::class);
         $runner->check($parser, 'schedule');
         $runner->check(app(CbrUsdRate::class), 'schedule');
         $this->page('/cards/altyn')->assertOk()
@@ -93,7 +93,7 @@ class CardPagesTest extends TestCase
             ->assertSeeTextInOrder(['Эмитент карты USD', 'в условиях не названы', 'Эмитент карты RUB', 'Банк Пэйджин', 'МИР'])
             ->assertSeeText('Сингапур')->assertSeeText('«Карта» → «Онлайн оплата»')->assertSeeText('Telegram')
             ->assertSeeText('Фактический курс оплаты смотрите в кошельке')->assertSeeText('≈ 86,37 ₽/$')
-            ->assertSee(AltynCardTerms::SOURCE)->assertSee(AltynCardTerms::REFERENCE);
+            ->assertSee(Altyn::SOURCE)->assertSee(Altyn::REFERENCE);
 
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');

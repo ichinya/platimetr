@@ -6,7 +6,8 @@ namespace Tests\Feature;
 
 use App\Domains\Cards\CardSynchronizer;
 use App\Domains\Pricing\PriceHistory;
-use App\Parsers\Cards\AltynCardTerms;
+use App\Parsers\Cards\Altyn;
+use App\Parsers\Cards\Zarub;
 use App\Parsers\ParserRunner;
 use Database\Seeders\CardSeeder;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +75,10 @@ class CardDomainTest extends TestCase
         $this->withoutVite();
         $this->seed(CardSeeder::class);
         DB::table('card_providers')->where('slug', 'zarub')->update(['is_published' => false]);
+        Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
+        Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
+        Assert::same(app(ParserRunner::class)->check(app(Zarub::class), 'schedule')['status'], 'baseline');
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub', 'is_published' => true]);
         DB::table('card_plans')->whereIn('slug', ['kartli-travel', 'pipl'])->update(['is_published' => false]);
         $this->seed(CardSeeder::class);
 
@@ -118,14 +123,14 @@ class CardDomainTest extends TestCase
     public function test_published_altyn_terms_survive_log_cleanup_and_use_the_current_fee(): void
     {
         $this->withoutVite();
-        foreach ([AltynCardTerms::SOURCE, AltynCardTerms::SECONDARY_SOURCE] as $url) {
+        foreach ([Altyn::SOURCE, Altyn::SECONDARY_SOURCE] as $url) {
             Http::fakeSequence($url)->pushFile(__DIR__.'/../Fixtures/altyn-card.html');
         }
-        foreach ([AltynCardTerms::REFERENCE, AltynCardTerms::SECONDARY_REFERENCE] as $url) {
+        foreach ([Altyn::REFERENCE, Altyn::SECONDARY_REFERENCE] as $url) {
             Http::fakeSequence($url)->pushFile(__DIR__.'/../Fixtures/altyn-faq.html');
         }
-        Http::fakeSequence(AltynCardTerms::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html');
-        $result = app(ParserRunner::class)->check(app(AltynCardTerms::class), 'schedule');
+        Http::fakeSequence(Altyn::ARTICLE)->pushFile(__DIR__.'/../Fixtures/altyn-limits.html');
+        $result = app(ParserRunner::class)->check(app(Altyn::class), 'schedule');
         Assert::same($result['status'], 'baseline');
         DB::table('parser_runs')->delete();
         $id = DB::table('card_plans')->where('slug', 'altyn')->soleValue('id');

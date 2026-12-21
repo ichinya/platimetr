@@ -14,10 +14,10 @@ export function taxExemptionForCard(card, productSlug) {
 }
 
 export function taxRegionForCard(card) {
-    const country = (card.billingCountry ?? card.country)?.trim().toLowerCase();
-    if (!country) return null;
+    const region = (card.estimatedTaxRegion ?? card.billingCountry ?? card.country)?.trim().toLowerCase();
+    if (!region) return null;
     return TAX_REGIONS.find(({ code, name, slug }) =>
-        code.toLowerCase() === country || name.toLowerCase() === country || slug === country,
+        code.toLowerCase() === region || name.toLowerCase() === region || slug === region,
     ) ?? null;
 }
 
@@ -39,7 +39,7 @@ export function taxOptions(selected) {
 
 export function taxHint(code) {
     if (code === 'estimate')
-        return 'Учтём условия оплаты сервиса и страну выпуска карты. Если ставка неизвестна, покажем цену до налога. Точную сумму смотрите в счёте сервиса.';
+        return 'Оценим налог по сервису и карте. Если ставка неизвестна, покажем цену до налога. Точную сумму смотрите в счёте сервиса.';
     if (code === 'US')
         return 'В США ставка зависит от штата, города и услуги. Введите процент из счёта или выберите «США · Орегон» для адреса в Орегоне. <a href="https://www.usa.gov/state-taxes" target="_blank" rel="noopener noreferrer">Источник</a>';
     const region = TAX_REGIONS.find((item) => item.code === code);

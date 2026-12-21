@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Domains\Cards\Providers;
 
 use App\Domains\Cards\CardProvider;
+use App\Domains\Cards\CardWriter;
+use App\Parsers\Contracts\Parser;
 
-/** @phpstan-import-type Plan from \App\Domains\Cards\CardContract */
+/** @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract */
 final class Pipl extends CardProvider
 {
     protected const bool COMPARE_SUBSCRIPTIONS = false;
 
-    public static function initialData(): array
+    public static function service(): array
     {
         return [
             'name' => 'Пипл',
+            'url' => 'https://pipl.io/',
             'profile' => [
                 'description' => 'Пример расчёта для универсальной Visa. Цена выпуска, комиссии и страна относятся к этому предложению и могут отличаться при новом заказе.',
                 'checked' => 'Архивный пример · ноябрь 2026',
@@ -32,31 +35,32 @@ final class Pipl extends CardProvider
                     'Комиссия за пополнение' => 'Включена в сумму примера. Отдельная ставка неизвестна.',
                 ],
             ],
-            'plans' => [
-                [
-                    'id' => 'pipl',
-                    'plan' => 'Универсальная Visa',
-                    'color' => '#7852df',
-                    'issueRub' => 1848,
-                    'monthlyUsd' => 5,
-                    'purchaseFeeUsd' => 0.25,
-                    'rate' => 97.6,
-                    'country' => 'Сингапур',
-                    'walletSupport' => null,
-                    'sourceUrl' => 'https://pipl.io/',
-                    'sourceLabel' => 'Котировка $25 → 2 440 ₽',
-                    'notes' => [
-                        'Эффективный курс рассчитан по примеру пополнения на 25 $. Для других сумм принято линейное масштабирование.',
-                        'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.',
-                    ],
-                    'rateDate' => '2026-11',
-                    'dateLabel' => 'Материалы пользователя · ноябрь 2026',
-                    'network' => 'Visa',
-                    'topupPercent' => 0,
-                    'transferPercent' => 0,
-                ],
-            ],
         ];
+    }
+
+    public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
+    {
+        $writer->ensurePlan($service, [
+            'id' => 'pipl',
+            'plan' => 'Универсальная Visa',
+            'color' => '#7852df',
+            'issueRub' => 1848,
+            'monthlyUsd' => 5,
+            'purchaseFeeUsd' => 0.25,
+            'rate' => 97.6,
+            'country' => 'Сингапур',
+            'walletSupport' => null,
+            'sourceLabel' => 'Котировка $25 → 2 440 ₽',
+            'notes' => [
+                'Эффективный курс рассчитан по примеру пополнения на 25 $. Для других сумм принято линейное масштабирование.',
+                'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.',
+            ],
+            'rateDate' => '2026-11',
+            'dateLabel' => 'Материалы пользователя · ноябрь 2026',
+            'network' => 'Visa',
+            'topupPercent' => 0,
+            'transferPercent' => 0,
+        ]);
     }
 
     /**

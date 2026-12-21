@@ -95,6 +95,45 @@
                 @endisset
             </section>
 
+            @isset($service['card_restrictions'])
+                @php($restrictions = $service['card_restrictions'])
+                <section class="service-section" id="restrictions">
+                    <h2>Ограничения карты</h2>
+                    @isset($service['virtual_rules'])
+                        <dl class="term-list">
+                            <div><dt>Виртуальная Visa</dt><dd>Для оплаты в интернете</dd></div>
+                            <div><dt>Оплата на кассе</dt><dd>{{ $service['virtual_rules']['in_store'] ? 'Да' : 'Нет' }}</dd></div>
+                            <div><dt>Снятие наличных</dt><dd>{{ $service['virtual_rules']['cash_withdrawal'] ? 'Да' : 'Нет' }}</dd></div>
+                        </dl>
+                        <p class="card-note">Возможность оплатить подписку зависит от сервиса и региона аккаунта.</p>
+                    @endisset
+
+                    @if ($restrictions['cards'])
+                        <p class="card-note">
+                            У карт <strong>{{ implode(' и ', $restrictions['cards']) }}</strong> есть ограничения по странам и категориям продавцов.
+                            @unless (isset($restrictions['cards']['virtual']))
+                                Для виртуальной Visa эти списки не подтверждены.
+                            @endunless
+                        </p>
+                        <details class="consent-details">
+                            <summary>Оплата на кассе недоступна · {{ count($restrictions['blocked_countries']) }}</summary>
+                            <p>{{ implode(', ', $restrictions['blocked_countries']) }}.</p>
+                        </details>
+                        <details class="consent-details">
+                            <summary>Возможна проверка на кассе · {{ count($restrictions['conditional_countries']) }}</summary>
+                            <p>Банк может отклонить платёж или запросить документы, например вид на жительство.</p>
+                            <p>{{ implode(', ', $restrictions['conditional_countries']) }}.</p>
+                        </details>
+                        <details class="consent-details">
+                            <summary>Заблокированные категории продавцов (MCC) · {{ count($restrictions['blocked_mcc']) }}</summary>
+                            @foreach ($restrictions['blocked_mcc'] as $category)
+                                <p><strong>{{ $category['code'] }}</strong> · {{ $category['name'] }}</p>
+                            @endforeach
+                        </details>
+                    @endif
+                </section>
+            @endisset
+
             @isset($service['gosuslugi_consent'])
                 @php($consent = $service['gosuslugi_consent'])
                 <section class="service-section" id="verification">
@@ -152,6 +191,8 @@
                         @endif
                         Адрес банка и инструкции по привязке сверены вручную 19.12.2026.
                     </p>
+                @elseif (isset($service['source_note']))
+                    <p>{{ $service['source_note'] }}</p>
                 @else
                     <p>{{ $service['checked'] }}. Автоматической проверки пока нет.</p>
                 @endif

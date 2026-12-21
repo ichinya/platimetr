@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Cards;
 
+use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\ProviderDiscovery;
 
 final class CardRegistry

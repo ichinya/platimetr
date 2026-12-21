@@ -129,11 +129,11 @@
                                 <td data-label="Источник">
                                     @if ($entry->source_url)
                                         <div class="sources">
-                                            <a href="{{ $entry->source_url }}" target="_blank" rel="noopener noreferrer">{{ parse_url($entry->source_url, PHP_URL_HOST) }}{{ $selected instanceof \App\Parsers\Cards\AltynCardTerms ? '/card/' : '' }}</a>
+                                            <a href="{{ $entry->source_url }}" target="_blank" rel="noopener noreferrer">{{ parse_url($entry->source_url, PHP_URL_HOST) }}{{ $selected instanceof \App\Parsers\Cards\Altyn ? '/card/' : '' }}</a>
                                             @if ($entry->reference_url)
-                                                <a href="{{ $entry->reference_url }}" target="_blank" rel="noopener noreferrer">{{ parse_url($entry->reference_url, PHP_URL_HOST) }}{{ $selected instanceof \App\Parsers\Cards\AltynCardTerms ? '/faq/' : '' }}</a>
+                                                <a href="{{ $entry->reference_url }}" target="_blank" rel="noopener noreferrer">{{ parse_url($entry->reference_url, PHP_URL_HOST) }}{{ $selected instanceof \App\Parsers\Cards\Altyn ? '/faq/' : '' }}</a>
                                             @endif
-                                            @if ($selected instanceof \App\Parsers\Cards\AltynCardTerms && $entry->source_url === $selected::SOURCE && $entry->status !== 'failed')
+                                            @if ($selected instanceof \App\Parsers\Cards\Altyn && $entry->source_url === $selected::SOURCE && $entry->status !== 'failed')
                                                 <a href="{{ $selected::SECONDARY_SOURCE }}" target="_blank" rel="noopener noreferrer">Сверка с altyn.in</a>
                                             @endif
                                         </div>

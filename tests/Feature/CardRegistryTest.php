@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Domains\Cards\CardContract;
 use App\Domains\Cards\CardRegistry;
 use App\Domains\Cards\CardSynchronizer;
+use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\Cards\Providers\Altyn;
 use App\Domains\Cards\Providers\Kartli;
 use App\Domains\Cards\Providers\Pipl;
@@ -33,17 +33,14 @@ class CardRegistryTest extends TestCase
     {
         $providers = app(CardRegistry::class)->all();
 
-        foreach ([
-            Altyn::class => ['altyn'],
-            Kartli::class => ['kartli-basic', 'kartli-travel', 'kartli-premium'],
-            Zarub::class => ['zarub'],
-            Pipl::class => ['pipl'],
-        ] as $class => $slugs) {
+        foreach ([Altyn::class, Kartli::class, Zarub::class, Pipl::class] as $class) {
             Assert::same($providers[$class::slug()], $class);
             Assert::true(is_subclass_of($class, CardContract::class));
-            $data = $class::initialData();
-            Assert::notBlank($data['profile']['description']);
-            Assert::same(array_column($data['plans'], 'id'), $slugs);
+            $service = $class::service();
+            Assert::notBlank($service['profile']['description']);
+            Assert::notBlank($service['name']);
+            Assert::notBlank($service['url']);
+            Assert::array($service)->doesNotHaveKeys('plans');
         }
         $this->assertDatabaseCount('card_providers', 0);
     }
@@ -60,7 +57,7 @@ class CardRegistryTest extends TestCase
 
         app(CardSynchronizer::class)->sync();
         $this->assertDatabaseCount('card_providers', 5);
-        $this->assertDatabaseCount('card_plans', 7);
+        $this->assertDatabaseCount('card_plans', 6);
         $this->page('/cards')->assertOk()->assertSee(route('cards.show', 'orbit-pay'));
         $this->page('/cards/orbit-pay')->assertOk()->assertSeeText('Orbit Pay')->assertSeeText('Basic')
             ->assertSeeText('Перевод по СБП')->assertSeeText('1 350 ₽')->assertSeeText('91,25 ₽/$');
@@ -74,7 +71,7 @@ class CardRegistryTest extends TestCase
 
         DB::table('card_plans')->where('slug', 'orbit-pay-basic')->update(['is_published' => false]);
         $this->seed(CardSeeder::class);
-        $this->assertDatabaseCount('card_plans', 7);
+        $this->assertDatabaseCount('card_plans', 6);
         $this->page('/cards/orbit-pay')->assertNotFound();
         $this->page('/find')->assertViewHas('cardPlans', []);
     }
