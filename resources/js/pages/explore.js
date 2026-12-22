@@ -339,13 +339,16 @@ function renderCards(state, ui) {
                       return `<article class="panel e-catalog-card"><div class="e-catalog-art-wrap">${cardArt(p, ui)}<button class="e-pin ${pinned ? 'pinned' : ''}" type="button" data-explore-action="pin" data-id="${p.id}" aria-label="${pinned ? 'Открепить' : 'Закрепить'} ${ui.esc(p.provider)} ${ui.esc(p.plan)}" aria-pressed="${pinned}">${ui.icon('pin', 18)}</button></div><div class="e-catalog-name"><div><h2>${ui.esc(p.provider)}</h2><p>${ui.esc(p.plan)}</p></div><span class="e-soft-tag">Виртуальная</span></div><div class="e-catalog-badges"><span>${ui.icon('globe', 14)}${ui.esc(p.country || 'Страна уточняется')}</span><span>${ui.icon(p.walletSupport ? 'check' : 'card', 14)}${p.walletSupport ? 'Apple Pay / Google Pay' : 'Для онлайн-платежей'}</span></div><dl class="e-fees"><div><dt>Выпуск карты</dt><dd>${issue}</dd></div><div><dt>Обслуживание</dt><dd>${monthly}</dd></div><div><dt>За покупку</dt><dd>${purchase}</dd></div>
                       ${p.minTransferUsd ? `<div><dt>Пополнение карты от</dt><dd>${ui.usd(cents(p.minTransferUsd))}</dd></div>` : ''}
                       ${p.minFundingRub ? `<div><dt>${p.minTransferUsd ? 'Пополнение счёта от' : 'Пополнение от'}</dt><dd>${ui.rub(cents(p.minFundingRub))}</dd></div>` : ''}
-                      <div><dt>СБП / зачисление</dt><dd>${percent(p.topupPercent)} / ${percent(p.transferPercent)}</dd></div>
+                      ${p.firstDepositUsd != null ? `<div><dt>Первое пополнение от</dt><dd>${ui.usd(cents(p.firstDepositUsd))}</dd></div>` : ''}
+                      ${p.topupFromPercent != null
+                          ? `<div><dt>Комиссия пополнения</dt><dd>от ${percent(p.topupFromPercent)}</dd></div>`
+                          : `<div><dt>СБП / зачисление</dt><dd>${percent(p.topupPercent)} / ${percent(p.transferPercent)}</dd></div>`}
                       <div><dt>Срок действия</dt><dd>${p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Нет данных'}</dd></div></dl><div class="e-catalog-example"><span>Пример: $100 · 3 покупки · новая карта</span><strong>${quote.cashTotalKop == null ? 'Нужны условия' : `≈ ${ui.rub(quote.cashTotalKop)}`}</strong><small>Первый месяц по снимку тарифа</small></div><div class="e-catalog-actions"><button type="button" class="btn btn-primary" data-explore-action="use-card" data-id="${p.id}">Рассчитать</button><a class="btn btn-secondary" href="${ui.esc(cardUrl(p))}">Условия</a></div><div class="e-source-caption">${ui.icon('clock', 14)}<span>${ui.esc(p.dateLabel)} · ${ui.esc(p.sourceLabel)}</span></div></article>`;
                   })
                   .join('')}</div>`
             : `<div class="panel e-empty">${ui.icon('search', 34)}<h3>По этим условиям карт нет</h3><p>Измените запрос или сбросьте фильтры.</p><button type="button" class="btn btn-secondary" data-explore-action="catalog-reset">Сбросить фильтры</button></div>`
     }
-    ${note(ui, 'Сравнение начинается с источника', 'Тарифы взяты из предоставленных материалов. Дата рядом с картой показывает, к какому снимку относятся условия. Неизвестные комиссии и ограничения нужно подтвердить до оформления.')}
+    ${note(ui, 'Когда проверяли условия', 'Дата рядом с картой относится к тарифу. Курс пополнения может измениться к моменту оплаты. Проверьте его в кабинете сервиса.')}
   </section>`;
 }
 

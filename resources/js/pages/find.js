@@ -330,7 +330,7 @@ function offerCard(o) {
         ? `Минимальное пополнение карты ${usd(o.calc.minimumTransferAppliedCents / 100)}. `
         : o.calc?.minApplied ? 'Учтено минимальное пополнение. ' : '';
     const text = card
-        ? `${String(o.provider.rate).replace('.', ',')} ₽/$${o.provider.rateLabel ? ` · ${o.provider.rateLabel}` : ''}. ${minimumLabel}${remainder > 0 ? 'Остаток после оплаты ' + usd(remainder / 100) + '.' : ''}${o.provider.monthlyLimitUsd && o.calc.fieldRubKop > 1000000 ? ' Проверьте суточный лимит Kartli.' : ''}`
+        ? `${String(o.provider.rate).replace('.', ',')} ₽/$${o.provider.rateLabel ? ` · ${o.provider.rateLabel}` : ''}. ${minimumLabel}${remainder > 0 ? 'Остаток после оплаты ' + usd(remainder / 100) + '.' : ''}${o.provider.fundingWarningRub != null && o.calc.fieldRubKop > o.provider.fundingWarningRub * 100 ? ' Проверьте суточный лимит пополнения.' : ''}`
         : shopDescription(o);
     return `<article class="offer ${esc(o.shop ?? o.provider?.service ?? o.id)}">
         <div><div class="offer-heading"><span class="offer-mark">${esc(o.mark)}</span><div>

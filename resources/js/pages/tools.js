@@ -398,7 +398,9 @@ function showProvider(id) {
             ],
             ['Срок карты', p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Требует уточнения'],
             ['Страна выпуска', esc(p.country) || 'Требует уточнения'],
-            ['Минимальное пополнение карты', labels.transfer],
+            p.firstDepositUsd != null
+                ? ['Первое пополнение при выпуске', 'от ' + usd(Math.round(p.firstDepositUsd * 100))]
+                : ['Минимальное пополнение карты', labels.transfer],
         ]
             .map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`)
             .join(

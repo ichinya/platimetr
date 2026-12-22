@@ -33,6 +33,19 @@ const region = (code) => TAX_REGIONS.find((item) => item.code === code);
 const quote = (units, nominal = 1) => ({ rub_ten_thousandths: units, nominal, effective_on: '19.12.2026' });
 const rates = { USD: quote(834458), SGD: quote(641496), EUR: quote(893788), SEK: quote(788485, 10) };
 
+scenarios.set('Pipl applies the first deposit only at issue and keeps its effective rate free of duplicate charges', () => {
+    const card = { ...noFees, rate: 97.6, issueRub: 1012, firstDepositUsd: 25, topupFromPercent: 3.5, purchaseFeeUsd: 0.30 };
+    const first = calculateTopup(card, { amount: 10, newCard: true });
+    assert.equal(first.minimumTransferAppliedCents, 2500);
+    assert.equal(first.cashTotalKop, 345200);
+    const fee = first.steps.find((step) => step.label === 'Комиссия пополнения');
+    assert.equal(fee.value, 'Включена в курс');
+    assert.match(fee.detail, /3,5%/);
+    const renewal = calculateTopup(card, { amount: 10, newCard: false });
+    assert.equal(renewal.minimumTransferAppliedCents, 0);
+    assert.equal(renewal.cashTotalKop, 100528);
+});
+
 scenarios.set('Card comparison switches the primary total while keeping the actual issue price', () => {
     const cards = ['altyn', 'kartli-basic', 'zarub'].map((id) => ({
         ...byId(id), service: id, provider: id, plan: 'USD', compareSubscriptions: true,

@@ -22,7 +22,7 @@ use Tests\TestCase;
 class CardDomainTest extends TestCase
 {
     #[Test]
-    public function test_card_plan_editor_requires_an_admin_and_cannot_change_automated_plans(): void
+    public function test_admin_can_manage_all_card_plans_but_cannot_replace_automatic_rates(): void
     {
         $this->seed(CardSeeder::class);
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
@@ -32,18 +32,26 @@ class CardDomainTest extends TestCase
         $this->page($url)->assertRedirect(route('moonshine.login'));
         $this->post('/admin/card-plans/1')->assertRedirect(route('moonshine.login'));
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
-        $page = $this->page($url)->assertOk()->assertSeeText('Тарифы карт')->assertSeeText('Kartli')->assertSeeText('Пипл');
+        $page = $this->page($url)->assertOk()->assertSeeText('Тарифы карт')->assertSeeText('Kartli')->assertSeeText('Пипл')
+            ->assertSeeText('Алтын')->assertSeeText('Zarub')->assertDontSee('name="issueRub"', false)
+            ->assertDontSee('name="monthlyLimitUsd"', false);
+        Assert::same(substr_count((string) $page->getContent(), 'name="rate"'), 4);
         foreach (['altyn', 'zarub'] as $slug) {
             $id = DB::table('card_plans')->where('slug', $slug)->soleValue('id');
             $action = route('card-plans.update', $id);
-            $page->assertDontSee('action="'.$action.'"', false);
-            $this->post($action, ['name' => 'Подмена', 'is_published' => 0])->assertNotFound();
-            $this->assertDatabaseHas('card_plans', ['id' => $id, 'is_published' => true]);
+            $page->assertSee('action="'.$action.'"', false);
+            $this->post($action, ['name' => 'Новый тариф', 'is_published' => 0, 'rate' => '12.34'])->assertRedirect();
+            $this->assertDatabaseMissing('exchange_rates', ['card_plan_id' => $id, 'kind' => 'card']);
         }
+        app(CardSynchronizer::class)->sync();
+        foreach (['altyn', 'zarub'] as $slug) {
+            $this->assertDatabaseHas('card_plans', ['slug' => $slug, 'name' => 'Новый тариф', 'is_published' => false]);
+        }
+        $this->post('/admin/card-plans/999999', ['name' => 'Карта', 'is_published' => 1])->assertNotFound();
     }
 
     #[Test]
-    public function test_manual_card_updates_survive_sync_and_use_the_same_limits_in_all_calculators(): void
+    public function test_admin_can_update_the_rate_but_not_fees_or_limits_even_before_the_first_sync(): void
     {
         $this->withoutVite();
         $this->seed(CardSeeder::class);
@@ -51,8 +59,8 @@ class CardDomainTest extends TestCase
         $id = DB::table('card_plans')->where('slug', 'kartli-basic')->soleValue('id');
         $action = route('card-plans.update', $id);
         $data = ['name' => 'Новые условия', 'is_published' => '1'];
-        $this->post($action, $data + ['rate' => '0', 'transferPercent' => '100', 'issueRub' => '-1'])
-            ->assertSessionHasErrors(['rate', 'transferPercent', 'issueRub']);
+        $checked = DB::table('card_plans')->where('id', $id)->value('checked_at');
+        $this->post($action, $data + ['rate' => '0'])->assertSessionHasErrors('rate');
         $this->assertDatabaseMissing('card_plans', ['name' => 'Новые условия']);
         $update = $data + [
             'rate' => '92.3456', 'issueRub' => '199.99', 'monthlyUsd' => '0', 'purchasePercent' => '1.05',
@@ -62,21 +70,23 @@ class CardDomainTest extends TestCase
         $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Изменения сохранены.')->assertSee('92.3456');
         $this->post($action, $update)->assertRedirect();
         app(CardSynchronizer::class)->sync();
-        Assert::same(DB::table('card_fees')->where(['card_plan_id' => $id, 'operation' => 'issue'])->count(), 2);
+        Assert::same(DB::table('card_fees')->where(['card_plan_id' => $id, 'operation' => 'issue'])->count(), 1);
+        Assert::same(DB::table('card_plans')->where('id', $id)->value('checked_at'), $checked);
         Assert::same(DB::table('exchange_rates')->where('card_plan_id', $id)->count(), 2);
         foreach (['/', '/find', '/tools'] as $path) {
             $card = collect($this->page($path)->assertOk()->cardPlans())->sole('id', 'kartli-basic');
-            Assert::same($card['issueRub'], 199.99);
-            Assert::same($card['monthlyUsd'], 0.0);
+            Assert::same($card['issueRub'], 990.0);
+            Assert::same($card['monthlyUsd'], 1.0);
             Assert::same($card['rate'], 92.3456);
-            Assert::same($card['purchasePercent'], 1.05);
+            Assert::same($card['purchasePercent'], 0.0);
             Assert::same($card['purchaseFeeUsd'], 0.25);
-            Assert::same($card['paymentLimitUsd'], 100.0);
-            Assert::same($card['dailyLimitUsd'], 250.0);
-            Assert::same($card['monthlyLimitUsd'], 600.0);
+            Assert::null($card['paymentLimitUsd']);
+            Assert::null($card['dailyLimitUsd']);
+            Assert::same($card['monthlyLimitUsd'], 10_000.0);
         }
-        $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertSeeText('199,99 ₽')
-            ->assertSeeText('0,25 $ + 1,05%')->assertSeeText('до 250 $');
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertDontSeeText('Пример · октябрь 2026')
+            ->assertSeeText('990 ₽')
+            ->assertSeeText('0,25 $')->assertSeeText('до 10 000 $');
         $this->post($action, ['is_published' => '0'] + $data)->assertRedirect();
         $this->page('/cards/kartli')->assertOk()->assertDontSeeText('Новые условия');
         $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Новые условия');

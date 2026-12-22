@@ -26,9 +26,11 @@ import { calculateTopup } from '../pricing/engine.js';
  * @property {number|null} purchasePercent
  * @property {boolean} [purchaseFrom]
  * @property {number|null} topupPercent
+ * @property {number} [topupFromPercent]
  * @property {number|null} transferPercent
  * @property {number|null} minFundingRub
  * @property {number|null} minBankFeeRub
+ * @property {number} [firstDepositUsd]
  * @property {number|null} minTransferUsd
  * @property {string|null} minTransferBasis
  * @property {number|null} conversionFeeUsd

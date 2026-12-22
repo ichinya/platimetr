@@ -10,14 +10,7 @@ use App\Domains\Merchants\MerchantContract;
 final readonly class OfferTermsData
 {
     /**
-     * @param int|null $priceKop
-     * @param array|null $quote Итоговые суммы по способам оплаты в копейках.
-     * @param bool $kycIncluded
-     * @param int|null $stock
-     * @param int|null $months
-     * @param int|null $days
-     * @param string|null $requirement
-     * @param string|null $source
+     * @param  Quote|null  $quote  Итоговые суммы по способам оплаты в копейках.
      */
     public function __construct(
         public ?int $priceKop,

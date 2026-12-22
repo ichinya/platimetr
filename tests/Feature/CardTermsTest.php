@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Domains\Cards\CardSynchronizer;
+use App\Domains\Cards\CardWriter;
+use App\Domains\Cards\Data\CardUpdateData;
+use App\Domains\Cards\Providers\Kartli as KartliProvider;
+use App\Parsers\Cards\Kartli;
+use App\Parsers\Cards\Pipl;
+use App\Parsers\ParserRunner;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Laratesto\Attribute\RefreshDatabase;
+use MoonShine\Laravel\Models\MoonshineUser;
+use Testo\Assert;
+use Testo\Test;
+
+#[RefreshDatabase]
+class CardTermsTest extends ParserTestCase
+{
+    #[Test]
+    public function test_kartli_can_apply_terms_without_a_parser_run_or_http_request(): void
+    {
+        $this->withoutVite();
+        Http::preventStrayRequests();
+        $writer = app(CardWriter::class);
+        $service = $writer->register(KartliProvider::slug(), KartliProvider::service());
+        $tariff = [
+            'issue_kop' => 135_000, 'months' => 24, 'free_reissue' => false, 'wallets' => true,
+            'monthly_limit_cents' => 750_000, 'maintenance_cents' => 0, 'after_year_cents' => null,
+            'inactive_cents' => 0, 'purchase_cents' => 15, 'verification_cents' => 0,
+            'decline_cents' => 10, 'conversion_cents' => 25, 'conversion_bps' => 90,
+        ];
+        $update = new CardUpdateData(tariffs: [
+            'checked_on' => '20.12.2026', 'source_url' => $service['url'], 'reference_url' => null,
+            'terms' => [
+                'kartli-basic' => $tariff, 'kartli-travel' => $tariff, 'kartli-premium' => $tariff,
+                'funding' => [
+                    'minimum_kop' => 100_000, 'day_kop' => 900_000, 'verified_day_kop' => 9_000_000,
+                    'month_kop' => 50_000_000, 'fee_bps' => 0, 'refund_bps' => 500, 'refund_min_cents' => 200,
+                ],
+            ],
+        ]);
+
+        KartliProvider::sync($writer, $service, $update);
+        $this->assertDatabaseCount('parser_runs', 0);
+        $this->assertDatabaseCount('card_plans', 3);
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('1 350 ₽')->assertSeeText('24 месяцев');
+    }
+
+    #[Test]
+    public function test_kartli_maps_columns_by_name_and_publishes_changes_without_overwriting_manual_rates(): void
+    {
+        $this->withoutVite();
+        app(CardSynchronizer::class)->sync();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $id = DB::table('card_plans')->where('slug', 'kartli-basic')->soleValue('id');
+        $this->post(route('card-plans.update', $id), ['name' => 'Базовая', 'is_published' => 1, 'rate' => '91.23'])->assertRedirect();
+        $html = $this->fixture('kartli-tariffs.html');
+        $updated = str_replace('<td>990 руб', '<td>1 280 руб', $html);
+        Http::fakeSequence(Kartli::SOURCE)->push($html)->push($updated)->push($updated)
+            ->push(str_replace('Premium', 'Новый тариф', $html))->push('Ошибка', 503);
+        $runner = app(ParserRunner::class);
+        $parser = app(Kartli::class);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
+        $plans = collect($this->page('/find')->assertOk()->cardPlans())->keyBy('id');
+        Assert::same($plans['kartli-basic']['walletSupport'], false);
+        Assert::same($plans['kartli-basic']['fundingWarningRub'], 9000);
+        Assert::same($plans['kartli-travel']['purchaseFeeUsd'], 0.2);
+        Assert::same($plans['kartli-travel']['conversionBps'], 120);
+        Assert::same($plans['kartli-premium']['monthlyLimitUsd'], 200_000.0);
+        Assert::same($plans['kartli-basic']['rate'], 91.23);
+        Assert::same($runner->check($parser, 'cli')['status'], 'changed');
+        $this->post(route('card-plans.update', $id), [
+            'name' => 'Базовая', 'is_published' => 1, 'issueRub' => '999', 'rate' => '93.14',
+        ])->assertRedirect();
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('1 280 ₽')->assertSeeText('93,14 ₽/$');
+        $feeCount = DB::table('card_fees')->where('card_plan_id', $id)->count();
+        Assert::same($runner->check($parser, 'admin')['status'], 'unchanged');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        Assert::same($runner->check($parser, 'cli', $html)['status'], 'baseline');
+        app(CardSynchronizer::class)->sync();
+        Assert::same(DB::table('card_fees')->where('card_plan_id', $id)->count(), $feeCount);
+        $this->assertDatabaseHas('card_fees', ['card_plan_id' => $id, 'operation' => 'issue', 'fixed_minor' => 128_000, 'closed_at' => null]);
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('Автопроверка')->assertSeeText('Базовая')
+            ->assertSeeText('1 280 ₽')->assertSeeText('93,14 ₽/$')->assertSeeText('110 000 ₽')
+            ->assertSeeText('8%, минимум 4 $')->assertSeeText('Бесплатный перевыпуск')->assertDontSeeText('Автоматической проверки пока нет');
+    }
+
+    #[Test]
+    public function test_pipl_uses_the_selected_virtual_card_and_requires_matching_rules_before_publishing(): void
+    {
+        $this->withoutVite();
+        $html = $this->fixture('pipl-cards.html');
+        $rules = $this->fixture('pipl-visa.html');
+        Http::fakeSequence(Pipl::SOURCE)->push($html)->push($html)->push(str_replace('1&nbsp;012', '800', $html))
+            ->push(str_replace('Универсальные карты', 'Другая карта', $html))
+            ->push(str_replace('id=120', 'id=999', $html));
+        Http::fakeSequence(Pipl::REFERENCE)->push($rules)->push($rules)->push(str_replace('SG | USD', 'HK | USD', $rules));
+        $runner = app(ParserRunner::class);
+        $parser = app(Pipl::class);
+        Assert::same($runner->check($parser, 'cli', $html, $rules)['status'], 'baseline');
+        $this->assertDatabaseCount('card_plans', 0);
+        app(CardSynchronizer::class)->sync();
+        $this->assertDatabaseHas('sources', ['url' => 'https://pipl.io/']);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->post('/admin/parsers/pipl.card-terms/check')->assertRedirect();
+        $this->assertDatabaseHas('sources', ['url' => Pipl::SOURCE]);
+        $this->page(self::PAGE)->assertOk()->assertSee('/cards/pipl')->assertSee('kartli.card-terms');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
+        $this->page('/cards/pipl')->assertOk()->assertSeeText('1 012 ₽')->assertSeeText('от 0,30 $')
+            ->assertSeeText('от 3,5%')->assertSeeText('от 25 $')->assertSeeText('от 10 $')->assertSeeText('Куба, Иран')
+            ->assertDontSeeText('Автоматической проверки пока нет');
+        $plan = collect($this->page('/tools')->assertOk()->cardPlans())->sole('id', 'pipl');
+        Assert::same($plan['issueRub'], 1012.0);
+        Assert::same($plan['topupPercent'], 0.0);
+        Assert::same($plan['topupFromPercent'], 3.5);
+        Assert::same($plan['firstDepositUsd'], 25);
+        Assert::same($plan['lifeMonths'], 24);
+        Assert::null($plan['minTransferUsd']);
+        Assert::same($plan['paymentLimitUsd'], 50_000.0);
+        Assert::same($plan['dailyLimitUsd'], 200_000.0);
+        Assert::true($plan['walletSupport']);
+    }
+}

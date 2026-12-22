@@ -7,6 +7,7 @@ namespace App\Domains\Cards;
 use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\Cards\Data\CardFeeData;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -18,12 +19,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class CardCatalog
 {
-    public function __construct(private readonly CardRegistry $registry) {}
+    public function __construct(private readonly CardRegistry $registry)
+    {
+    }
 
     /** @return array<string, array<string, mixed>> */
     public function services(): array
     {
-        return array_map(static fn (CardContract $provider): array => $provider->page(), $this->providers());
+        return array_map(static fn(CardContract $provider): array => $provider->page(), $this->providers());
     }
 
     /** @return array{cardPlans:list<array<string,mixed>>, exchangeRates:array<string,array>, altynCard:?array, altynRate:?array, altynRules:?array,...} */
@@ -58,7 +61,7 @@ final class CardCatalog
 
         $result = [];
         foreach ($providers as $provider) {
-            if (! isset($grouped[$provider->id])) {
+            if (!isset($grouped[$provider->id])) {
                 continue;
             }
 
@@ -69,14 +72,32 @@ final class CardCatalog
         return $result;
     }
 
-    /** @return array<int,non-empty-list<Plan>> */
-    public function plans(Builder $query): array
+    public function planSettings(): Builder
     {
-        $latestQuote = DB::table('exchange_rates')->select('id')->whereColumn('card_plan_id', 'c.id')
+        return DB::table('card_plans as c')
+            ->join('card_providers as p', 'p.id', '=', 'c.provider_id')
+            ->whereIn('p.slug', array_keys($this->registry->all()))
+            ->leftJoin('exchange_rates as r', function (JoinClause $join): void {
+                $join->where('r.id', '=', $this->latestQuoteId())->where('r.kind', 'card');
+            })
+            ->select([
+                'c.id', 'c.name', 'c.is_published', 'c.checked_at', 'c.source_id', 'p.name as provider',
+                'r.rub_ten_thousandths as manual_rate', 'r.nominal',
+            ]);
+    }
+
+    private function latestQuoteId(): Builder
+    {
+        return DB::table('exchange_rates')->select('id')->whereColumn('card_plan_id', 'c.id')
             ->where('currency', 'USD')->orderByDesc('effective_at')->orderByDesc('id')->limit(1);
+    }
+
+    /** @return array<int,non-empty-list<Plan>> */
+    private function plans(Builder $query): array
+    {
         /** @var Collection<int,object{id:int,provider_id:int,options:?string,quote_id:?int}> $plans */
         $plans = $query->join('sources as s', 's.id', '=', 'c.source_id')
-            ->select(['c.*', 's.url as source_url'])->selectSub($latestQuote, 'quote_id')->orderBy('c.id')->get();
+            ->select(['c.*', 's.url as source_url'])->selectSub($this->latestQuoteId(), 'quote_id')->orderBy('c.id')->get();
         $ids = $plans->pluck('id');
         $fees = DB::table('card_fees')->whereIn('card_plan_id', $ids)->whereNull('closed_at')
             ->where('method', '*')->get()->groupBy('card_plan_id');
@@ -91,7 +112,7 @@ final class CardCatalog
             $planLimits = [];
             /** @var object{operation:string,condition_code:string,currency:string,fixed_minor:int,fee_bps:int,minimum_fee_minor:?int} $feeRow */
             foreach ($fees->get($row->id, []) as $feeRow) {
-                $name = $feeRow->condition_code === 'standard' ? $feeRow->operation : $feeRow->operation.'.'.$feeRow->condition_code;
+                $name = $feeRow->condition_code === 'standard' ? $feeRow->operation : $feeRow->operation . '.' . $feeRow->condition_code;
                 $planFees[$name] = new CardFeeData(
                     currency: $feeRow->currency,
                     fixedMinor: $feeRow->fixed_minor,
@@ -101,11 +122,11 @@ final class CardCatalog
             }
             /** @var CardLimit $limit */
             foreach ($limits->get($row->id, []) as $limit) {
-                $planLimits[$limit->operation.'.'.$limit->period] = $limit;
+                $planLimits[$limit->operation . '.' . $limit->period] = $limit;
             }
             /** @var Plan $plan */
-            $plan = (object) [
-                ...(array) $row,
+            $plan = (object)[
+                ...(array)$row,
                 'fees' => $planFees,
                 'limits' => $planLimits,
                 'quote' => $row->quote_id === null ? null : $quotes->get($row->quote_id),
@@ -122,7 +143,7 @@ final class CardCatalog
     {
         $quotes = DB::table('exchange_rates')->where('kind', 'official');
         $date = (clone $quotes)->where('currency', 'USD')->max('effective_at');
-        if (! is_string($date)) {
+        if (!is_string($date)) {
             return [];
         }
 
@@ -140,39 +161,5 @@ final class CardCatalog
         }
 
         return $rates;
-    }
-
-    /**
-     * @param  non-empty-array<string,?string>  $sources  Source URLs and their matching reference URLs.
-     * @return array{checked_on:string,terms:array<string,array<string,mixed>>}|null
-     */
-    public static function latestSnapshot(string $key, array $sources): ?array
-    {
-        $runs = DB::table('parser_runs')->where('parser_key', $key)
-            ->where(static function (Builder $query) use ($sources): void {
-                foreach ($sources as $source => $reference) {
-                    $query->orWhere(static function (Builder $pair) use ($source, $reference): void {
-                        $pair->where('source_url', $source)->where('reference_url', $reference);
-                    });
-                }
-            })
-            ->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id');
-        /** @var object{id:int,checked_at:string,snapshot:?string}|null $run */
-        $run = (clone $runs)->first(['id', 'checked_at', 'snapshot']);
-        if ($run === null) {
-            return null;
-        }
-        $snapshot = $run->snapshot ?? $runs->where('id', '<', $run->id)->whereNotNull('snapshot')->value('snapshot');
-
-        if (! is_string($snapshot)) {
-            return null;
-        }
-        /** @var array<string,array<string,mixed>> $terms */
-        $terms = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
-
-        return [
-            'checked_on' => Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y'),
-            'terms' => $terms,
-        ];
     }
 }

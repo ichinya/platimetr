@@ -2,6 +2,7 @@
     $isAltyn = $parser instanceof \App\Parsers\Cards\Altyn;
     $isAltynRules = $parser instanceof \App\Parsers\Cards\AltynRules;
     $isZarub = $parser instanceof \App\Parsers\Cards\Zarub;
+    $cardTitle = $parser instanceof \App\Parsers\Support\CardTerms ? str($parser->name())->before(' · ')->toString() : null;
     $isCbr = $parser instanceof \App\Parsers\Rates\CbrUsdRate;
     $isBoloto = $parser instanceof \App\Parsers\Merchants\BolotoStore;
     $isManualPricing = $parser instanceof \App\Parsers\Support\ManualPricing;
@@ -25,7 +26,7 @@
 <dl>
     @unless ($grouped)
         <div>
-            <dt>{{ $store ? 'Посредник' : ($isCbr ? 'Курсы к рублю' : (($isAltyn || $isAltynRules || $isZarub) ? 'Карта' : 'Сервис')) }}</dt>
+            <dt>{{ $store ? 'Посредник' : ($isCbr ? 'Курсы к рублю' : (($isAltyn || $isAltynRules || $isZarub || $cardTitle !== null) ? 'Карта' : 'Сервис')) }}</dt>
             <dd>
                 @if ($isCbr)
                     USD / RUB
@@ -36,6 +37,12 @@
                     {{ $store['name'] }} · {{ parse_url($store['source'], PHP_URL_HOST) }}
                 @elseif ($isAltyn || $isAltynRules)
                     Алтын · виртуальная USD
+                @elseif ($cardTitle !== null)
+                    @if (in_array($slug, array_column($cardPlans, 'service'), true))
+                        <a href="{{ route('cards.show', $slug) }}">{{ $cardTitle }}</a>
+                    @else
+                        {{ $cardTitle }} <small>Тариф пока не опубликован</small>
+                    @endif
                 @elseif ($isZarub && in_array($parser->productSlug(), array_column($cardPlans, 'service'), true))
                     <a href="{{ route('cards.show', $parser->productSlug()) }}">Zarub · виртуальная Visa</a>
                 @elseif ($isZarub)
@@ -306,7 +313,7 @@
         <a href="{{ $parser->catalogSource()['url'] }}" target="_blank" rel="noopener noreferrer">Страница тарифов ↗</a>
     @elseif ($parser instanceof \App\Parsers\Contracts\HasPricingReference)
         <a href="{{ $parser->sourceUrl() }}" target="_blank" rel="noopener noreferrer">Страница тарифов ↗</a>
-        <a href="{{ $parser->referenceUrl() }}" target="_blank" rel="noopener noreferrer">Цены в USD ↗</a>
+        <a href="{{ $parser->referenceUrl() }}" target="_blank" rel="noopener noreferrer">{{ $cardTitle !== null ? 'Условия карты' : 'Цены в USD' }} ↗</a>
     @else
         <a href="{{ $parser->sourceUrl() }}" target="_blank" rel="noopener noreferrer">Открыть источник ↗</a>
     @endif

@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
 use LogicException;
 use Mockery;
+use MoonShine\Laravel\Models\MoonshineUser;
 use Testo\Assert;
 use Testo\Test;
 use Tests\Fixtures\Cards\Providers\OrbitPay;
@@ -69,7 +70,10 @@ class CardRegistryTest extends TestCase
             Assert::same($plan['rate'], 91.25);
         }
 
-        DB::table('card_plans')->where('slug', 'orbit-pay-basic')->update(['is_published' => false]);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Orbit Pay')->assertSee('91.25');
+        $id = DB::table('card_plans')->where('slug', 'orbit-pay-basic')->soleValue('id');
+        $this->post(route('card-plans.update', $id), ['name' => 'Basic', 'is_published' => 0])->assertRedirect();
         $this->seed(CardSeeder::class);
         $this->assertDatabaseCount('card_plans', 6);
         $this->page('/cards/orbit-pay')->assertNotFound();

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Cards\CardSynchronizer;
-use App\Domains\Cards\Providers\Altyn as AltynCard;
 use App\Parsers\Cards\Altyn;
 use App\Parsers\ParserRunner;
+use App\Parsers\Support\ParserHistory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -139,14 +139,14 @@ class AltynCardTermsTest extends TestCase
         $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $previous = AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot');
+        $previous = ParserHistory::latestSnapshot(app(Altyn::class)) ?? throw new \LogicException('Missing card snapshot');
         for ($i = 0; $i < 6; $i++) {
             Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-            Assert::same(AltynCard::latestTerms(), $previous);
+            Assert::same(ParserHistory::latestSnapshot(app(Altyn::class)), $previous);
         }
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
-        $current = AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot');
+        $current = ParserHistory::latestSnapshot(app(Altyn::class)) ?? throw new \LogicException('Missing card snapshot');
         Assert::notSame($current['checked_on'], $previous['checked_on']);
         Assert::same($current['terms'], $previous['terms']);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
@@ -165,9 +165,9 @@ class AltynCardTermsTest extends TestCase
         $runner = app(ParserRunner::class);
         $runner->check($parser, 'schedule');
         Assert::null($runner->check($parser, 'cli', $other, $faq)['error']);
-        Assert::same((AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms']['issue']['kopecks'], 299_000);
+        Assert::same((ParserHistory::latestSnapshot(app(Altyn::class)) ?? throw new \LogicException('Missing card snapshot'))['terms']['issue']['kopecks'], 299_000);
         Assert::same($runner->check($parser, 'admin')['status'], 'changed');
-        $terms = (AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms'];
+        $terms = (ParserHistory::latestSnapshot(app(Altyn::class)) ?? throw new \LogicException('Missing card snapshot'))['terms'];
         Assert::same($terms['issue']['kopecks'], 320_050);
         Assert::same($terms['topup']['bps'], 75);
         Assert::same(json_decode((string) DB::table('parser_runs')->latest('id')->value('changed_keys'), true), ['issue', 'topup']);
@@ -184,14 +184,14 @@ class AltynCardTermsTest extends TestCase
         $parser = app(Altyn::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
-        $original = AltynCard::latestTerms();
+        $original = ParserHistory::latestSnapshot(app(Altyn::class));
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page('/admin/page/parsers?history=altyn.card-terms')->assertOk()
             ->assertSeeText('Расхождение условий altyn.one / altyn.in')->assertSeeText('0,00% / 2,00%');
         Assert::string($runner->check($parser, 'schedule')['error'])->contains('altyn.in');
-        Assert::same(AltynCard::latestTerms(), $original);
+        Assert::same(ParserHistory::latestSnapshot(app(Altyn::class)), $original);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 1);
     }
 
@@ -233,7 +233,7 @@ class AltynCardTermsTest extends TestCase
             'snapshot' => json_encode(['issue' => ['kopecks' => 999_000]], JSON_THROW_ON_ERROR),
         ]);
 
-        Assert::same(AltynCard::latestTerms()['terms']['issue']['kopecks'] ?? null, 299_000);
+        Assert::same(ParserHistory::latestSnapshot(app(Altyn::class))['terms']['issue']['kopecks'] ?? null, 299_000);
     }
 
     #[Test]
@@ -247,7 +247,7 @@ class AltynCardTermsTest extends TestCase
             'snapshot' => json_encode($terms, JSON_THROW_ON_ERROR), 'checked_at' => now(),
         ]);
         app(CardSynchronizer::class)->sync();
-        Assert::same((AltynCard::latestTerms() ?? throw new \LogicException('Missing card snapshot'))['terms'], $terms);
+        Assert::same((ParserHistory::latestSnapshot(app(Altyn::class)) ?? throw new \LogicException('Missing card snapshot'))['terms'], $terms);
         $this->page('/cards/altyn')->assertOk()->assertSeeText('2 990 ₽')->assertDontSeeText('совпали на обоих доменах');
     }
 }

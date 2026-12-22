@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Domains\Cards\Providers\Altyn as AltynCard;
 use App\Parsers\ParserRunner;
+use App\Parsers\Rates\CbrRateSnapshot;
 use App\Parsers\Rates\CbrUsdRate;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
@@ -42,6 +43,7 @@ class CbrUsdRateTest extends TestCase
         $this->page('/admin/page/parsers?history=cbr.usd')->assertOk()->assertSeeText('USD / RUB')
             ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,37 ₽/$')
             ->assertDontSeeText('3,5%');
+        $this->assertDatabaseCount('card_plans', 1);
         $response = $this->page('/find')->assertOk();
         $quote = $response->altynRate();
         $card = collect($response->cardPlans())->sole('id', 'altyn');
@@ -75,11 +77,11 @@ class CbrUsdRateTest extends TestCase
         Assert::null(DB::table('parser_runs')->latest('id')->value('snapshot'));
         $runner->check($parser, 'cli', str_replace('83,4458', '95,0000', $this->xml));
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-        Assert::same(AltynCard::rateEstimate()['effective_on'] ?? null, '19.12.2026');
-        Assert::same(AltynCard::rateEstimate()['kopecks'] ?? null, 8637);
+        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['effective_on'] ?? null, '19.12.2026');
+        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['kopecks'] ?? null, 8637);
         $this->travel(2)->days();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
-        Assert::same(AltynCard::rateEstimate()['kopecks'] ?? null, 8621);
+        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['kopecks'] ?? null, 8621);
     }
 
     #[Test]
@@ -104,6 +106,6 @@ class CbrUsdRateTest extends TestCase
             $result = app(ParserRunner::class)->check(app(CbrUsdRate::class), 'schedule');
             Assert::same($result['status'], 'failed');
         }
-        Assert::null(AltynCard::rateEstimate());
+        Assert::null(AltynCard::rateEstimate(CbrRateSnapshot::latestRates()));
     }
 }

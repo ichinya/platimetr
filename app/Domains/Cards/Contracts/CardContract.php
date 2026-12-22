@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace App\Domains\Cards\Contracts;
 
 use App\Domains\Cards\CardWriter;
-use App\Domains\Cards\Data\CardFeeData;
-use App\Parsers\Contracts\Parser;
+use App\Domains\Cards\Data\CardUpdateData;
 
 /**
  * @phpstan-type Service array{name:string,url:string,profile:array<string,mixed>}
  * @phpstan-type RegisteredService array{id:int,name:string,url:string}
  * @phpstan-type CardLimit object{operation:string,period:string,minimum_minor:?int,maximum_minor:?int,unlimited:bool,card_plan_id:int}
- * @phpstan-type CardQuote object{effective_at:string,nominal:int,rub_ten_thousandths:int}
+ * @phpstan-type CardQuote object{kind:string,effective_at:string,nominal:int,rub_ten_thousandths:int}
  * @phpstan-type Plan object{
  *     id:int, slug:string, name:string, source_id:int, provider_id:int, source_url:string, issuer:?string,
  *     currency:string, network:?string, issuer_country:?string, billing_country:?string, validity_months:?int,
@@ -23,9 +22,11 @@ use App\Parsers\Contracts\Parser;
  */
 interface CardContract
 {
+    public const bool USES_OFFICIAL_RATES = false;
+
     /**
-     * @param  Provider  $provider
-     * @param  non-empty-list<Plan>  $plans
+     * @param Provider $provider
+     * @param non-empty-list<Plan> $plans
      */
     public function __construct(object $provider, array $plans);
 
@@ -35,13 +36,13 @@ interface CardContract
     public static function service(): array;
 
     /** @param RegisteredService $service */
-    public static function sync(CardWriter $writer, array $service, ?Parser $parser): void;
+    public static function sync(CardWriter $writer, array $service, CardUpdateData $update): void;
 
     /** @return array<string,mixed> */
     public function page(): array;
 
     /**
-     * @param  array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}>  $rates
+     * @param array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}> $rates
      * @return array{cardPlans:list<array<string,mixed>>,altynCard?:?array,altynRate?:?array,altynRules?:?array,...}
      */
     public function calculatorData(array $rates): array;

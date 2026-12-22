@@ -9,34 +9,147 @@ use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Data\CardData;
 use App\Domains\Cards\Data\CardFeesData;
 use App\Domains\Cards\Data\CardFundingData;
-use App\Parsers\Contracts\Parser;
+use App\Domains\Cards\Data\CardUpdateData;
+use Illuminate\Support\Carbon;
+use UnexpectedValueException;
 
-/** @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract */
+/**
+ * @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract
+ * @phpstan-import-type Snapshot from CardUpdateData
+ *
+ * @phpstan-type Tariff array{
+ *     issue_kop:int, months:int, free_reissue:bool, wallets:bool, monthly_limit_cents:int, maintenance_cents:int,
+ *     after_year_cents:?int, inactive_cents:int, purchase_cents:int, verification_cents:int,
+ *     decline_cents:int, conversion_cents:int, conversion_bps:int
+ * }
+ * @phpstan-type Funding array{minimum_kop:int,day_kop:int,verified_day_kop:int,month_kop:int,fee_bps:int,refund_bps:int,refund_min_cents:int}
+ */
 final class Kartli extends CardProvider
 {
+    private const string TARIFFS_URL = 'https://kartli.io/tarify/';
+
     public static function service(): array
     {
         return [
             'name' => 'Kartli',
-            'url' => 'https://kartli.io/tarify/',
+            'url' => self::TARIFFS_URL,
             'profile' => self::profile(),
         ];
     }
 
-    public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
+    public static function sync(CardWriter $writer, array $service, CardUpdateData $update): void
     {
-        foreach (self::plans() as $plan) {
-            $writer->ensurePlan($service, $plan);
+        $snapshot = $update->tariffs;
+        if ($snapshot === null) {
+            foreach (self::plans() as $plan) {
+                $writer->ensurePlan($service, $plan);
+            }
+
+            return;
         }
+
+        $date = $snapshot['checked_on'];
+        $checked = (Carbon::createFromFormat('!d.m.Y', $date) ?? throw new UnexpectedValueException('Некорректная дата.'))->toDateString();
+        /** @var Funding $funding */
+        $funding = $snapshot['terms']['funding'];
+        foreach (self::plans() as $definition) {
+            $slug = $definition->slug;
+            /** @var Tariff $terms */
+            $terms = $snapshot['terms'][$slug];
+            $plan = $writer->ensurePlan($service, self::card($definition, $terms, $funding, $snapshot), checkedOn: $checked);
+            $writer->fee($plan->id, $plan->source_id, 'verification', 'USD', $terms['verification_cents']);
+            $writer->fee($plan->id, $plan->source_id, 'decline', 'USD', $terms['decline_cents']);
+            $premium = $slug === 'kartli-premium';
+            $writer->fee($plan->id, $plan->source_id, 'refund', 'USD', bps: $premium ? 0 : $funding['refund_bps'], minimum: $premium ? null : $funding['refund_min_cents']);
+            $writer->limit($plan->id, $plan->source_id, $checked, 'topup', 'day', 'RUB', null, $funding['day_kop']);
+            $writer->limit($plan->id, $plan->source_id, $checked, 'topup_verified', 'day', 'RUB', null, $funding['verified_day_kop']);
+            $writer->limit($plan->id, $plan->source_id, $checked, 'topup', 'month', 'RUB', null, $funding['month_kop']);
+        }
+    }
+
+    /**
+     * @param Tariff $terms
+     * @param Funding $funding
+     * @param Snapshot $snapshot
+     */
+    private static function card(CardData $definition, array $terms, array $funding, array $snapshot): CardData
+    {
+        $date = $snapshot['checked_on'];
+        $renewal = $terms['free_reissue'] ? 0 : null;
+
+        return new CardData(
+            slug: $definition->slug,
+            name: $definition->name,
+            country: $definition->country,
+            network: $definition->network,
+            walletSupport: $terms['wallets'],
+            lifeMonths: $terms['months'],
+            fees: new CardFeesData(
+                issueRub: $terms['issue_kop'] / 100,
+                purchaseFeeUsd: $terms['purchase_cents'] / 100,
+                monthlyUsd: $terms['maintenance_cents'] / 100,
+                inactiveMonthlyUsd: $terms['inactive_cents'] / 100,
+                afterFirstYearMonthlyUsd: $terms['after_year_cents'] === null ? null : $terms['after_year_cents'] / 100,
+                conversionBps: $terms['conversion_bps'],
+                conversionFeeUsd: $terms['conversion_cents'] / 100,
+                monthlyLimitUsd: $terms['monthly_limit_cents'] / 100,
+            ),
+            funding: new CardFundingData(
+                topupPercent: $funding['fee_bps'] / 100, transferPercent: 0,
+                minFundingRub: $funding['minimum_kop'] / 100,
+                rate: $definition->funding->rate, rateDate: $definition->funding->rateDate,
+            ),
+            options: [
+                'termsCheckedOn' => $date, 'directToCard' => true,
+                'freeIssueCalendarMonth' => true, 'freeActiveFirstYear' => $terms['after_year_cents'] !== null,
+                'renewalRub' => $renewal, 'renewalUsd' => $renewal,
+                'color' => $definition->options['color'], 'sourceUrl' => $snapshot['source_url'],
+                'dateLabel' => 'Тарифы Kartli · ' . $date, 'rateIsEstimated' => true,
+                'notes' => ['Курс для вашего тарифа проверьте перед пополнением в кабинете Kartli.'],
+            ],
+        );
     }
 
     /** @param Plan $plan */
     protected function calculatorPlan(object $plan): array
     {
-        return parent::calculatorPlan($plan) + [
-            'fundingWarningRub' => 10_000,
-            'fundingWarning' => 'У Kartli дневной лимит пополнения 10 000 ₽ без подтверждения телефона и 100 000 ₽ с подтверждением. Месячный лимит 600 000 ₽.',
-        ];
+        $data = parent::calculatorPlan($plan);
+        $day = $plan->limits['topup.day']->maximum_minor ?? null;
+        if ($day !== null) {
+            $data['fundingWarningRub'] = $day / 100;
+            $data['fundingWarning'] = 'Лимиты пополнения Kartli. ' . implode('. ', $this->fundingLimits($plan)) . '.';
+        }
+
+        return $data;
+    }
+
+    /** @param Plan $plan
+     * @return array<string,string>
+     */
+    private function fundingLimits(object $plan): array
+    {
+        $limits = [];
+        foreach (['topup.day' => 'В сутки без подтверждения телефона', 'topup_verified.day' => 'В сутки с подтверждением', 'topup.month' => 'В месяц'] as $key => $label) {
+            $max = $plan->limits[$key]->maximum_minor ?? null;
+            if ($max === null) {
+                continue;
+            }
+            $limits[$label] = $label . ' до ' . $this->number($max / 100) . ' ₽';
+        }
+
+        return $limits;
+    }
+
+    public function page(): array
+    {
+        $page = parent::page();
+        if (isset($this->plans[0]->options['termsCheckedOn'])) {
+            $page['source_note'] = 'Проверяем тарифы и лимиты по таблице Kartli. Курс пополнения сервис показывает в личном кабинете.';
+            $page['details'] = $this->paymentDetails($this->plans[0]) + ['Лимиты пополнения' => implode('. ', $this->fundingLimits($this->plans[0]))];
+            $page['rate_note'] = 'Курс для расчёта указан по последнему доступному примеру. Проверьте курс своего тарифа перед пополнением.';
+        }
+
+        return $page;
     }
 
     /** @return array<string,mixed> */
@@ -51,7 +164,7 @@ final class Kartli extends CardProvider
             'billing' => 'После выпуска откройте «Биллинговый адрес» в кабинете Kartli. Скопируйте страну, город, улицу и индекс для своей карты.',
             'bank' => 'В оферте указан иностранный эмитент. Его название и адрес офиса не опубликованы.',
             'sources' => [
-                'Тарифы Kartli' => 'https://kartli.io/tarify/',
+                'Тарифы Kartli' => self::TARIFFS_URL,
                 'Правила и комиссии' => 'https://kartli.io/legal/rules/',
                 'Эмитент и страна выпуска' => 'https://kartli.io/legal/offer/',
                 'Где найти адрес' => 'https://kartli.io/help/services/billing-address/',
@@ -117,7 +230,7 @@ final class Kartli extends CardProvider
                     monthlyLimitUsd: 50_000,
                 ),
                 options: [
-                    'sourceUrl' => 'https://kartli.io/tarify/', 'directToCard' => true,
+                    'sourceUrl' => self::TARIFFS_URL, 'directToCard' => true,
                     'renewalRub' => 0, 'renewalUsd' => 0,
                     'color' => '#303845',
                     'freeActiveFirstYear' => true,
@@ -141,7 +254,7 @@ final class Kartli extends CardProvider
                     monthlyLimitUsd: 200_000,
                 ),
                 options: [
-                    'sourceUrl' => 'https://kartli.io/tarify/', 'directToCard' => true,
+                    'sourceUrl' => self::TARIFFS_URL, 'directToCard' => true,
                     'renewalRub' => 0, 'renewalUsd' => 0,
                     'color' => '#b98b2e',
                     'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
@@ -155,22 +268,35 @@ final class Kartli extends CardProvider
     }
 
     /**
-     * @param  Plan  $plan
+     * @param Plan $plan
      */
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);
         if ($plan->options['freeActiveFirstYear'] ?? false) {
-            $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее '.$this->charge($plan->fees['maintenance.after_first_year'] ?? null).'/мес.';
+            $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее ' . $this->charge($plan->fees['maintenance.after_first_year'] ?? null) . '/мес.';
         }
         $tariff['rows']['Месяц без покупок'] = $this->charge($plan->fees['maintenance.inactive'] ?? $plan->fees['maintenance'] ?? null, zeroLabel: 'Бесплатно');
         $tariff['rows']['Оплата не в USD'] = $this->charge($plan->fees['conversion'] ?? null, zeroLabel: 'Без доплаты');
+
+        if (isset($plan->fees['verification'], $plan->fees['decline'])) {
+            $tariff['rows']['Проверка при привязке'] = $this->charge($plan->fees['verification'], zeroLabel: 'Бесплатно');
+            $tariff['rows']['Отклонённая операция'] = $this->charge($plan->fees['decline'], zeroLabel: 'Бесплатно');
+        }
+
+        $refund = $plan->fees['refund'] ?? null;
+        if ($refund !== null) {
+            $tariff['rows']['Возврат остатка при закрытии'] = $this->charge($refund, zeroLabel: 'Бесплатно')
+                . ($refund->minimumFeeMinor ? ', минимум ' . $this->number($refund->minimumFeeMinor / 100) . ' $' : '');
+            $tariff['rows']['После окончания срока'] = ($plan->options['renewalRub'] ?? null) === 0
+                ? 'Бесплатный перевыпуск' : 'Закрытие с возвратом остатка';
+        }
 
         return $tariff;
     }
 
     /**
-     * @param  Plan  $plan
+     * @param Plan $plan
      */
     protected function paymentDetails(object $plan): array
     {
@@ -178,9 +304,9 @@ final class Kartli extends CardProvider
         $fee = $plan->fees['topup'] ?? null;
 
         return [
-            'Пополнение' => 'СБП'.($minimum ? ' от '.$this->number($minimum / 100).' ₽' : '')
-                .', '.$this->charge($fee, zeroLabel: 'без отдельной комиссии'),
-            'Срок действия' => $plan->validity_months ? $plan->validity_months.' месяцев' : 'Уточняется',
+            'Пополнение' => 'СБП' . ($minimum ? ' от ' . $this->number($minimum / 100) . ' ₽' : '')
+                . ', ' . $this->charge($fee, zeroLabel: 'без отдельной комиссии'),
+            'Срок действия' => $plan->validity_months ? $plan->validity_months . ' месяцев' : 'Уточняется',
         ];
     }
 }

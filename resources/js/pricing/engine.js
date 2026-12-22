@@ -326,12 +326,13 @@ export function calculateTopup(card, options = {}) {
             options.minTransferOverride !== null &&
             options.minTransferOverride !== undefined &&
             options.minTransferOverride !== '';
-        const minimumValue = hasMinimumOverride ? options.minTransferOverride : card.minTransferUsd;
+        const isNew = options.newCard === true;
+        const minimumValue = hasMinimumOverride ? options.minTransferOverride
+            : isNew && card.firstDepositUsd != null ? card.firstDepositUsd : card.minTransferUsd;
         const minimum =
             minimumValue === null || minimumValue === undefined
                 ? 0n
                 : cents(minimumValue, 'Минимум перевода');
-        const isNew = options.newCard === true;
         let minApplied = false;
         if ((gross > 0n || isNew) && minimum > 0n) {
             const grossMinimum =
@@ -470,8 +471,10 @@ export function calculateTopup(card, options = {}) {
             },
             {
                 label: 'Комиссия пополнения',
-                value: moneyString(num(bankFee), '₽'),
-                detail: `${card.topupPercent ?? 0}% сверху${feeStep === 100n ? '; вверх до целого рубля' : ''}`,
+                value: card.topupFromPercent != null ? 'Включена в курс' : moneyString(num(bankFee), '₽'),
+                detail: card.topupFromPercent != null
+                    ? `От ${String(card.topupFromPercent).replace('.', ',')}% в зависимости от способа пополнения`
+                    : `${card.topupPercent ?? 0}% сверху${feeStep === 100n ? '; вверх до целого рубля' : ''}`,
             },
             {
                 label: 'Спишется из банка',

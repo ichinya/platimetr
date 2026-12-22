@@ -9,8 +9,7 @@ use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Data\CardData;
 use App\Domains\Cards\Data\CardFeesData;
 use App\Domains\Cards\Data\CardFundingData;
-use App\Parsers\Contracts\Parser;
-use Illuminate\Support\Facades\DB;
+use App\Domains\Cards\Data\CardUpdateData;
 
 class OrbitPay extends CardProvider
 {
@@ -23,7 +22,7 @@ class OrbitPay extends CardProvider
         ];
     }
 
-    public static function sync(CardWriter $writer, array $service, ?Parser $parser): void
+    public static function sync(CardWriter $writer, array $service, CardUpdateData $update): void
     {
         $plan = $writer->ensurePlan($service, new CardData(
             slug: 'orbit-pay-basic',
@@ -43,11 +42,9 @@ class OrbitPay extends CardProvider
                 'sourceDate' => '2026-12-01',
             ],
         ));
-        $json = DB::table('parser_runs')->where('parser_key', 'orbit-pay.terms')
-            ->whereNotNull('source_url')->whereNotNull('snapshot')->latest('id')->value('snapshot');
-        if (is_string($json)) {
+        if ($update->tariffs !== null) {
             /** @var array{issue:array{kopecks:int}} $terms */
-            $terms = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            $terms = $update->tariffs['terms'];
             $writer->fee($plan->id, $plan->source_id, 'issue', 'RUB', $terms['issue']['kopecks']);
         }
     }

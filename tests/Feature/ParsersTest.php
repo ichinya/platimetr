@@ -10,6 +10,8 @@ use App\Models\ProductPlan;
 use App\Models\User;
 use App\Parsers\Cards\Altyn;
 use App\Parsers\Cards\AltynRules;
+use App\Parsers\Cards\Kartli;
+use App\Parsers\Cards\Pipl;
 use App\Parsers\Cards\Zarub;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
@@ -145,6 +147,8 @@ class ParsersTest extends ParserTestCase
         Assert::false($groups['lachuga']['lachuga.catalog'] instanceof LocalParser);
         Assert::instanceOf($groups['altyn']['altyn.card-rules'], AltynRules::class);
         Assert::instanceOf($groups['altyn']['altyn.card-terms'], Altyn::class);
+        Assert::instanceOf($groups['kartli'][Kartli::KEY], Kartli::class);
+        Assert::instanceOf($groups['pipl'][Pipl::KEY], Pipl::class);
         Assert::instanceOf($groups['zarub']['zarub.card-terms'], Zarub::class);
         Assert::instanceOf($groups['usd-rub']['cbr.usd'], CbrUsdRate::class);
         $this->assertDatabaseCount('parser_runs', 0);
@@ -263,7 +267,7 @@ class ParsersTest extends ParserTestCase
             $this->post(self::CHECK)->assertRedirect()->assertSessionHas('parser_busy');
             $this->artisan('parsers:refresh')->assertFailed();
         });
-        Http::assertSentCount(21);
+        Http::assertSentCount(24);
         $this->assertDatabaseMissing('parser_runs', ['parser_key' => 'suno.usage-plans']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'codex.pricing', 'status' => 'baseline']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'claude.subscription-pricing', 'status' => 'baseline']);
@@ -290,6 +294,9 @@ class ParsersTest extends ParserTestCase
 
     private function fakeServicePrices(): void
     {
+        Http::fakeSequence(Kartli::SOURCE)->pushFile(__DIR__.'/../Fixtures/kartli-tariffs.html');
+        Http::fakeSequence(Pipl::SOURCE)->pushFile(__DIR__.'/../Fixtures/pipl-cards.html');
+        Http::fakeSequence(Pipl::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pipl-visa.html');
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
         Http::fakeSequence(GeminiPricing::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pricing-google-one.html');
@@ -316,7 +323,7 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(CodexPricing::REFERENCE)->push(self::CODEX_USD);
         $this->artisan('parsers:refresh')->assertSuccessful();
         $this->artisan('parsers:check', ['key' => 'suno.usage-plans'])->assertSuccessful();
-        Http::assertSentCount(23);
+        Http::assertSentCount(26);
         $this->assertRefreshHistory();
         $this->assertPublishedCatalog();
         Assert::true(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
@@ -324,15 +331,15 @@ class ParsersTest extends ParserTestCase
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'official', 'currency' => 'USD']);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'currency' => 'USD']);
         $runs = DB::table('parser_runs')->where('origin', 'schedule')->orderBy('id')->pluck('parser_key')->all();
-        Assert::same(array_slice($runs, 12), ['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd', 'zarub.card-terms']);
+        Assert::same(array_slice($runs, 12), ['boloto.catalog', 'lachuga.catalog', 'altyn.card-rules', 'altyn.card-terms', 'cbr.usd', Kartli::KEY, Pipl::KEY, 'zarub.card-terms']);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'rub_ten_thousandths' => 1_015_092]);
         $count = DB::table('plan_prices')->count();
         $this->artisan('parsers:sync')->assertSuccessful();
         $this->assertDatabaseCount('plan_prices', $count);
         $this->assertDatabaseCount('product_plans', 48);
         $this->assertDatabaseCount('plan_terms', 74);
-        $this->assertDatabaseCount('sources', 23);
-        Http::assertSentCount(23);
+        $this->assertDatabaseCount('sources', 22);
+        Http::assertSentCount(26);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page(self::PAGE.'?history=suno.usage-plans')->assertOk()->assertSeeText('По расписанию');
     }
@@ -353,7 +360,7 @@ class ParsersTest extends ParserTestCase
     {
         $this->assertDatabaseCount('product_plans', 48);
         $this->assertDatabaseCount('plan_terms', 74);
-        $this->assertDatabaseCount('sources', 23);
+        $this->assertDatabaseCount('sources', 22);
         Assert::same(ProductPlan::query()->where('channel', 'feed')->count(), 61);
         Assert::same(ProductPlan::query()->where('is_published', true)->count(), 74);
         $catalog = $this->withoutVite()->page('/find')->assertOk()->products()->keyBy('slug');

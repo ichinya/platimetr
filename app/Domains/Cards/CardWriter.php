@@ -19,7 +19,27 @@ use UnexpectedValueException;
  */
 final class CardWriter
 {
-    public function __construct(private readonly PriceHistory $history) {}
+    public function __construct(private readonly PriceHistory $history, private readonly CardCatalog $catalog) {}
+
+    public function updatePlanSettings(int $id, string $name, bool $isPublished, ?int $rate): void
+    {
+        DB::transaction(function () use ($id, $name, $isPublished, $rate): void {
+            /** @var object{source_id:int,manual_rate:?int,nominal:?int}|null $plan */
+            $plan = $this->catalog->planSettings()->where('c.id', $id)->lockForUpdate()->first();
+            abort_if($plan === null, 404);
+
+            DB::table('card_plans')->where('id', $id)->update(['name' => $name, 'is_published' => $isPublished]);
+            if ($rate === null || $plan->manual_rate === null || $plan->manual_rate === $rate * $plan->nominal) {
+                return;
+            }
+
+            $date = now()->toDateTimeString();
+            DB::table('exchange_rates')->updateOrInsert([
+                'card_plan_id' => $id, 'source_id' => $plan->source_id, 'kind' => 'card',
+                'currency' => 'USD', 'effective_at' => $date,
+            ], ['rub_ten_thousandths' => $rate, 'nominal' => 1, 'checked_at' => $date]);
+        });
+    }
 
     /**
      * @param  Service  $service
@@ -51,28 +71,39 @@ final class CardWriter
     /**
      * @param  RegisteredService  $service
      * @return object{id:int,provider_id:int,source_id:int,options:string}
+     *
+     * @throws \JsonException
      */
-    public function ensurePlan(array $service, CardData $plan): object
+    public function ensurePlan(array $service, CardData $plan, ?string $checkedOn = null): object
     {
+        $refreshTerms = $checkedOn !== null;
         $key = ['provider_id' => $service['id'], 'slug' => $plan->slug];
         /** @var object{id:int,provider_id:int,source_id:int,options:?string}|null $row */
         $row = DB::table('card_plans')->where($key)->first(['id', 'provider_id', 'source_id', 'options']);
-        if ($row?->options !== null) {
+        if (! $refreshTerms && $row?->options !== null) {
             return $row;
         }
-        $json = json_encode($plan->calculatorOptions($service['name']), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $checked = $plan->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
-        if ($row !== null) {
-            DB::table('card_plans')->where('id', $row->id)->update(['options' => $json]);
-        }
-
-        $sourceId = $row->source_id ?? Source::firstOrCreate(
+        $options = $plan->calculatorOptions($service['name']);
+        $options['sourceDate'] = $checkedOn ?? $plan->sourceDate;
+        $json = json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $checked = $checkedOn ?? $plan->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
+        $sourceId = (! $refreshTerms && $row !== null) ? $row->source_id : Source::firstOrCreate(
             ['url' => $plan->sourceUrl ?? $service['url']],
-            ['name' => 'Условия карты · '.$service['name'].' · '.$plan->name],
+            ['name' => $refreshTerms ? 'Тарифы карт · '.$service['name'] : 'Условия карты · '.$service['name'].' · '.$plan->name],
         )->id;
         $id = $row->id ?? $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
-        if ($row === null) {
-            $this->seedConditions($id, $sourceId, $checked, $plan);
+        if ($row !== null) {
+            $changes = ['options' => $json];
+            if ($refreshTerms) {
+                $changes += [
+                    'source_id' => $sourceId, 'checked_at' => $checked, 'validity_months' => $plan->lifeMonths,
+                    'apple_pay' => $plan->walletSupport, 'google_pay' => $plan->walletSupport,
+                ];
+            }
+            DB::table('card_plans')->where('id', $id)->update($changes);
+        }
+        if ($row === null || $refreshTerms) {
+            $this->writeConditions($id, $sourceId, $checked, $plan);
         }
         $this->seedRate($id, $sourceId, $plan, $checked);
 
@@ -91,7 +122,7 @@ final class CardWriter
         ]);
     }
 
-    private function seedConditions(int $id, int $sourceId, string $checked, CardData $plan): void
+    private function writeConditions(int $id, int $sourceId, string $checked, CardData $plan): void
     {
         $fees = $plan->fees;
         $funding = $plan->funding;
@@ -117,10 +148,10 @@ final class CardWriter
         if ($fees->conversionBps !== null && $fees->conversionFeeUsd !== null) {
             $this->fee($id, $sourceId, 'conversion', 'USD', $minor($fees->conversionFeeUsd), $fees->conversionBps);
         }
-        $this->seedLimits($id, $sourceId, $checked, $plan);
+        $this->writeLimits($id, $sourceId, $checked, $plan);
     }
 
-    private function seedLimits(int $id, int $sourceId, string $checked, CardData $plan): void
+    private function writeLimits(int $id, int $sourceId, string $checked, CardData $plan): void
     {
         $minor = static fn (int|float $value): int => (int) round($value * 100);
         if ($plan->funding->minFundingRub !== null) {
