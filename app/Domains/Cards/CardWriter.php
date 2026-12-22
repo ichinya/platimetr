@@ -9,7 +9,6 @@ use App\Domains\Cards\Data\CardData;
 use App\Domains\Pricing\Currency;
 use App\Domains\Pricing\PriceHistory;
 use App\Models\Source;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
 
@@ -70,7 +69,7 @@ final class CardWriter
 
     /**
      * @param  RegisteredService  $service
-     * @return object{id:int,provider_id:int,source_id:int,options:string}
+     * @return object{id:int,provider_id:int,source_id:int}
      *
      * @throws \JsonException
      */
@@ -83,12 +82,11 @@ final class CardWriter
         if (! $refreshTerms && $row?->options !== null) {
             return $row;
         }
-        $options = $plan->calculatorOptions($service['name']);
-        $options['sourceDate'] = $checkedOn ?? $plan->sourceDate;
+        $options = $plan->options->toArray($service['name'], $checkedOn);
         $json = json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $checked = $checkedOn ?? $plan->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
+        $checked = $checkedOn ?? $plan->options->source->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
         $sourceId = (! $refreshTerms && $row !== null) ? $row->source_id : Source::firstOrCreate(
-            ['url' => $plan->sourceUrl ?? $service['url']],
+            ['url' => $plan->options->source->sourceUrl ?? $service['url']],
             ['name' => $refreshTerms ? 'Тарифы карт · '.$service['name'] : 'Условия карты · '.$service['name'].' · '.$plan->name],
         )->id;
         $id = $row->id ?? $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
@@ -107,7 +105,7 @@ final class CardWriter
         }
         $this->seedRate($id, $sourceId, $plan, $checked);
 
-        return (object) ['id' => $id, 'provider_id' => $service['id'], 'source_id' => $sourceId, 'options' => $json];
+        return (object) ['id' => $id, 'provider_id' => $service['id'], 'source_id' => $sourceId];
     }
 
     private function insertPlan(CardData $plan, int $providerId, int $sourceId, string $json, string $checked): int
@@ -180,14 +178,22 @@ final class CardWriter
         }
     }
 
-    public function estimateFromOfficialRate(int $planId, string $effectiveOn, int $kopecks): void
+    public function estimateFromOfficialRate(int $providerId, int $markupBps): void
     {
-        $date = (Carbon::createFromFormat('!d.m.Y', $effectiveOn) ?? throw new UnexpectedValueException('Некорректная дата.'))->toDateString();
-        /** @var object{source_id:int,checked_at:string}|null $official */
-        $official = DB::table('exchange_rates')->where(['currency' => 'USD', 'kind' => 'official', 'effective_at' => $date])
-            ->latest('id')->first(['source_id', 'checked_at']);
-        if ($official !== null) {
-            $this->usdEstimate($planId, $official->source_id, $date, $kopecks * 100, $official->checked_at);
+        /** @var object{source_id:int,checked_at:string,effective_at:string,rub_ten_thousandths:int}|null $official */
+        $official = DB::table('exchange_rates')
+            ->where(['currency' => 'USD', 'kind' => 'official', 'nominal' => 1])
+            ->where('effective_at', '<=', now('Europe/Moscow')->toDateString())
+            ->latest('effective_at')->latest('id')
+            ->first(['source_id', 'checked_at', 'effective_at', 'rub_ten_thousandths']);
+        if ($official === null) {
+            return;
+        }
+
+        $kopecks = intdiv($official->rub_ten_thousandths * (10_000 + $markupBps) + 999_999, 1_000_000);
+        /** @var int $planId */
+        foreach (DB::table('card_plans')->where('provider_id', $providerId)->where('currency', 'USD')->pluck('id') as $planId) {
+            $this->usdEstimate($planId, $official->source_id, $official->effective_at, $kopecks * 100, $official->checked_at);
         }
     }
 

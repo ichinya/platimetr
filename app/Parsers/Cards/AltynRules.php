@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Cards;
 
+use App\Domains\Cards\Data\AltynRulesData;
 use App\Parsers\Contracts\Parser;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
@@ -36,8 +37,7 @@ final class AltynRules implements Parser
         return self::SOURCE;
     }
 
-    /** @return array<string, array<string, bool|string>> */
-    public function parse(string $snapshot): array
+    public function parse(string $snapshot): AltynRulesData
     {
         $document = HTMLDocument::createFromString($snapshot, LIBXML_NOERROR, 'UTF-8');
         $lines = [];
@@ -73,13 +73,14 @@ final class AltynRules implements Parser
         }
         $allowed = $matches[1][0] !== 'не активируются';
 
-        return [
-            'reissue' => ['paid_unless_included' => true],
-            'limits' => ['issuer_can_change' => true],
-            'exchange' => ['rub_usd_set_by_service' => true],
-            'subscriptions' => ['free_trial' => $allowed, 'zero_authorization' => $allowed],
-            'appendix' => ['fingerprint' => hash('sha256', trim($appendix))],
-        ];
+        return new AltynRulesData(
+            reissuePaidUnlessIncluded: true,
+            issuerCanChangeLimits: true,
+            rubUsdSetByService: true,
+            freeTrial: $allowed,
+            zeroAuthorization: $allowed,
+            appendixFingerprint: hash('sha256', trim($appendix)),
+        );
     }
 
     private function clause(string $text, string $number, string $next): string

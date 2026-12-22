@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Parsers\Contracts;
 
 use App\Domains\Services\Data\PlanData;
+use App\Domains\SnapshotData;
 
 interface LocalParser extends Parser
 {
     public function localSnapshot(): string;
 
-    /** @return array<string,array<string,mixed>>|array<string,PlanData> */
-    public function parseLocal(?string $snapshot, string $origin): array;
+    /** @return SnapshotData<array<string,array<string,mixed>|PlanData>> */
+    public function parseLocal(?string $snapshot, string $origin): SnapshotData;
 }

@@ -6,6 +6,7 @@ namespace App\Domains\Cards;
 
 use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\Cards\Data\CardFeeData;
+use App\Domains\Cards\Data\CardOptionsData;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
@@ -19,14 +20,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class CardCatalog
 {
-    public function __construct(private readonly CardRegistry $registry)
-    {
-    }
+    public function __construct(private readonly CardRegistry $registry) {}
 
     /** @return array<string, array<string, mixed>> */
     public function services(): array
     {
-        return array_map(static fn(CardContract $provider): array => $provider->page(), $this->providers());
+        return array_map(static fn (CardContract $provider): array => $provider->page(), $this->providers());
     }
 
     /** @return array{cardPlans:list<array<string,mixed>>, exchangeRates:array<string,array>, altynCard:?array, altynRate:?array, altynRules:?array,...} */
@@ -61,7 +60,7 @@ final class CardCatalog
 
         $result = [];
         foreach ($providers as $provider) {
-            if (!isset($grouped[$provider->id])) {
+            if (! isset($grouped[$provider->id])) {
                 continue;
             }
 
@@ -112,7 +111,7 @@ final class CardCatalog
             $planLimits = [];
             /** @var object{operation:string,condition_code:string,currency:string,fixed_minor:int,fee_bps:int,minimum_fee_minor:?int} $feeRow */
             foreach ($fees->get($row->id, []) as $feeRow) {
-                $name = $feeRow->condition_code === 'standard' ? $feeRow->operation : $feeRow->operation . '.' . $feeRow->condition_code;
+                $name = $feeRow->condition_code === 'standard' ? $feeRow->operation : $feeRow->operation.'.'.$feeRow->condition_code;
                 $planFees[$name] = new CardFeeData(
                     currency: $feeRow->currency,
                     fixedMinor: $feeRow->fixed_minor,
@@ -122,15 +121,15 @@ final class CardCatalog
             }
             /** @var CardLimit $limit */
             foreach ($limits->get($row->id, []) as $limit) {
-                $planLimits[$limit->operation . '.' . $limit->period] = $limit;
+                $planLimits[$limit->operation.'.'.$limit->period] = $limit;
             }
             /** @var Plan $plan */
-            $plan = (object)[
-                ...(array)$row,
+            $plan = (object) [
+                ...(array) $row,
                 'fees' => $planFees,
                 'limits' => $planLimits,
                 'quote' => $row->quote_id === null ? null : $quotes->get($row->quote_id),
-                'options' => json_decode($row->options ?? '{}', true, flags: JSON_THROW_ON_ERROR),
+                'options' => CardOptionsData::fromJson($row->options),
             ];
             $grouped[$plan->provider_id][] = $plan;
         }
@@ -143,7 +142,7 @@ final class CardCatalog
     {
         $quotes = DB::table('exchange_rates')->where('kind', 'official');
         $date = (clone $quotes)->where('currency', 'USD')->max('effective_at');
-        if (!is_string($date)) {
+        if (! is_string($date)) {
             return [];
         }
 

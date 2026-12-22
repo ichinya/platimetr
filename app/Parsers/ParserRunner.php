@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\Parsers;
 
+use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\ServiceSynchronizer;
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasSourceComparison;
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\Parser;
 use App\Parsers\Support\ParserHistory;
 use App\Parsers\Support\ParserInput;
-use App\Parsers\Support\ParserRecords;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use JsonException;
@@ -23,7 +24,6 @@ final class ParserRunner
 {
     public function __construct(
         private readonly ParserInput $input,
-        private readonly ParserRecords $records,
         private readonly ParserHistory $history,
         private readonly ServiceSynchronizer $services,
     ) {}
@@ -68,7 +68,8 @@ final class ParserRunner
         ];
 
         try {
-            $records = $this->records->prepare($parser, $this->input->read($parser, $origin, $snapshot, $reference, $source));
+            $result = $this->input->read($parser, $origin, $snapshot, $reference, $source);
+            $records = $this->toSnapshot($parser, $result);
             $json = json_encode($records, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
         } catch (Throwable $exception) {
             $error = match (true) {
@@ -97,5 +98,56 @@ final class ParserRunner
         }
 
         return $result;
+    }
+
+    /**
+     * @param  SnapshotData<array<array-key,array<string,mixed>|PlanData>>  $result
+     * @return array<string,array<string,mixed>>
+     */
+    private function toSnapshot(Parser $parser, SnapshotData $result): array
+    {
+        $records = $result->toRecords();
+        if ($records === []) {
+            throw new UnexpectedValueException('Парсер вернул пустой набор данных.');
+        }
+        ksort($records);
+        $prepared = [];
+        foreach ($records as $key => $record) {
+            if ($parser instanceof CatalogParser) {
+                if (! $record instanceof PlanData) {
+                    throw new UnexpectedValueException('Парсер тарифов должен вернуть PlanData.');
+                }
+                $record = $record->toRecord();
+            }
+            if (! is_string($key) || $key === '' || ! is_array($record) || $record === []) {
+                throw new UnexpectedValueException('Результат не соответствует формату записей парсера.');
+            }
+            /** @var array<string,mixed> $record */
+            $prepared[$key] = $this->normalize($record);
+        }
+
+        return $prepared;
+    }
+
+    /**
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, mixed>  $record
+     * @return array<TKey, mixed>
+     */
+    private function normalize(array $record): array
+    {
+        if (! array_is_list($record)) {
+            ksort($record);
+        }
+        foreach ($record as $key => $value) {
+            if (! is_array($value)) {
+                continue;
+            }
+
+            $record[$key] = $this->normalize($value);
+        }
+
+        return $record;
     }
 }

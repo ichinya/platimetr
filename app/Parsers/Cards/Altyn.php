@@ -4,15 +4,20 @@ declare(strict_types=1);
 
 namespace App\Parsers\Cards;
 
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Contracts\HasSourceComparison;
+use App\Parsers\Support\ParserResultData;
 use App\Parsers\Support\SourceDownloader;
 use Dom\Element;
 use Dom\HTMLDocument;
 use JsonException;
 use UnexpectedValueException;
 
-/** @implements HasPricingReference<array<string,mixed>,array<string,mixed>> */
+/**
+ * @implements HasPricingReference<array<string,mixed>,array<string,mixed>>
+ * @implements HasSourceComparison<array<string,mixed>>
+ */
 final class Altyn implements HasPricingReference, HasSourceComparison
 {
     public const string KEY = 'altyn.card-terms';
@@ -64,18 +69,18 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         ];
     }
 
-    /** @return array<string, array<string, int|string|null>> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, array<string, int|string|null>>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $document = HTMLDocument::createFromString($snapshot, LIBXML_NOERROR, 'UTF-8');
         [$price, $answers] = self::readSchema($document, [
             'Какие лимиты по карте?', 'По какому курсу списываются деньги?', 'Это безопасно?',
         ]);
-        if (!preg_match('/^\d{1,7}(?:\.\d{1,2})?$/D', $price)) {
+        if (! preg_match('/^\d{1,7}(?:\.\d{1,2})?$/D', $price)) {
             throw new UnexpectedValueException('Не найдена цена выпуска карты Алтын в данных Product.');
         }
         $conversion = $answers['По какому курсу списываются деньги?'] ?? '';
-        if (!str_contains($conversion, 'в рублях') || !str_contains($conversion, 'в момент оплаты')) {
+        if (! str_contains($conversion, 'в рублях') || ! str_contains($conversion, 'в момент оплаты')) {
             throw new UnexpectedValueException('Изменились условия списания с рублёвого баланса Алтына.');
         }
 
@@ -88,22 +93,23 @@ final class Altyn implements HasPricingReference, HasSourceComparison
             $records['wallet_bank'] = ['name' => $bank[1], 'license' => $bank[2], 'country' => 'Абхазия'];
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     /**
-     * @param array<string,array<string,mixed>> $records
-     * @return array<string,array<string,mixed>>
+     * @param  SnapshotData<array<string,array<string,mixed>>>  $result
+     * @return ParserResultData<array<string,array<string,mixed>>>
      */
-    public function applyReference(array $records, string $reference): array
+    public function applyReference(SnapshotData $result, string $reference): ParserResultData
     {
+        $records = $result->toRecords();
         $document = HTMLDocument::createFromString($reference, LIBXML_NOERROR, 'UTF-8');
         $card = self::faqRows($document, 'q-usd-card-answer');
         $fees = self::faqRows($document, 'q-fees-answer');
         [$maintenance, $purchase] = self::verifyFees($card, $fees, $records['issue']['kopecks']);
 
         $country = $card['Страна выпуска'] ?? '';
-        if (!preg_match('/^\p{L}[\p{L} -]{1,60}$/uD', $country)) {
+        if (! preg_match('/^\p{L}[\p{L} -]{1,60}$/uD', $country)) {
             throw new UnexpectedValueException('Не определена страна выпуска карты Алтын.');
         }
         $conversion = self::faqAnswer($document, 'conversion');
@@ -123,23 +129,24 @@ final class Altyn implements HasPricingReference, HasSourceComparison
             $details['issuer'] = $card['Банк-эмитент'];
         }
 
-        return $records + [
-                'card' => ['country' => $country, 'currency' => 'USD', 'balance_currency' => 'RUB'] + $details,
-                'maintenance' => ['kopecks' => $maintenance],
-                'purchase' => ['bps' => $purchase],
-            ] + self::walletFees($fees, $document);
+        return new ParserResultData($records + [
+            'card' => ['country' => $country, 'currency' => 'USD', 'balance_currency' => 'RUB'] + $details,
+            'maintenance' => ['kopecks' => $maintenance],
+            'purchase' => ['bps' => $purchase],
+        ] + self::walletFees($fees, $document));
     }
 
-    public function compareSources(array $records, SourceDownloader $downloader): array
+    public function compareSources(SnapshotData $result, SourceDownloader $downloader): ParserResultData
     {
+        $records = $result->toRecords();
         try {
             $mirror = $this->parse($downloader->download(self::SECONDARY_SOURCE, self::ACCEPT));
             $mirror = $this->applyReference($mirror, $downloader->download(self::SECONDARY_REFERENCE, self::REFERENCE_ACCEPT));
         } catch (UnexpectedValueException|JsonException $exception) {
-            throw new UnexpectedValueException('Не удалось сверить карту и FAQ на altyn.in. ' . $exception->getMessage(), previous: $exception);
+            throw new UnexpectedValueException('Не удалось сверить карту и FAQ на altyn.in. '.$exception->getMessage(), previous: $exception);
         }
 
-        self::verifyMirror($records, $mirror);
+        self::verifyMirror($records, $mirror->records);
 
         $records['comparison'] = ['domains_agree' => true];
         try {
@@ -150,11 +157,11 @@ final class Altyn implements HasPricingReference, HasSourceComparison
             $records['article_limits'] = ['verified' => false];
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     /**
-     * @param list<string> $questions
+     * @param  list<string>  $questions
      * @return array{string,array<string,string>}
      */
     private static function readSchema(HTMLDocument $document, array $questions): array
@@ -162,7 +169,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         $offer = null;
         $answers = [];
         foreach ($document->querySelectorAll('script[type="application/ld+json"]') as $script) {
-            $data = json_decode((string)$script->textContent, true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode((string) $script->textContent, true, flags: JSON_THROW_ON_ERROR);
             $type = $data['@type'] ?? null;
             if ($type === 'Product' && in_array($data['url'] ?? null, [self::SOURCE, self::SECONDARY_SOURCE], true)) {
                 if ($offer !== null || ($data['offers']['priceCurrency'] ?? null) !== 'RUB') {
@@ -176,12 +183,12 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         }
         $price = $offer['price'] ?? null;
 
-        return [is_string($price) || is_int($price) ? (string)$price : '', $answers];
+        return [is_string($price) || is_int($price) ? (string) $price : '', $answers];
     }
 
     private static function faqAnswer(HTMLDocument $document, string $key): string
     {
-        return self::text($document->querySelector('#q-' . $key . '-answer')?->textContent);
+        return self::text($document->querySelector('#q-'.$key.'-answer')?->textContent);
     }
 
     /** @return array<string, string> */
@@ -189,7 +196,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     {
         $rows = [];
         /** @var Element $row */
-        foreach ($document->querySelectorAll('#' . $section . ' table tr') as $row) {
+        foreach ($document->querySelectorAll('#'.$section.' table tr') as $row) {
             $label = self::text($row->querySelector('th')?->textContent);
             $value = self::text($row->querySelector('td')?->textContent);
             if ($label === '' || $value === '' || isset($rows[$label])) {
@@ -203,23 +210,23 @@ final class Altyn implements HasPricingReference, HasSourceComparison
 
     private static function text(?string $value): string
     {
-        return trim(preg_replace('/[\s\p{Z}]+/u', ' ', (string)$value));
+        return trim(preg_replace('/[\s\p{Z}]+/u', ' ', (string) $value));
     }
 
     /**
-     * @param array<array-key,mixed> $questions
-     * @param list<string> $wanted
-     * @param array<string,string> $answers
+     * @param  array<array-key,mixed>  $questions
+     * @param  list<string>  $wanted
+     * @param  array<string,string>  $answers
      * @return array<string,string>
      */
     private static function collectAnswers(array $questions, array $wanted, array $answers): array
     {
         foreach ($questions as $question) {
             $name = $question['name'] ?? null;
-            if (!in_array($name, $wanted, true)) {
+            if (! in_array($name, $wanted, true)) {
                 continue;
             }
-            if (isset($answers[$name]) || !is_string($question['acceptedAnswer']['text'] ?? null)) {
+            if (isset($answers[$name]) || ! is_string($question['acceptedAnswer']['text'] ?? null)) {
                 throw new UnexpectedValueException('Неоднозначный ответ на странице карты Алтына.');
             }
             $answers[$name] = self::text($question['acceptedAnswer']['text']);
@@ -249,8 +256,8 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     }
 
     /**
-     * @param array<string,string> $card
-     * @param array<string,string> $fees
+     * @param  array<string,string>  $card
+     * @param  array<string,string>  $fees
      * @return array{int,int}
      */
     private static function verifyFees(array $card, array $fees, mixed $expected): array
@@ -270,7 +277,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     }
 
     /**
-     * @param array<string,string> $fees
+     * @param  array<string,string>  $fees
      * @return array<string,array<string,mixed>>
      */
     private static function walletFees(array $fees, HTMLDocument $document): array
@@ -331,7 +338,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
         if (preg_match('/выберите способ: ([^.]+)\./u', $text, $options)) {
             $names = ['переводом из банка по СБП' => 'СБП', 'по банковским реквизитам' => 'Банковские реквизиты', 'в стейблкоинах' => 'Стейблкоины'];
             foreach (preg_split('/, | или | и /u', $options[1]) as $method) {
-                if (!isset($names[$method])) {
+                if (! isset($names[$method])) {
                     continue;
                 }
 
@@ -350,12 +357,12 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     {
         $document = HTMLDocument::createFromString($article, LIBXML_NOERROR, 'UTF-8');
         $body = self::text($document->body?->textContent);
-        if (!str_contains($body, 'у пластиковой карты такие же, как у виртуальной')) {
+        if (! str_contains($body, 'у пластиковой карты такие же, как у виртуальной')) {
             throw new UnexpectedValueException('В статье не подтверждено совпадение лимитов виртуальной и пластиковой карт.');
         }
         $question = 'Какой лимит у пластиковой карты Алтына?';
         [, $answers] = self::readSchema($document, [$question]);
-        if (!isset($answers[$question])) {
+        if (! isset($answers[$question])) {
             throw new UnexpectedValueException('Не найдены лимиты в статье Алтына.');
         }
 
@@ -363,8 +370,8 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     }
 
     /**
-     * @param array<string,array<string,mixed>> $records
-     * @param array<string,array<string,mixed>> $mirror
+     * @param  array<string,array<string,mixed>>  $records
+     * @param  array<string,array<string,mixed>>  $mirror
      */
     private static function verifyMirror(array $records, array $mirror): void
     {
@@ -376,7 +383,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
                 $first = $primary[$field] ?? null;
                 $second = $secondary[$field] ?? null;
                 if ($first !== $second) {
-                    $label = match ($group . '.' . $field) {
+                    $label = match ($group.'.'.$field) {
                         'issue.kopecks' => 'Выпуск',
                         'maintenance.kopecks' => 'Обслуживание',
                         'purchase.bps' => 'Покупка',
@@ -392,14 +399,14 @@ final class Altyn implements HasPricingReference, HasSourceComparison
                         'rub_card.network' => 'Платёжная система карты RUB',
                         'verification.required' => 'Обязательная верификация',
                         'verification.methods' => 'Способы подтверждения личности',
-                        default => $group . '.' . $field,
+                        default => $group.'.'.$field,
                     };
-                    $differences[] = $label . ' — ' . self::displayDifference($field, $first) . ' / ' . self::displayDifference($field, $second);
+                    $differences[] = $label.' — '.self::displayDifference($field, $first).' / '.self::displayDifference($field, $second);
                 }
             }
         }
         if ($differences !== []) {
-            throw new UnexpectedValueException('Расхождение условий altyn.one / altyn.in. ' . implode('. ', $differences) . '. Новые условия не опубликованы.');
+            throw new UnexpectedValueException('Расхождение условий altyn.one / altyn.in. '.implode('. ', $differences).'. Новые условия не опубликованы.');
         }
     }
 
@@ -409,37 +416,37 @@ final class Altyn implements HasPricingReference, HasSourceComparison
             return $field === 'per_day_usd' ? 'без ограничений' : 'нет данных';
         }
 
-        if (!is_int($value) && !is_float($value)) {
+        if (! is_int($value) && ! is_float($value)) {
             return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }
 
         return match ($field) {
-            'kopecks' => number_format($value / 100, 2, ',', ' ') . ' ₽',
-            'bps', 'min_bps', 'max_bps', 'average_min_bps', 'average_max_bps' => number_format($value / 100, 2, ',', ' ') . '%',
-            'per_payment_usd', 'per_day_usd' => number_format($value, 0, ',', ' ') . ' USD',
+            'kopecks' => number_format($value / 100, 2, ',', ' ').' ₽',
+            'bps', 'min_bps', 'max_bps', 'average_min_bps', 'average_max_bps' => number_format($value / 100, 2, ',', ' ').'%',
+            'per_payment_usd', 'per_day_usd' => number_format($value, 0, ',', ' ').' USD',
             default => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         };
     }
 
     private static function wholeUsd(string $value): int
     {
-        if (!preg_match('/^(?:\d{1,9}|\d{1,3}(?: \d{3}){1,2})$/D', $value)) {
+        if (! preg_match('/^(?:\d{1,9}|\d{1,3}(?: \d{3}){1,2})$/D', $value)) {
             throw new UnexpectedValueException('Неоднозначный лимит карты Алтын.');
         }
 
-        return (int)str_replace(' ', '', $value);
+        return (int) str_replace(' ', '', $value);
     }
 
     private static function hundredths(string $value): int
     {
         [$integer, $fraction] = array_pad(explode('.', str_replace([' ', ','], ['', '.'], $value)), 2, '');
 
-        return (int)$integer * 100 + (int)str_pad($fraction, 2, '0');
+        return (int) $integer * 100 + (int) str_pad($fraction, 2, '0');
     }
 
     private static function rubles(string $value, string $suffix = ''): int
     {
-        if (!preg_match('/^((?:\d{1,7}|\d{1,3}(?: \d{3}){1,2})(?:[.,]\d{1,2})?) ?₽' . preg_quote($suffix, '/') . '$/uD', $value, $matches)) {
+        if (! preg_match('/^((?:\d{1,7}|\d{1,3}(?: \d{3}){1,2})(?:[.,]\d{1,2})?) ?₽'.preg_quote($suffix, '/').'$/uD', $value, $matches)) {
             throw new UnexpectedValueException('Не распознана цена выпуска или обслуживания карты Алтын.');
         }
 
@@ -448,7 +455,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
 
     private static function percent(string $value, string $suffix = ''): int
     {
-        if (!preg_match('/^(\d{1,3}(?:[.,]\d{1,2})?) ?%' . preg_quote($suffix, '/') . '$/uD', $value, $matches)
+        if (! preg_match('/^(\d{1,3}(?:[.,]\d{1,2})?) ?%'.preg_quote($suffix, '/').'$/uD', $value, $matches)
             || self::hundredths($matches[1]) > 10_000) {
             throw new UnexpectedValueException('Не распознана комиссия из FAQ Алтына.');
         }
@@ -459,7 +466,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     /** @return array{min_bps: int, max_bps: int} */
     private static function percentRange(string $text, string $prefix): array
     {
-        if (!preg_match('/' . $prefix . ' (\d{1,2}(?:[.,]\d{1,2})?) ?[–—-] ?(\d{1,2}(?:[.,]\d{1,2})?) ?%/u', $text, $matches)
+        if (! preg_match('/'.$prefix.' (\d{1,2}(?:[.,]\d{1,2})?) ?[–—-] ?(\d{1,2}(?:[.,]\d{1,2})?) ?%/u', $text, $matches)
             || self::hundredths($matches[1]) > self::hundredths($matches[2])) {
             throw new UnexpectedValueException('Не распознана надбавка Алтына для третьей валюты.');
         }

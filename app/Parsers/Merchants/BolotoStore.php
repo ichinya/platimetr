@@ -6,6 +6,7 @@ namespace App\Parsers\Merchants;
 
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\MerchantParser;
+use App\Parsers\Support\ParserResultData;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -91,7 +92,8 @@ final class BolotoStore implements LocalParser, MerchantParser
         return in_array($origin, ['admin', 'schedule'], true);
     }
 
-    public function parseLocal(?string $snapshot, string $origin): array
+    /** @return ParserResultData<array<string,array{category:string,title:string,priceKop:?int,stock:int}>> */
+    public function parseLocal(?string $snapshot, string $origin): ParserResultData
     {
         if ($origin !== 'admin') {
             $snapshot ??= $this->localSnapshot();
@@ -100,12 +102,12 @@ final class BolotoStore implements LocalParser, MerchantParser
             throw new UnexpectedValueException('Укажите локальный JSON кнопок до 256 КБ. Подключение Telegram отключено.');
         }
 
-        $records = $this->parse($snapshot);
-        if ($this->shouldSync($origin, null) && array_diff(array_keys(self::BUTTONS), array_column($records, 'category')) !== []) {
+        $result = $this->parse($snapshot);
+        if ($this->shouldSync($origin, null) && array_diff(array_keys(self::BUTTONS), array_column($result->records, 'category')) !== []) {
             throw new UnexpectedValueException('Для публикации нужны все категории. Текущая витрина сохранена.');
         }
 
-        return $records;
+        return $result;
     }
 
     public function key(): string
@@ -128,8 +130,8 @@ final class BolotoStore implements LocalParser, MerchantParser
         return 'https://t.me/BolotoStore_bot';
     }
 
-    /** @return array<string, array{category: string, title: string, priceKop: ?int, stock: int}> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, array{category: string, title: string, priceKop: ?int, stock: int}>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $categories = BolotoSnapshot::categories($snapshot, array_keys(self::BUTTONS));
         $records = [];
@@ -155,7 +157,7 @@ final class BolotoStore implements LocalParser, MerchantParser
             }
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     /** @return array{date: string, items: list<array{category: string, title: string, priceKop: ?int, stock: int}>} */
@@ -167,7 +169,7 @@ final class BolotoStore implements LocalParser, MerchantParser
         /** @var array<string,array{category:string,title:string,priceKop:?int,stock:int}> $items */
         $items = $run
             ? json_decode($run->snapshot, true, flags: JSON_THROW_ON_ERROR)
-            : $this->parse($this->localSnapshot());
+            : $this->parse($this->localSnapshot())->records;
         $date = $run?->origin === 'admin'
             ? Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y')
             : Carbon::createFromFormat('!Y-m-d', self::VERIFIED_ON)?->format('d.m.Y');

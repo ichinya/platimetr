@@ -9,6 +9,8 @@ use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Data\CardData;
 use App\Domains\Cards\Data\CardFeesData;
 use App\Domains\Cards\Data\CardFundingData;
+use App\Domains\Cards\Data\CardOptionsData;
+use App\Domains\Cards\Data\CardSourceData;
 use App\Domains\Cards\Data\CardUpdateData;
 
 class OrbitPay extends CardProvider
@@ -38,9 +40,10 @@ class OrbitPay extends CardProvider
                 rate: 91.25,
                 rateDate: '2026-12-01',
             ),
-            options: [
-                'sourceDate' => '2026-12-01',
-            ],
+            options: new CardOptionsData(
+                source: new CardSourceData(sourceDate: '2026-12-01'),
+
+            ),
         ));
         if ($update->tariffs !== null) {
             /** @var array{issue:array{kopecks:int}} $terms */

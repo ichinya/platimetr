@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Contracts;
 
 use App\Domains\Services\Data\PlanData;
+use App\Domains\SnapshotData;
 
 interface Parser
 {
@@ -20,9 +21,9 @@ interface Parser
     public function sourceUrl(): string;
 
     /**
-     * Return normalized records indexed by stable keys. Exclude timestamps and request metadata.
+     * Return provider data without timestamps or request metadata. Use stable keys when serializing records.
      *
-     * @return array<string, array<string, mixed>>|array<string,PlanData>
+     * @return SnapshotData<array<string,array<string,mixed>|PlanData>>
      */
-    public function parse(string $snapshot): array;
+    public function parse(string $snapshot): SnapshotData;
 }

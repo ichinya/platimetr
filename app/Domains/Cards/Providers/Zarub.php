@@ -8,6 +8,11 @@ use App\Domains\Cards\CardProvider;
 use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Contracts\CardContract;
 use App\Domains\Cards\Data\CardData;
+use App\Domains\Cards\Data\CardFeesData;
+use App\Domains\Cards\Data\CardFundingData;
+use App\Domains\Cards\Data\CardOptionsData;
+use App\Domains\Cards\Data\CardSourceData;
+use App\Domains\Cards\Data\CardTopUpData;
 use App\Domains\Cards\Data\CardUpdateData;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +26,8 @@ use UnexpectedValueException;
  *     blocked_mcc: list<array{code:string,name:string}>
  * }
  * @phpstan-type Terms array{
- *     issue: array{cents:int}, maintenance: array{cents:int}, first_topup: array{cents:int},
+ *     cards?:array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int}>,
+ *     issue?:array{cents:int}, maintenance?:array{cents:int}, first_topup?:array{cents:int},
  *     purchase: array{cents:int}, transfer: array{bps:int},
  *     sbp: array{bps:int,minimum:int}, crypto: array{bps:int,minimum:int},
  *     rate: array{rub_ten_thousandths:int}, restrictions: Restrictions,
@@ -32,13 +38,21 @@ final class Zarub extends CardProvider
 {
     private const string TARIFFS_URL = 'https://zarub.io/tariffs';
 
+    private const string DESCRIPTION = 'Сначала пополните счёт Zarub, затем переведите деньги на выбранную карту.';
+
+    private const array CARDS = [
+        'virtual' => 'Виртуальная Visa',
+        'apple-pay' => 'Apple Pay / G Pay',
+        'physical' => 'Физическая',
+    ];
+
     public static function service(): array
     {
         return [
             'name' => 'Zarub',
             'url' => self::TARIFFS_URL,
             'profile' => [
-                'description' => 'Виртуальная Visa для оплаты в интернете. Сначала пополняется счёт сервиса, затем деньги переводятся на карту.',
+                'description' => self::DESCRIPTION,
                 'billing' => 'Публичного адреса для этой карты нет. Уточните реквизиты конкретной карты в кабинете или у поддержки Zarub.',
                 'bank' => 'Карту выпускает банк-партнёр. Страна выпуска, название и адрес банка зависят от программы и требуют уточнения в Zarub.',
                 'sources' => [
@@ -60,56 +74,88 @@ final class Zarub extends CardProvider
         $terms = $snapshot['terms'];
         $date = $snapshot['checked_on'];
         $checked = (Carbon::createFromFormat('!d.m.Y', $date) ?? throw new UnexpectedValueException('Некорректная дата.'))->toDateString();
-        $plan = $writer->ensurePlan($service, new CardData(
-            slug: self::slug(),
-            name: 'Виртуальная Visa',
-            network: 'Visa',
-            walletSupport: false,
-            options: [
-                'sourceDate' => $checked,
-                'color' => '#2866e7',
-                'fieldStepKop' => 100,
-                'bankFeeStepKop' => 100,
-                'notes' => [
-                    'Сумму пополнения и комиссию СБП округляем вверх до рубля. Правило провайдера не подтверждено.',
-                    'Срок действия карты не подтверждён. Выпуск оплачивается со счёта.',
-                ],
-            ],
-        ));
-        foreach (['issue', 'maintenance', 'purchase'] as $operation) {
-            $writer->fee($plan->id, $plan->source_id, $operation, 'USD', $terms[$operation]['cents']);
+        $cards = $terms['cards'] ?? null;
+        if ($cards === null && isset($terms['issue'], $terms['maintenance'], $terms['first_topup'])) {
+            $cards = ['virtual' => [
+                'issue_cents' => $terms['issue']['cents'],
+                'maintenance_cents' => $terms['maintenance']['cents'],
+                'minimum_cents' => $terms['first_topup']['cents'],
+            ]];
         }
-        $writer->fee($plan->id, $plan->source_id, 'transfer', 'USD', bps: $terms['transfer']['bps']);
-        $writer->fee($plan->id, $plan->source_id, 'topup', 'RUB', bps: $terms['sbp']['bps'], minimum: $terms['sbp']['minimum']);
-        $writer->fee($plan->id, $plan->source_id, 'topup', 'USD', bps: $terms['crypto']['bps'], condition: 'crypto', minimum: $terms['crypto']['minimum']);
-        $writer->limit($plan->id, $plan->source_id, $checked, 'transfer', 'operation', 'USD', $terms['first_topup']['cents'], null);
+        if (! isset($cards['virtual'])) {
+            throw new UnexpectedValueException('В данных Zarub нет условий виртуальной карты.');
+        }
 
-        $writer->usdEstimate($plan->id, $plan->source_id, $checked, $terms['rate']['rub_ten_thousandths'], $checked);
+        $options = self::options($snapshot['source_url'], $date);
+        foreach (self::CARDS as $id => $name) {
+            if (! isset($cards[$id])) {
+                continue;
+            }
 
-        /** @var array{notes?:list<string>,...<string,mixed>} $options */
-        $options = json_decode($plan->options, true, flags: JSON_THROW_ON_ERROR);
-        $options = [
-                'sourceDate' => $checked, 'dateLabel' => $date, 'sourceLabel' => 'Тарифы и калькулятор Zarub',
-                'rateIsEstimated' => true, 'rateLabel' => 'примерный курс на ' . $date,
-                'minTransferBasis' => 'net',
-                'notes' => array_values(array_diff($options['notes'] ?? [], [
-                    'Минимум первого перевода учитываем и при повторном пополнении. Это допущение.',
-                ])),
-            ] + $options;
-        DB::table('card_providers')->where('id', $plan->provider_id)->update([
+            $card = $cards[$id];
+            $plan = $writer->ensurePlan($service, new CardData(
+                slug: $id === 'virtual' ? self::slug() : self::slug().'-'.$id,
+                name: $name,
+                network: $id === 'virtual' ? 'Visa' : null,
+                walletSupport: match ($id) {
+                    'virtual' => false,
+                    'apple-pay' => true,
+                    default => null,
+                },
+                fees: new CardFeesData(
+                    issueUsd: $card['issue_cents'] / 100,
+                    purchaseFeeUsd: $terms['purchase']['cents'] / 100,
+                    monthlyUsd: $card['maintenance_cents'] === null ? null : $card['maintenance_cents'] / 100,
+                ),
+                funding: new CardFundingData(
+                    topupPercent: $terms['sbp']['bps'] / 100,
+                    minBankFeeRub: $terms['sbp']['minimum'] / 100,
+                    transferPercent: $terms['transfer']['bps'] / 100,
+                    minTransferUsd: $card['minimum_cents'] / 100,
+                ),
+                options: $options,
+            ), $checked);
+            $writer->fee($plan->id, $plan->source_id, 'topup', 'USD', bps: $terms['crypto']['bps'], condition: 'crypto', minimum: $terms['crypto']['minimum']);
+            $writer->usdEstimate($plan->id, $plan->source_id, $checked, $terms['rate']['rub_ten_thousandths'], $checked);
+            if ($id === 'virtual') {
+                DB::table('card_plans')->where('id', $plan->id)->update([
+                    'rules' => json_encode($terms['virtual_rules'] ?? null, JSON_THROW_ON_ERROR),
+                ]);
+            }
+        }
+        DB::table('card_providers')->where('id', $service['id'])->update([
             'profile->card_restrictions' => $terms['restrictions'],
         ]);
-        DB::table('card_plans')->where('id', $plan->id)->update([
-            'checked_at' => $checked, 'options' => json_encode($options, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            'rules' => json_encode($terms['virtual_rules'] ?? null, JSON_THROW_ON_ERROR),
-        ]);
+    }
+
+    private static function options(string $sourceUrl, string $date): CardOptionsData
+    {
+        return new CardOptionsData(
+            color: '#2866e7',
+            source: new CardSourceData(
+                sourceUrl: $sourceUrl,
+                sourceLabel: 'Тарифы и калькулятор Zarub',
+                dateLabel: $date,
+                rateLabel: 'примерный курс на '.$date,
+                rateIsEstimated: true,
+            ),
+            topUp: new CardTopUpData(
+                fieldStepKop: 100,
+                bankFeeStepKop: 100,
+                minTransferBasis: 'net',
+            ),
+            notes: [
+                'Сумму пополнения и комиссию СБП округляем вверх до рубля. Правило провайдера не подтверждено.',
+                'Срок действия карты не подтверждён. Выпуск оплачивается со счёта.',
+            ],
+        );
     }
 
     /** @param Plan $plan */
     protected function calculatorPlan(object $plan): array
     {
         $data = parent::calculatorPlan($plan);
-        if ($plan->slug === 'zarub') {
+        if ($plan->slug === self::slug()) {
             $data['estimatedTaxRegion'] = 'SG';
         }
 
@@ -119,19 +165,27 @@ final class Zarub extends CardProvider
     public function page(): array
     {
         $page = parent::page();
-        $page['virtual_rules'] = json_decode($this->plans[0]->rules ?? 'null', true, flags: JSON_THROW_ON_ERROR);
+        $page['description'] = self::DESCRIPTION;
+        foreach ($this->plans as $plan) {
+            if ($plan->slug !== self::slug()) {
+                continue;
+            }
+
+            $page['virtual_rules'] = json_decode($plan->rules ?? 'null', true, flags: JSON_THROW_ON_ERROR);
+            break;
+        }
         /** @var array<string,string> $sources */
         $sources = $page['sources'];
         $page['sources'] = $sources + [
-                'Виртуальная карта Zarub' => 'https://zarub.io/virtualnaya-karta/',
-                'Ограничения по странам и MCC' => self::TARIFFS_URL . '#card-restrictions',
-            ];
-        $options = $this->plans[0]->options;
-        if (($options['rateIsEstimated'] ?? false) && is_string($options['dateLabel'] ?? null)) {
-            $page['checked'] = 'Автопроверка · ' . $options['dateLabel'];
+            'Виртуальная карта Zarub' => 'https://zarub.io/virtualnaya-karta/',
+            'Ограничения по странам и MCC' => self::TARIFFS_URL.'#card-restrictions',
+        ];
+        $options = $this->plans[0]->options->source;
+        if ($options->rateIsEstimated && $options->dateLabel !== null) {
+            $page['checked'] = 'Автопроверка · '.$options->dateLabel;
             $page['source_note'] = 'Цену выпуска, обслуживание, комиссии и курс проверяем по тарифам и калькулятору Zarub.';
             $page['rate_heading'] = 'Примерный курс';
-            $page['rate_label'] = 'Калькулятор Zarub · ' . $options['dateLabel'];
+            $page['rate_label'] = 'Калькулятор Zarub · '.$options->dateLabel;
             $page['rate_note'] = 'Курс при пополнении может отличаться. Комиссия СБП добавляется к сумме в рублях. Минимум пополнения карты считаем по сумме, которая поступит на карту после удержания комиссии за перевод.';
             $page['wallet_note'] = 'Для Apple Pay и Google Pay у Zarub есть отдельная карта.';
         }
@@ -139,26 +193,34 @@ final class Zarub extends CardProvider
         return $page;
     }
 
-    /**
-     * @param Plan $plan
-     */
+    /** @param Plan $plan */
+    protected function tariff(object $plan): array
+    {
+        $tariff = parent::tariff($plan);
+        $minimum = $plan->limits['transfer.operation']->minimum_minor ?? null;
+        $tariff['rows']['Минимальное пополнение карты'] = $minimum !== null ? $this->number($minimum / 100).' $' : 'Уточняется';
+        if ($plan->slug === self::slug()) {
+            $tariff['rows']['Регион для оценки налога'] = 'Сингапур · по данным одной оплаты. Проверьте налог в счёте сервиса.';
+        }
+
+        return $tariff;
+    }
+
+    /** @param Plan $plan */
     protected function paymentDetails(object $plan): array
     {
         $topup = $plan->fees['topup'] ?? null;
         $crypto = $plan->fees['topup.crypto'] ?? null;
         $topupMinimum = $topup?->minimumAmount();
-        $minimum = $plan->limits['transfer.operation']->minimum_minor ?? null;
 
         $details = [
-            'Пополнение по СБП' => $this->charge($topup) . ($topupMinimum ? ', минимум ' . $this->number($topupMinimum) . ' ₽' : ''),
+            'Пополнение по СБП' => $this->charge($topup).($topupMinimum ? ', минимум '.$this->number($topupMinimum).' ₽' : ''),
             'Зачисление на карту' => $this->charge($plan->fees['transfer'] ?? null),
-            'Минимальное пополнение карты' => $minimum !== null ? $this->number($minimum / 100) . ' $' : 'Уточняется',
-            'Регион для оценки налога' => 'Сингапур · по данным одной оплаты. Проверьте налог в счёте сервиса.',
         ];
         if ($crypto !== null) {
             $cryptoMinimum = $crypto->minimumAmount();
-            $details['Пополнение в USDT, TRX или GRAM'] = 'от ' . $this->charge($crypto)
-                . ($cryptoMinimum ? ', минимум ' . $this->number($cryptoMinimum) . ' $' : '');
+            $details['Пополнение в USDT, TRX или GRAM'] = 'от '.$this->charge($crypto)
+                .($cryptoMinimum ? ', минимум '.$this->number($cryptoMinimum).' $' : '');
         }
 
         return $details;

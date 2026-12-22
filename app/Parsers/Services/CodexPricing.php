@@ -6,8 +6,10 @@ namespace App\Parsers\Services;
 
 use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\Data\PlanPriceData;
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasPricingReference;
+use App\Parsers\Support\ParserResultData;
 use UnexpectedValueException;
 
 /** @implements HasPricingReference<array<string,mixed>,PlanData> */
@@ -70,18 +72,19 @@ final class CodexPricing implements CatalogParser, HasPricingReference
         };
     }
 
-    /** @return array<string, array{amount_minor: int, currency: string, is_minimum: bool}> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, array{amount_minor: int, currency: string, is_minimum: bool}>> */
+    public function parse(string $snapshot): ParserResultData
     {
-        return CodexPage::parse($snapshot);
+        return new ParserResultData(CodexPage::parse($snapshot));
     }
 
     /**
-     * @param  array<string, array<string, mixed>>  $records
-     * @return array<string, PlanData>
+     * @param  SnapshotData<array<string, array<string, mixed>>>  $result
+     * @return ParserResultData<array<string, PlanData>>
      */
-    public function applyReference(array $records, string $reference): array
+    public function applyReference(SnapshotData $result, string $reference): ParserResultData
     {
+        $records = $result->toRecords();
         preg_match_all('~<PricingCard\b([^>]*)>(.*?)</PricingCard>~s', $reference, $cards, PREG_SET_ORDER);
         $variants = [];
         $seen = [];
@@ -121,6 +124,6 @@ final class CodexPricing implements CatalogParser, HasPricingReference
 
         ksort($variants);
 
-        return $variants;
+        return new ParserResultData($variants);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Rates;
 
 use App\Parsers\Contracts\Parser;
+use App\Parsers\Support\ParserResultData;
 use DateTimeImmutable;
 use SimpleXMLElement;
 use UnexpectedValueException;
@@ -42,8 +43,8 @@ final class CbrUsdRate implements Parser
         return self::SOURCE.'?date_req='.now('Europe/Moscow')->format('d/m/Y');
     }
 
-    /** @return array<string, array{effective_on: string, nominal: int, rub_ten_thousandths: int}> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, array{effective_on: string, nominal: int, rub_ten_thousandths: int}>> */
+    public function parse(string $snapshot): ParserResultData
     {
         if (stripos($snapshot, '<!DOCTYPE') !== false) {
             throw new UnexpectedValueException('Неожиданный тип документа в ответе Банка России.');
@@ -77,6 +78,6 @@ final class CbrUsdRate implements Parser
             throw new UnexpectedValueException('Не найден курс доллара США.');
         }
 
-        return $rates;
+        return new ParserResultData($rates);
     }
 }

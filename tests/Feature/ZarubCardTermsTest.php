@@ -26,7 +26,7 @@ class ZarubCardTermsTest extends ParserTestCase
     }
 
     #[Test]
-    public function test_only_a_complete_online_check_creates_the_first_plan_and_its_price_history(): void
+    public function test_only_a_complete_online_check_creates_the_three_plans_and_their_price_history(): void
     {
         $cards = app(CardSynchronizer::class);
         $cards->sync();
@@ -36,7 +36,7 @@ class ZarubCardTermsTest extends ParserTestCase
         Http::assertNothingSent();
 
         $html = $this->fixture('zarub-tariffs.html');
-        $updated = str_replace(['19<!--', '0,35 $'], ['23<!--', '0,45 $'], $html);
+        $updated = str_replace(['19<!--', '"price":19', '0,35 $'], ['23<!--', '"price":23', '0,45 $'], $html);
         $virtual = $this->fixture('zarub-virtual.html');
         $loading = '<meta name="robots" content="noindex, noarchive"><body><div class="gorizontal-vertikal"><img></div></body>';
         Http::fakeSequence(Zarub::SOURCE)->push($loading)->push($html)->push($updated)->push($updated);
@@ -53,10 +53,11 @@ class ZarubCardTermsTest extends ParserTestCase
         Assert::false(collect($this->page('/find')->assertOk()->cardPlans())->contains('id', 'zarub'));
 
         Assert::same($runner->check($parser, 'cli')['status'], 'baseline');
-        $planId = DB::table('card_plans')->where('provider_id', $providerId)->soleValue('id');
+        $planId = DB::table('card_plans')->where('slug', 'zarub')->soleValue('id');
         Assert::same($runner->check($parser, 'cli')['status'], 'unchanged');
         $cards->sync();
-        Assert::same(DB::table('card_plans')->where('provider_id', $providerId)->soleValue('id'), $planId);
+        Assert::same(DB::table('card_plans')->where('slug', 'zarub')->soleValue('id'), $planId);
+        Assert::same(DB::table('card_plans')->where('provider_id', $providerId)->count(), 3);
         $fees = DB::table('card_fees')->where('card_plan_id', $planId);
         Assert::same((clone $fees)->where('operation', 'issue')->soleValue('fixed_minor'), 2300);
         Assert::same((clone $fees)->where('operation', 'purchase')->soleValue('fixed_minor'), 45);
@@ -66,7 +67,7 @@ class ZarubCardTermsTest extends ParserTestCase
     }
 
     #[Test]
-    public function test_admin_check_downloads_virtual_visa_terms_and_publishes_separate_fees(): void
+    public function test_admin_check_publishes_three_distinct_cards_and_separate_fees(): void
     {
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
@@ -74,7 +75,7 @@ class ZarubCardTermsTest extends ParserTestCase
         $history = self::PAGE.'?history=zarub.card-terms';
         $this->page($history)->assertOk()->assertSeeText('Тариф пока не опубликован')->assertDontSee(route('cards.show', 'zarub'));
         $this->post('/admin/parsers/zarub.card-terms/check')->assertRedirect($history);
-        $this->page($history)->assertOk()->assertSeeText('Zarub · виртуальная Visa')->assertSee(route('cards.show', 'zarub'));
+        $this->page($history)->assertOk()->assertSeeText('Zarub · тарифы карт')->assertSee(route('cards.show', 'zarub'));
         Http::assertSentCount(2);
         $this->assertDatabaseHas('parser_runs', [
             'parser_key' => Zarub::KEY, 'status' => 'baseline', 'origin' => 'admin', 'reference_url' => Zarub::REFERENCE,
@@ -89,8 +90,30 @@ class ZarubCardTermsTest extends ParserTestCase
             ->assertSeeText('Для виртуальной Visa эти списки не подтверждены')
             ->assertSeeTextInOrder(['Непал, Россия', 'Новая Зеландия, Бразилия', '4816', 'Информационные сервисы', '5816', 'Игры'])
             ->assertSee(Zarub::REFERENCE)->assertSee(Zarub::SOURCE.'#card-restrictions')
-            ->assertDontSeeText('Автоматической проверки пока нет')->assertDontSeeText('149 $');
-        $plan = collect($this->page('/find')->assertOk()->cardPlans())->sole('id', 'zarub');
+            ->assertDontSeeText('Автоматической проверки пока нет')->assertSeeText('30 $')->assertSeeText('149 $');
+        $this->assertCalculatorCards();
+        DB::table('card_plans')->where('slug', 'zarub')->update(['is_published' => false]);
+        $this->page('/cards/zarub')->assertOk()->assertDontSeeText('Сингапур')
+            ->assertDontSeeText('Снятие наличных')->assertSeeText('149 $');
+    }
+
+    private function assertCalculatorCards(): void
+    {
+        $plans = collect($this->page('/find')->assertOk()->cardPlans())->where('service', 'zarub')->keyBy('id');
+        Assert::same($plans->count(), 3);
+        $phone = $plans['zarub-apple-pay'];
+        $physical = $plans['zarub-physical'];
+        Assert::same($phone['issueUsd'], 30.0);
+        Assert::true($phone['walletSupport']);
+        Assert::null($phone['monthlyUsd']);
+        Assert::same($physical['issueUsd'], 149.0);
+        Assert::same($physical['monthlyUsd'], 0.0);
+        foreach ([$phone, $physical] as $variant) {
+            Assert::same($variant['minTransferUsd'], 10.0);
+            Assert::same($variant['rate'], 101.5092);
+            Assert::false(isset($variant['estimatedTaxRegion']));
+        }
+        $plan = $plans['zarub'];
         Assert::same($plan['rate'], 101.5092);
         Assert::true($plan['rateIsEstimated']);
         Assert::same($plan['topupPercent'], 7.0);
@@ -134,15 +157,14 @@ class ZarubCardTermsTest extends ParserTestCase
         $html = $this->fixture('zarub-tariffs.html');
         $virtual = $this->fixture('zarub-virtual.html');
         Http::fakeSequence(Zarub::REFERENCE)->push($virtual)->push($virtual)->push($virtual);
-        $changed = str_replace(
-            ['19<!--', '7<!--', '1,5%', '0,35 $', '101.50919999999999', '10<!--', '0&nbsp;$ в месяц', '3%'],
-            ['23<!--', '8<!--', '2.25%', '0,45 $', '102.3', '15<!--', '2&nbsp;$ в месяц', '4%'],
-            $html,
-        );
+        $changed = $this->changedTariffs($html);
         Http::fakeSequence(Zarub::SOURCE)->push($html)->push($changed)->push($changed)
             ->push(str_replace('data-product="virtual"', 'data-product="other"', $html))
             ->push(str_replace('1,5%', '100%', $html))
-            ->push($html.'<script>{"usdRub":90}</script>')->pushStatus(503);
+            ->push($html.'<script>{"usdRub":90}</script>')
+            ->push(str_replace('data-product="physical"', 'data-product="other"', $html))
+            ->push(str_replace('"price":30', '"price":38', $html))
+            ->push(str_replace('"minTopUp":10', '"minTopUp":18', $html))->pushStatus(503);
         $parser = app(Zarub::class);
         $runner = app(ParserRunner::class);
         Assert::same($runner->check($parser, 'cli')['status'], 'baseline');
@@ -153,7 +175,7 @@ class ZarubCardTermsTest extends ParserTestCase
         Carbon::setTestNow(now()->addDay());
         Assert::same($runner->check($parser, 'cli')['status'], 'unchanged');
         Carbon::setTestNow(now()->addDay());
-        foreach (range(1, 4) as $attempt) {
+        foreach (range(1, 7) as $attempt) {
             Assert::same($runner->check($parser, 'cli')['status'], 'failed');
         }
         Assert::same($runner->check($parser, 'cli', $html, $virtual)['status'], 'baseline');
@@ -165,12 +187,24 @@ class ZarubCardTermsTest extends ParserTestCase
             ->assertSeeText('23 $')->assertSeeText('2 $/мес.')->assertSeeTextInOrder(['Минимальное пополнение карты', '15 $'])
             ->assertSeeText('8%, минимум 1 ₽')->assertSeeText('2,25%')->assertSeeText('0,45 $')
             ->assertSeeText('от 4%, минимум 1 $')->assertSeeText('102,30 ₽/$');
-        $plan = collect($this->page('/tools')->assertOk()->cardPlans())->sole('id', 'zarub');
+        $plans = collect($this->page('/tools')->assertOk()->cardPlans())->keyBy('id');
+        Assert::same($plans['zarub-apple-pay']['minTransferUsd'], 20.0);
+        Assert::same($plans['zarub-physical']['minTransferUsd'], 15.0);
+        $plan = $plans['zarub'];
         Assert::same($plan['rate'], 102.3);
         Assert::same($plan['topupPercent'], 8.0);
         Assert::same($plan['transferPercent'], 2.25);
         Assert::same($plan['purchaseFeeUsd'], 0.45);
         Assert::same($plan['minTransferUsd'], 15.0);
         Assert::same($plan['estimatedTaxRegion'], 'SG');
+    }
+
+    private function changedTariffs(string $html): string
+    {
+        return str_replace(
+            ['19<!--', '7<!--', '1,5%', '0,35 $', '101.50919999999999', '10<!--', '"price":19', '"price":30,"minTopUp":10', '"minTopUp":10', '0&nbsp;$', '3%'],
+            ['23<!--', '8<!--', '2.25%', '0,45 $', '102.3', '15<!--', '"price":23', '"price":30,"minTopUp":20', '"minTopUp":15', '2&nbsp;$', '4%'],
+            $html,
+        );
     }
 }

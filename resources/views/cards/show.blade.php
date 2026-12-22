@@ -53,14 +53,14 @@
                     @if ($service['rules'])
                         @php($rules = $service['rules']['terms'])
                         <dl class="term-list">
-                            <div><dt>Бесплатный пробный период</dt><dd>{{ $rules['subscriptions']['free_trial'] ? 'Поддерживается' : 'Не поддерживается' }}</dd></div>
-                            <div><dt>Проверка карты на 0 $</dt><dd>{{ $rules['subscriptions']['zero_authorization'] ? 'Поддерживается' : 'Запрос отклоняется' }}</dd></div>
-                            @if ($rules['reissue']['paid_unless_included'])
+                            <div><dt>Бесплатный пробный период</dt><dd>{{ $rules->freeTrial ? 'Поддерживается' : 'Не поддерживается' }}</dd></div>
+                            <div><dt>Проверка карты на 0 $</dt><dd>{{ $rules->zeroAuthorization ? 'Поддерживается' : 'Запрос отклоняется' }}</dd></div>
+                            @if ($rules->reissuePaidUnlessIncluded)
                                 <div><dt>Перевыпуск</dt><dd>Оплачивается отдельно, если тариф не предусматривает иное.</dd></div>
                             @endif
                         </dl>
                         <p class="card-note">
-                            @if (! $rules['subscriptions']['zero_authorization'])
+                            @if (! $rules->zeroAuthorization)
                                 Даже при платной подписке сервис может сначала проверить карту без списания. В таком случае привязка не пройдёт.
                             @endif
                             <a href="{{ $service['sources']['Правила сервиса'] }}" target="_blank" rel="noopener noreferrer">Правила Алтына, приложение № 1, п. 4.3 и 9.2 ↗</a>

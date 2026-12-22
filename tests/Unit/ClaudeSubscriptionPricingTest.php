@@ -32,7 +32,7 @@ class ClaudeSubscriptionPricingTest
     #[Test]
     public function test_it_reads_individual_us_prices_in_minor_units_and_keeps_the_annual_total(): void
     {
-        $variants = (new ClaudeSubscriptionPricing)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
+        $variants = (new ClaudeSubscriptionPricing)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR))->records;
 
         Assert::count($variants, 4);
         Assert::same($variants['claude.pro.month']->price->cents, 2050);
@@ -80,9 +80,9 @@ class ClaudeSubscriptionPricingTest
             <p data-plan="max_5x_monthly">$100</p>
             <p data-plan="max_20x_monthly">$200</p>
             <span data-plan="team_monthly_per_seat">$25</span>
-            HTML);
+            HTML)->records;
 
-        $expected = $parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
+        $expected = $parser->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR))->records;
         $serialize = static fn (PlanData $plan): array => $plan->toRecord();
         Assert::same(array_map($serialize, $actual), array_map($serialize, $expected));
     }

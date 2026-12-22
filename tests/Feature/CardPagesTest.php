@@ -41,12 +41,15 @@ class CardPagesTest extends TestCase
         $this->page('/cards/kartli')->assertOk()->assertSeeText('Сингапур')
             ->assertDontSeeText('Пэйджин')->assertDontSeeText('Госуслуги')
             ->assertSeeTextInOrder(['Для подписок', '990 ₽', 'Для путешествий', '2 990 ₽', 'Premium', '9 990 ₽'])
-            ->assertSeeText('СБП от 1 500 ₽')->assertSeeText('Пример · октябрь 2026')
-            ->assertSee('id="kartli-travel"', false)->assertSee('https://kartli.io/tarify/');
-        $response->assertDontSee(route('cards.show', 'zarub'));
+            ->assertSeeText('Архивный курс')->assertSeeText('95,75 ₽/$')->assertSeeText('СБП от 1 500 ₽')->assertSeeText('Пример · октябрь 2026')
+            ->assertSee('id="kartli-travel"', false)->assertSee('https://kartli.io/tarify/')
+            ->assertSee('https://kartli.io/blog/kurs-popolneniya-otkuda-raznica/');
+        $response->assertDontSee(route('cards.show', 'zarub'))->assertSeeText('Архивный курс')
+            ->assertSeeText('видео о тарифе')->assertSeeText('2 440 ₽ за 25 $');
         $this->page('/cards/zarub')->assertNotFound();
         $this->page('/cards/pipl')->assertOk()->assertSeeText('Архивный пример')
-            ->assertSeeText('от 0,25 $')->assertSeeText('Уточняется')->assertSeeText('97,60 ₽/$');
+            ->assertSeeText('от 0,25 $')->assertSeeText('Уточняется')->assertSeeText('97,60 ₽/$')
+            ->assertSee('https://help.pipl.io/article/popolnenie-i-balans/popolnenie-balansa/');
         Http::assertNothingSent();
     }
 

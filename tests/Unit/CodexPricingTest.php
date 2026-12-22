@@ -41,7 +41,7 @@ class CodexPricingTest
     public function test_it_matches_usd_cards_by_name_and_expands_the_individual_pro_tiers(): void
     {
         $parser = new CodexPricing;
-        $records = $parser->applyReference($parser->parse(self::PAGE), self::REFERENCE);
+        $records = $parser->applyReference($parser->parse(self::PAGE), self::REFERENCE)->records;
 
         Assert::same(array_keys($records), [
             'chatgpt.free.free', 'chatgpt.go.month', 'chatgpt.plus.month',

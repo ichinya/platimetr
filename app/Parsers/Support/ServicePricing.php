@@ -48,8 +48,8 @@ abstract class ServicePricing implements CatalogParser
     /** @return iterable<array{string, 'free'|'month'|'year', int}> */
     abstract protected function prices(string $snapshot): iterable;
 
-    /** @return array<string,PlanData> */
-    final public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string,PlanData>> */
+    final public function parse(string $snapshot): ParserResultData
     {
         $expected = $this->variants();
         $records = [];
@@ -73,7 +73,7 @@ abstract class ServicePricing implements CatalogParser
             throw new UnexpectedValueException('В ответе '.static::SERVICE.' не найдены тарифы в USD — '.implode(', ', $missing).'.');
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     protected function cents(string $dollars): int

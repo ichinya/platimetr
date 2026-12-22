@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Domains\Cards\Data\AltynRulesData;
 use App\Parsers\Cards\AltynRules;
 use App\Parsers\ParserRunner;
 use App\Parsers\Support\ParserHistory;
@@ -28,6 +29,34 @@ class AltynCardRulesTest extends TestCase
     }
 
     #[Test]
+    public function test_parser_returns_typed_rules_and_preserves_the_snapshot_format(): void
+    {
+        $parser = app(AltynRules::class);
+        $rules = $parser->parse($this->document);
+        Assert::true($rules->reissuePaidUnlessIncluded);
+        Assert::true($rules->issuerCanChangeLimits);
+        Assert::true($rules->rubUsdSetByService);
+        Assert::false($rules->freeTrial);
+        Assert::false($rules->zeroAuthorization);
+        Assert::same(strlen($rules->appendixFingerprint), 64);
+
+        $records = $rules->toRecords();
+        Assert::same($records, [
+            'reissue' => ['paid_unless_included' => true],
+            'limits' => ['issuer_can_change' => true],
+            'exchange' => ['rub_usd_set_by_service' => true],
+            'subscriptions' => ['free_trial' => false, 'zero_authorization' => false],
+            'appendix' => ['fingerprint' => $rules->appendixFingerprint],
+        ]);
+        Assert::same(AltynRulesData::fromRecords($records)->toRecords(), $records);
+
+        $updated = $parser->parse(str_replace('н&#x435;</p>', '</p>', $this->document));
+        Assert::true($updated->freeTrial);
+        Assert::true($updated->zeroAuthorization);
+        Assert::false($updated->appendixFingerprint === $rules->appendixFingerprint);
+    }
+
+    #[Test]
     public function test_admin_checks_rules_independently_and_public_pages_explain_the_restrictions(): void
     {
         Http::fake([AltynRules::SOURCE => Http::response($this->document)]);
@@ -42,6 +71,7 @@ class AltynCardRulesTest extends TestCase
         Assert::false($rules['terms']['subscriptions']['free_trial']);
         Assert::false($rules['terms']['subscriptions']['zero_authorization']);
         Assert::true($rules['terms']['exchange']['rub_usd_set_by_service']);
+        $rules['terms'] = app(AltynRules::class)->parse($this->document);
         $this->page('/tools')->assertViewHas('altynRules', $rules);
         $response = $this->page('/find')->assertViewHas('altynRules', $rules);
         /** @var array{freeTrial:bool,zeroAuthorization:bool,subscriptionWarning:string,rulesUrl:string} $card */

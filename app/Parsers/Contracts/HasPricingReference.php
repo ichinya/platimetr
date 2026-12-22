@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Contracts;
 
 use App\Domains\Services\Data\PlanData;
+use App\Domains\SnapshotData;
 
 /**
  * @template TInput of array<string,mixed>|PlanData
@@ -17,8 +18,8 @@ interface HasPricingReference extends Parser
     public function referenceUrl(): string;
 
     /**
-     * @param  array<string,TInput>  $records
-     * @return array<string,TOutput>
+     * @param  SnapshotData<array<string,TInput>>  $result
+     * @return SnapshotData<array<string,TOutput>>
      */
-    public function applyReference(array $records, string $reference): array;
+    public function applyReference(SnapshotData $result, string $reference): SnapshotData;
 }

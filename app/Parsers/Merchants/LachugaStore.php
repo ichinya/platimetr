@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Merchants;
 
 use App\Parsers\Contracts\MerchantParser;
+use App\Parsers\Support\ParserResultData;
 use UnexpectedValueException;
 
 final class LachugaStore implements MerchantParser
@@ -40,8 +41,8 @@ final class LachugaStore implements MerchantParser
         return $sourceUrl !== null;
     }
 
-    /** @return array<string, array<string, mixed>> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, array<string, mixed>>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $catalog = LachugaPage::read($snapshot);
         $cards = $catalog['cards'];
@@ -78,6 +79,6 @@ final class LachugaStore implements MerchantParser
 
         LachugaSections::verify($counts, $seen);
 
-        return $records;
+        return new ParserResultData($records);
     }
 }

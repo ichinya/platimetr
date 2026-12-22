@@ -13,6 +13,7 @@ use App\Domains\Cards\Providers\Pipl;
 use App\Domains\Cards\Providers\Zarub;
 use App\Parsers\Contracts\Parser;
 use App\Parsers\ParserRunner;
+use App\Parsers\Support\ParserResultData;
 use Database\Seeders\CardSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -92,7 +93,7 @@ class CardRegistryTest extends TestCase
             'key' => 'orbit-pay.terms',
             'productSlug' => 'orbit-pay',
             'sourceUrl' => 'https://orbit.example/terms',
-            'parse' => ['issue' => ['kopecks' => 145_000]],
+            'parse' => new ParserResultData(['issue' => ['kopecks' => 145_000]]),
         ]);
         Http::fakeSequence('https://orbit.example/terms')->push(['amount' => 1450])->push(['amount' => 1450]);
 

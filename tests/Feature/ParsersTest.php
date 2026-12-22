@@ -327,7 +327,10 @@ class ParsersTest extends ParserTestCase
         $this->assertRefreshHistory();
         $this->assertPublishedCatalog();
         Assert::true(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
-        $this->assertDatabaseCount('card_plans', 6);
+        $this->assertDatabaseCount('card_plans', 8);
+        foreach (['zarub', 'zarub-apple-pay', 'zarub-physical'] as $slug) {
+            $this->assertDatabaseHas('card_plans', ['slug' => $slug, 'is_published' => true]);
+        }
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'official', 'currency' => 'USD']);
         $this->assertDatabaseHas('exchange_rates', ['kind' => 'estimate', 'currency' => 'USD']);
         $runs = DB::table('parser_runs')->where('origin', 'schedule')->orderBy('id')->pluck('parser_key')->all();

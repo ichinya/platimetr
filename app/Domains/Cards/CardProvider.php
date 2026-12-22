@@ -16,15 +16,15 @@ use Illuminate\Support\Str;
  */
 abstract class CardProvider implements CardContract
 {
+    protected const string EXAMPLE_RATE_LABEL = '';
+
     protected const bool COMPARE_SUBSCRIPTIONS = true;
 
     /**
-     * @param Provider $provider
-     * @param non-empty-list<Plan> $plans
+     * @param  Provider  $provider
+     * @param  non-empty-list<Plan>  $plans
      */
-    public function __construct(protected readonly object $provider, protected readonly array $plans)
-    {
-    }
+    public function __construct(protected readonly object $provider, protected readonly array $plans) {}
 
     public static function slug(): string
     {
@@ -38,33 +38,43 @@ abstract class CardProvider implements CardContract
         $profile = json_decode($this->provider->profile, true, flags: JSON_THROW_ON_ERROR);
         $first = $this->plans[0];
         $rate = $this->rate($first);
-        if (is_string($first->options['termsCheckedOn'] ?? null)) {
-            $profile['checked'] = 'Автопроверка · ' . $first->options['termsCheckedOn'];
-            $profile['rate_label'] = 'Примерный курс · ' . ($first->quote->effective_at ?? 'нет данных');
+        if ($first->options->source->termsCheckedOn !== null) {
+            $profile['checked'] = 'Автопроверка · '.$first->options->source->termsCheckedOn;
+            $profile['rate_label'] = 'Примерный курс · '.($first->quote->effective_at ?? 'нет данных');
+        }
+        $estimatedOn = self::estimatedOn($first);
+        if ($estimatedOn !== null) {
+            $profile['rate_heading'] = 'Примерный курс';
+            $profile['rate_label'] = $estimatedOn;
+            $profile['sources']['Курс Банка России'] = self::officialRateUrl($estimatedOn);
+        }
+        if ($this->isExampleRate($first)) {
+            $profile['rate_heading'] = 'Архивный курс';
+            $profile['rate_label'] = static::EXAMPLE_RATE_LABEL;
         }
         $rateDate = self::manualRateDate($first);
         if ($rateDate !== null) {
-            $profile['rate_label'] = $first->name . ' · ' . $rateDate;
+            $profile['rate_label'] = $first->name.' · '.$rateDate;
             $profile['rate_note'] = 'Перед пополнением уточните курс своего тарифа.';
         }
 
         return [
-                'slug' => $this->provider->slug,
-                'name' => $this->provider->name,
-                'country' => $first->issuer_country ?? 'Не указана',
-                'rate' => $rate === null ? 'Нет данных' : number_format($rate, 2, ',', ' ') . ' ₽/$',
-                'plans' => array_map($this->tariff(...), $this->plans),
-                'details' => $this->paymentDetails($first) + ($profile['additional_details'] ?? []),
-            ] + $profile + [
-                'description' => $this->provider->name,
-                'checked' => 'Условия на ' . $first->checked_at,
-                'rate_label' => $first->quote->effective_at ?? 'Курс не указан',
-                'rate_note' => 'Перед оплатой уточните курс у провайдера.',
-                'bank' => $first->issuer ?? 'Не указан',
-                'billing' => 'Уточните реквизиты у провайдера.',
-                'wallet_note' => '',
-                'sources' => $first->source_url ? ['Условия карты' => $first->source_url] : [],
-            ];
+            'slug' => $this->provider->slug,
+            'name' => $this->provider->name,
+            'country' => $first->issuer_country ?? 'Не указана',
+            'rate' => $rate === null ? 'Нет данных' : ($estimatedOn !== null ? '≈ ' : '').number_format($rate, 2, ',', ' ').' ₽/$',
+            'plans' => array_map($this->tariff(...), $this->plans),
+            'details' => $this->paymentDetails($first) + ($profile['additional_details'] ?? []),
+        ] + $profile + [
+            'description' => $this->provider->name,
+            'checked' => 'Условия на '.$first->checked_at,
+            'rate_label' => $first->quote->effective_at ?? 'Курс не указан',
+            'rate_note' => 'Перед оплатой уточните курс у провайдера.',
+            'bank' => $first->issuer ?? 'Не указан',
+            'billing' => 'Уточните реквизиты у провайдера.',
+            'wallet_note' => '',
+            'sources' => $first->source_url ? ['Условия карты' => $first->source_url] : [],
+        ];
     }
 
     public function calculatorData(array $rates): array
@@ -73,7 +83,7 @@ abstract class CardProvider implements CardContract
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      * @return array<string,mixed>
      */
     protected function calculatorPlan(object $plan): array
@@ -87,27 +97,58 @@ abstract class CardProvider implements CardContract
             'sourceUrl' => $plan->source_url,
         ];
 
-        if (isset($plan->options['termsCheckedOn'])) {
-            $data['rateLabel'] = 'примерный курс · ' . ($plan->quote->effective_at ?? 'нет данных');
+        if ($plan->options->source->termsCheckedOn !== null) {
+            $data['rateLabel'] = 'примерный курс · '.($plan->quote->effective_at ?? 'нет данных');
+        }
+        $estimatedOn = self::estimatedOn($plan);
+        if ($estimatedOn !== null) {
+            $data['rateIsEstimated'] = true;
+            $data['rateLabel'] = 'примерный курс на '.$estimatedOn;
+            $data['rateSourceUrl'] = self::officialRateUrl($estimatedOn);
+        }
+        if ($this->isExampleRate($plan)) {
+            $data['rateIsEstimated'] = true;
+            $data['rateLabel'] = static::EXAMPLE_RATE_LABEL;
         }
         $rateDate = self::manualRateDate($plan);
         if ($rateDate !== null) {
             $data['rateLabel'] = $rateDate;
-            $data['dateLabel'] = 'Условия на ' . $plan->checked_at;
+            $data['dateLabel'] = 'Условия на '.$plan->checked_at;
             $data['notes'] = ['Перед пополнением проверьте курс в личном кабинете.'];
         }
 
-        return $data + (new CardAmountsData($plan))->toArray() + $plan->options + [
-                'compareSubscriptions' => static::COMPARE_SUBSCRIPTIONS,
-                'featured' => $plan === $this->plans[0],
-                'notes' => [],
-            ];
+        return $data + (new CardAmountsData($plan))->toArray() + $plan->options->toArray($this->provider->name) + [
+            'compareSubscriptions' => static::COMPARE_SUBSCRIPTIONS,
+            'featured' => $plan === $this->plans[0],
+        ];
+    }
+
+    /** @param Plan $plan */
+    private static function estimatedOn(object $plan): ?string
+    {
+        if (static::USD_MARKUP_BPS === null || $plan->quote?->kind !== 'estimate') {
+            return null;
+        }
+
+        return Carbon::parse($plan->quote->effective_at)->format('d.m.Y');
+    }
+
+    protected static function officialRateUrl(string $date): string
+    {
+        return 'https://www.cbr.ru/currency_base/daily/?UniDbQuery.Posted=True&UniDbQuery.To='.$date;
+    }
+
+    /** @param Plan $plan */
+    protected function isExampleRate(object $plan): bool
+    {
+        return static::EXAMPLE_RATE_LABEL !== '' && $plan->quote?->kind === 'card'
+            && Carbon::hasFormat($plan->quote->effective_at, 'Y-m');
     }
 
     /** @param Plan $plan */
     private static function manualRateDate(object $plan): ?string
     {
-        if (isset($plan->options['termsCheckedOn']) || $plan->quote?->kind !== 'card') {
+        if ($plan->options->source->termsCheckedOn !== null || $plan->quote?->kind !== 'card') {
             return null;
         }
 
@@ -117,7 +158,7 @@ abstract class CardProvider implements CardContract
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      */
     protected function rate(object $plan): ?float
     {
@@ -138,18 +179,18 @@ abstract class CardProvider implements CardContract
             return $zeroLabel;
         }
         $parts = [];
-        if ($fee->fixedMinor || !$fee->feeBps) {
-            $parts[] = number_format($fee->fixedAmount(), $fee->fixedMinor % 100 ? 2 : 0, ',', ' ') . ($fee->currency === 'RUB' ? ' ₽' : ' $');
+        if ($fee->fixedMinor || ! $fee->feeBps) {
+            $parts[] = number_format($fee->fixedAmount(), $fee->fixedMinor % 100 ? 2 : 0, ',', ' ').($fee->currency === 'RUB' ? ' ₽' : ' $');
         }
         if ($fee->feeBps) {
-            $parts[] = $this->number($fee->percent()) . '%';
+            $parts[] = $this->number($fee->percent()).'%';
         }
 
         return implode(' + ', $parts);
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      */
     private static function wallet(object $plan): ?bool
     {
@@ -161,7 +202,7 @@ abstract class CardProvider implements CardContract
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      * @return array{id:string,name:string,issue:string,purchase:string,wallet:?bool,rows:array<string,string>}
      */
     protected function tariff(object $plan): array
@@ -169,22 +210,22 @@ abstract class CardProvider implements CardContract
         $wallet = self::wallet($plan);
         $maintenance = $plan->fees['maintenance'] ?? null;
         $rows = [
-            'Обслуживание' => $this->charge($maintenance, zeroLabel: 'Бесплатно') . ($maintenance?->fixedMinor ? '/мес.' : ''),
+            'Обслуживание' => $this->charge($maintenance, zeroLabel: 'Бесплатно').($maintenance?->fixedMinor ? '/мес.' : ''),
             'За покупку' => $this->charge($plan->fees['purchase'] ?? null),
         ];
         $rate = $this->rate($plan);
         if ($plan->quote?->kind === 'card' && $rate !== null) {
-            $rows['Курс доллара'] = $this->number($rate, 4) . ' ₽/$';
+            $rows[$this->isExampleRate($plan) ? 'Курс из примера' : 'Курс доллара'] = $this->number($rate, 4).' ₽/$';
         }
         foreach (['operation' => 'За одну оплату', 'day' => 'Покупки в сутки', 'month' => 'Покупки в месяц'] as $period => $label) {
-            $limit = $plan->limits['purchase.' . $period] ?? null;
+            $limit = $plan->limits['purchase.'.$period] ?? null;
             if ($limit === null) {
                 continue;
             }
 
             $rows[$label] = match (true) {
-                $limit->maximum_minor !== null => 'до ' . $this->number($limit->maximum_minor / 100) . ' $',
-                (bool)$limit->unlimited => 'Без ограничений',
+                $limit->maximum_minor !== null => 'до '.$this->number($limit->maximum_minor / 100).' $',
+                (bool) $limit->unlimited => 'Без ограничений',
                 default => 'Нет данных',
             };
         }
@@ -202,7 +243,7 @@ abstract class CardProvider implements CardContract
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      * @return array<string,string>
      */
     protected function paymentDetails(object $plan): array

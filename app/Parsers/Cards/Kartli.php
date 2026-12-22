@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Cards;
 
 use App\Parsers\Support\CardTerms;
+use App\Parsers\Support\ParserResultData;
 use Dom\Element;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
@@ -36,8 +37,8 @@ final class Kartli extends CardTerms
         return 'Kartli · тарифы виртуальных карт';
     }
 
-    /** @return array<string,Tariff|Funding> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string,Tariff|Funding>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $document = HTMLDocument::createFromString($snapshot, LIBXML_NOERROR, 'UTF-8');
         $table = self::one($document, 'table:has(th[scope="row"])');
@@ -71,7 +72,7 @@ final class Kartli extends CardTerms
             $records[$slug] = self::tariff($columns[$name] ?? [], $slug);
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     /**

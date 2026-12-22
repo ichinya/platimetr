@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Parsers\Support;
 
 use App\Domains\Services\Data\PlanData;
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasHtmlFallback;
 use App\Parsers\Contracts\HasJsonRequest;
 use App\Parsers\Contracts\HasPricingReference;
@@ -19,9 +20,9 @@ final class ParserInput
 
     /**
      * @param  array{source_url:?string,reference_url:?string,fallback_reason:?string}  $source
-     * @return array<string,array<string,mixed>>|array<string,PlanData>
+     * @return SnapshotData<array<string,array<string,mixed>|PlanData>>
      */
-    public function read(Parser $parser, string $origin, ?string $snapshot, ?string $reference, array &$source): array
+    public function read(Parser $parser, string $origin, ?string $snapshot, ?string $reference, array &$source): SnapshotData
     {
         if ($source['source_url'] !== null) {
             try {
@@ -41,7 +42,7 @@ final class ParserInput
             }
         }
 
-        $records = match (true) {
+        $result = match (true) {
             $parser instanceof LocalParser => $parser->parseLocal($snapshot, $origin),
             $snapshot === null => throw new UnexpectedValueException('Не получен ответ источника.'),
             $parser instanceof HasHtmlFallback && $source['fallback_reason'] !== null => $parser->parseFallback($snapshot),
@@ -59,15 +60,12 @@ final class ParserInput
             if ($reference === null) {
                 throw new UnexpectedValueException('Для локальной проверки нужен второй файл для сверки с источником.');
             }
-            $records = $parser->applyReference($records, $reference);
+            $result = $parser->applyReference($result, $reference);
         }
         if ($source['source_url'] !== null && $parser instanceof HasSourceComparison) {
-            if (! array_all($records, static fn (array|PlanData $record): bool => is_array($record))) {
-                throw new UnexpectedValueException('Сравнение источников требует исходных записей.');
-            }
-            $records = $parser->compareSources($records, $this->downloader);
+            $result = $parser->compareSources($result, $this->downloader);
         }
 
-        return $records;
+        return $result;
     }
 }

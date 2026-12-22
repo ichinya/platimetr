@@ -6,7 +6,9 @@ namespace App\Parsers\Services;
 
 use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\Data\PlanPriceData;
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
+use App\Parsers\Support\ParserResultData;
 use App\Parsers\Support\ServicePricing;
 use Dom\Element;
 use UnexpectedValueException;
@@ -39,11 +41,12 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
     }
 
     /**
-     * @param  array<string,PlanData>  $records
-     * @return array<string,PlanData>
+     * @param  SnapshotData<array<string,PlanData>>  $result
+     * @return ParserResultData<array<string,PlanData>>
      */
-    public function applyReference(array $records, string $reference): array
+    public function applyReference(SnapshotData $result, string $reference): ParserResultData
     {
+        $records = $result->toRecords();
         $switches = $this->document($reference)->querySelectorAll('input#tabs-calc-ai-pro-billing');
         /** @var Element|null $switch */
         $switch = $switches->item(0);
@@ -63,7 +66,7 @@ final class GeminiPricing extends ServicePricing implements HasPricingReference
             fromReference: true,
         );
 
-        return $records;
+        return new ParserResultData($records);
     }
 
     protected function prices(string $snapshot): iterable

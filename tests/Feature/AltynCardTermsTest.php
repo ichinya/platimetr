@@ -100,7 +100,7 @@ class AltynCardTermsTest extends TestCase
             ['Да, карту USD', 'q-top-up-answer', 'по карте USD приходят', 'Страну и адрес'],
             ['Нет, карту USD', 'q-other-answer', 'по карте RUB приходят', 'Обновление'],
             $this->faq,
-        ));
+        ))->records;
         Assert::array($terms['card'])->doesNotHaveKeys('nfc');
         Assert::array($terms['card'])->doesNotHaveKeys('billing_path');
         Assert::array($terms['card'])->doesNotHaveKeys('confirmation');
@@ -117,7 +117,7 @@ class AltynCardTermsTest extends TestCase
             ['q-previous-verification-answer', 'q-previous-card-answer', 'Банк-эмитент</th><td>Другой банк</td></tr><tr><th>Страна выпуска</th>'],
             $this->faq,
         );
-        $terms = $parser->applyReference($parser->parse($this->card), $faq);
+        $terms = $parser->applyReference($parser->parse($this->card), $faq)->records;
         Assert::array($terms)->doesNotHaveKeys('verification');
         Assert::array($terms)->doesNotHaveKeys('rub_card');
         Assert::same($terms['card']['issuer'], 'Другой банк');
@@ -240,7 +240,7 @@ class AltynCardTermsTest extends TestCase
     public function test_legacy_online_snapshot_is_still_available_before_first_dual_check(): void
     {
         $parser = app(Altyn::class);
-        $terms = $parser->applyReference($parser->parse(str_replace('altyn.one', 'altyn.in', $this->card)), $this->faq);
+        $terms = $parser->applyReference($parser->parse(str_replace('altyn.one', 'altyn.in', $this->card)), $this->faq)->records;
         DB::table('parser_runs')->insert([
             'parser_key' => $parser->key(), 'product_slug' => 'altyn', 'origin' => 'admin', 'status' => 'baseline',
             'source_url' => Altyn::SECONDARY_SOURCE, 'reference_url' => Altyn::SECONDARY_REFERENCE,

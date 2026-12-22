@@ -7,6 +7,7 @@ namespace App\Parsers\Services;
 use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
+use App\Parsers\Support\ParserResultData;
 use UnexpectedValueException;
 
 final class SunoUsagePlans implements CatalogParser
@@ -56,8 +57,8 @@ final class SunoUsagePlans implements CatalogParser
         };
     }
 
-    /** @return array<string,PlanData> */
-    public function parse(string $json): array
+    /** @return ParserResultData<array<string,PlanData>> */
+    public function parse(string $json): ParserResultData
     {
         $payload = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         $plans = $payload['plans'] ?? null;
@@ -100,6 +101,6 @@ final class SunoUsagePlans implements CatalogParser
 
         ksort($variants);
 
-        return $variants;
+        return new ParserResultData($variants);
     }
 }

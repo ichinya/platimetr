@@ -8,6 +8,7 @@ use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\HasHtmlFallback;
+use App\Parsers\Support\ParserResultData;
 use UnexpectedValueException;
 
 final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
@@ -64,8 +65,8 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
         };
     }
 
-    /** @return array<string, PlanData> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string, PlanData>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $data = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
         if ([$data['country'] ?? null, $data['currency'] ?? null, $data['tax_display']['show_included'] ?? null] !== ['US', 'USD', false]) {
@@ -82,13 +83,13 @@ final class ClaudeSubscriptionPricing implements CatalogParser, HasHtmlFallback
             $amounts[$key] = $plan['amount_minor'] ?? null;
         }
 
-        return $this->variants($amounts);
+        return new ParserResultData($this->variants($amounts));
     }
 
-    /** @return array<string, PlanData> */
-    public function parseFallback(string $html): array
+    /** @return ParserResultData<array<string, PlanData>> */
+    public function parseFallback(string $html): ParserResultData
     {
-        return $this->variants(ClaudePricingPage::amounts($html, self::PLANS));
+        return new ParserResultData($this->variants(ClaudePricingPage::amounts($html, self::PLANS)));
     }
 
     /**

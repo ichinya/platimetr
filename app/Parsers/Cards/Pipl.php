@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Parsers\Cards;
 
+use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Support\CardTerms;
+use App\Parsers\Support\ParserResultData;
 use Dom\Element;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
@@ -21,7 +23,7 @@ final class Pipl extends CardTerms implements HasPricingReference
 
     private const string INFO = '/modules/mastercard/action.php?show=card_bins_text&id=120';
 
-    public const string REFERENCE = 'https://pipl.io' . self::INFO;
+    public const string REFERENCE = 'https://pipl.io'.self::INFO;
 
     public const string REFERENCE_ACCEPT = 'text/html';
 
@@ -35,7 +37,7 @@ final class Pipl extends CardTerms implements HasPricingReference
         return self::REFERENCE;
     }
 
-    public function parse(string $snapshot): array
+    public function parse(string $snapshot): ParserResultData
     {
         $document = HTMLDocument::createFromString($snapshot, LIBXML_NOERROR, 'UTF-8');
         $form = self::one($document, '#frmMastercardOrder');
@@ -43,13 +45,13 @@ final class Pipl extends CardTerms implements HasPricingReference
         $group = self::one($form, '[data-cardbincategory="UNIVERSAL"]');
         $selector = 'input[data-ps="VISASG"][data-physical="0"][data-cy="USD"][checked]';
         $card = self::one($group, $selector);
-        self::one($group, 'label:has(' . $selector . ') + img[data-src="' . self::INFO . '"]');
+        self::one($group, 'label:has('.$selector.') + img[data-src="'.self::INFO.'"]');
         $minimum = $card->getAttribute('data-mindeposit') ?? '';
         $faq = self::one($document, 'ol.faq11');
         $text = self::text($faq);
         $row = self::universalFees($faq);
         $validity = self::text(self::one($document, 'li:has(> #faq17)'));
-        if (!preg_match('/Какой срок действия выпущенной карты\? *Каждая карта действительна ([1-9]\d?) (?:год|года|лет)\./u', $validity, $years)) {
+        if (! preg_match('/Какой срок действия выпущенной карты\? *Каждая карта действительна ([1-9]\d?) (?:год|года|лет)\./u', $validity, $years)) {
             throw new UnexpectedValueException('Проверьте срок действия виртуальных карт Пипл.');
         }
         $topup = self::amount($text, '/Пополнение [—–-] от ([\d.,]+) *% \(в зависимости от метода оплаты\)/u');
@@ -67,9 +69,9 @@ final class Pipl extends CardTerms implements HasPricingReference
             throw new UnexpectedValueException('Проверьте лимиты по виртуальной карте Пипл.');
         }
 
-        return [
+        return new ParserResultData([
             'issue' => [
-                'months' => (int)$years[1] * 12,
+                'months' => (int) $years[1] * 12,
                 'rub_kop' => self::positiveAmount(self::text(self::one($form, 'li:has(#price_rub_open)')), '/^Стоимость карты: *([\d .,]+?) *₽$/uD'),
                 'usdt_hundredths' => self::positiveAmount(self::text(self::one($form, '#price_usdt_open')), '/^([\d.,]+)$/D'),
                 'usd_cents' => self::positiveAmount($text, '/Стоимость выпуска карты [—–-] ([\d.,]+) *\$/u'),
@@ -81,14 +83,14 @@ final class Pipl extends CardTerms implements HasPricingReference
                 'topup_from_bps' => $topup,
             ],
             'limits' => $limits,
-        ];
+        ]);
     }
 
     /** @return array{purchase:int,decline:int} */
     private static function universalFees(Element $faq): array
     {
         $headers = self::text(self::one($faq, 'table thead'));
-        if (!preg_match('/успешную операцию\s*Комиссия за отклонённую операцию/u', $headers)) {
+        if (! preg_match('/успешную операцию\s*Комиссия за отклонённую операцию/u', $headers)) {
             throw new UnexpectedValueException('Изменились колонки комиссий Пипл.');
         }
         $rows = [];
@@ -109,14 +111,15 @@ final class Pipl extends CardTerms implements HasPricingReference
         ];
     }
 
-    public function applyReference(array $records, string $reference): array
+    public function applyReference(SnapshotData $result, string $reference): ParserResultData
     {
+        $records = $result->toRecords();
         $document = HTMLDocument::createFromString($reference, LIBXML_NOERROR, 'UTF-8');
         $box = self::one($document, '.mw640');
         $text = self::text($box);
         if (self::text(self::one($box, '.h2')) !== 'SG | USD'
-            || !preg_match('/Поддерживается привязка к:\s*🍎?\s*Apple Pay\s*🤖?\s*Google Pay/u', $text)
-            || !preg_match('/Карта не предназначена для использования в следующих странах: *([^.\d]+)\./u', $text, $countries)) {
+            || ! preg_match('/Поддерживается привязка к:\s*🍎?\s*Apple Pay\s*🤖?\s*Google Pay/u', $text)
+            || ! preg_match('/Карта не предназначена для использования в следующих странах: *([^.\d]+)\./u', $text, $countries)) {
             throw new UnexpectedValueException('Проверьте регион, кошельки и ограничения универсальной Visa Пипл.');
         }
         $records['rules'] = [
@@ -124,6 +127,6 @@ final class Pipl extends CardTerms implements HasPricingReference
             'restricted_countries' => array_map('trim', explode(',', $countries[1])),
         ];
 
-        return $records;
+        return new ParserResultData($records);
     }
 }

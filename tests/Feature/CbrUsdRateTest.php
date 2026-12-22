@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Domains\Cards\Providers\Altyn as AltynCard;
+use App\Parsers\Cards\Kartli;
+use App\Parsers\Cards\Pipl;
 use App\Parsers\ParserRunner;
-use App\Parsers\Rates\CbrRateSnapshot;
 use App\Parsers\Rates\CbrUsdRate;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
@@ -42,8 +42,8 @@ class CbrUsdRateTest extends TestCase
             && $request->hasHeader('Accept', 'application/xml'));
         $this->page('/admin/page/parsers?history=cbr.usd')->assertOk()->assertSeeText('USD / RUB')
             ->assertSeeText('83,4458 ₽/$')->assertSeeText('Примерный курс Алтына')->assertSeeText('≈ 86,37 ₽/$')
-            ->assertDontSeeText('3,5%');
-        $this->assertDatabaseCount('card_plans', 1);
+            ->assertSeeText('≈ 96,80 ₽/$')->assertSeeText('≈ 100,14 ₽/$')->assertDontSeeText('3,5%');
+        $this->assertDatabaseCount('card_plans', 5);
         $response = $this->page('/find')->assertOk();
         $quote = $response->altynRate();
         $card = collect($response->cardPlans())->sole('id', 'altyn');
@@ -64,6 +64,39 @@ class CbrUsdRateTest extends TestCase
     }
 
     #[Test]
+    public function test_official_rate_updates_all_kartli_plans_and_includes_pipl_funding_once(): void
+    {
+        Http::fake([
+            Kartli::SOURCE => Http::response($this->fixture('kartli-tariffs.html')),
+            Pipl::SOURCE => Http::response($this->fixture('pipl-cards.html')),
+            Pipl::REFERENCE => Http::response($this->fixture('pipl-visa.html')),
+            CbrUsdRate::SOURCE.'*' => Http::response($this->xml),
+        ]);
+        $runner = app(ParserRunner::class);
+        foreach ([Kartli::class, CbrUsdRate::class, Pipl::class] as $parser) {
+            Assert::same($runner->check(app($parser), 'schedule')['status'], 'baseline');
+        }
+
+        $plans = collect($this->page('/tools')->assertOk()->cardPlans())->keyBy('id');
+        foreach (['kartli-basic', 'kartli-travel', 'kartli-premium'] as $slug) {
+            Assert::same($plans[$slug]['rate'], 96.8);
+            Assert::true($plans[$slug]['rateIsEstimated']);
+            Assert::same($plans[$slug]['rateLabel'], 'примерный курс на 19.12.2026');
+        }
+        Assert::same($plans['kartli-travel']['purchaseFeeUsd'], 0.2);
+        Assert::same($plans['pipl']['rate'], 100.14);
+        Assert::true($plans['pipl']['rateIsEstimated']);
+        $notes = $plans['pipl']['notes'];
+        Assert::true(is_array($notes) && in_array('Комиссия за пополнение уже включена в курс.', $notes, true));
+        Assert::same($plans['pipl']['topupPercent'], 0.0);
+        Assert::same($plans['pipl']['topupFromPercent'], 3.5);
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('≈ 96,80 ₽/$')->assertSeeText('19.12.2026')
+            ->assertDontSeeText('Архивный курс')->assertDontSeeText('95,75 ₽/$');
+        $this->page('/cards/pipl')->assertOk()->assertSeeText('≈ 100,14 ₽/$')->assertSeeText('Учтена в курсе')
+            ->assertDontSeeText('Архивный курс')->assertDontSeeText('2 440 ₽');
+    }
+
+    #[Test]
     public function test_repeated_weekend_quote_and_errors_preserve_the_last_online_rate(): void
     {
         Http::fakeSequence(CbrUsdRate::SOURCE.'*')
@@ -77,11 +110,18 @@ class CbrUsdRateTest extends TestCase
         Assert::null(DB::table('parser_runs')->latest('id')->value('snapshot'));
         $runner->check($parser, 'cli', str_replace('83,4458', '95,0000', $this->xml));
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
-        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['effective_on'] ?? null, '19.12.2026');
-        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['kopecks'] ?? null, 8637);
+        $last = $this->page('/find')->assertOk();
+        Assert::same($last->altynRate()['effective_on'], '19.12.2026');
+        Assert::same($last->altynRate()['kopecks'], 8637);
+        Assert::same(collect($last->cardPlans())->sole('id', 'kartli-basic')['rate'], 96.8);
+        Assert::same(collect($last->cardPlans())->sole('id', 'pipl')['rate'], 100.14);
+        Assert::same(DB::table('exchange_rates')->where('kind', 'estimate')->count(), 5);
         $this->travel(2)->days();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
-        Assert::same(AltynCard::rateEstimate(CbrRateSnapshot::latestRates())['kopecks'] ?? null, 8621);
+        $next = $this->page('/find')->assertOk();
+        Assert::same($next->altynRate()['kopecks'], 8621);
+        Assert::same(collect($next->cardPlans())->sole('id', 'kartli-basic')['rate'], 96.62);
+        Assert::same(collect($next->cardPlans())->sole('id', 'pipl')['rate'], 99.95);
     }
 
     #[Test]
@@ -106,6 +146,7 @@ class CbrUsdRateTest extends TestCase
             $result = app(ParserRunner::class)->check(app(CbrUsdRate::class), 'schedule');
             Assert::same($result['status'], 'failed');
         }
-        Assert::null(AltynCard::rateEstimate(CbrRateSnapshot::latestRates()));
+        $this->page('/find')->assertOk()->assertViewHas('altynRate', null);
+        $this->assertDatabaseMissing('exchange_rates', ['kind' => 'estimate']);
     }
 }

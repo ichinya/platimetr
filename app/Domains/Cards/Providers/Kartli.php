@@ -9,6 +9,9 @@ use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Data\CardData;
 use App\Domains\Cards\Data\CardFeesData;
 use App\Domains\Cards\Data\CardFundingData;
+use App\Domains\Cards\Data\CardOptionsData;
+use App\Domains\Cards\Data\CardSourceData;
+use App\Domains\Cards\Data\CardTopUpData;
 use App\Domains\Cards\Data\CardUpdateData;
 use Illuminate\Support\Carbon;
 use UnexpectedValueException;
@@ -26,6 +29,10 @@ use UnexpectedValueException;
  */
 final class Kartli extends CardProvider
 {
+    public const int USD_MARKUP_BPS = 1_600;
+
+    protected const string EXAMPLE_RATE_LABEL = 'Пример · октябрь 2026 · видео о тарифе «Для подписок»';
+
     private const string TARIFFS_URL = 'https://kartli.io/tarify/';
 
     public static function service(): array
@@ -68,9 +75,9 @@ final class Kartli extends CardProvider
     }
 
     /**
-     * @param Tariff $terms
-     * @param Funding $funding
-     * @param Snapshot $snapshot
+     * @param  Tariff  $terms
+     * @param  Funding  $funding
+     * @param  Snapshot  $snapshot
      */
     private static function card(CardData $definition, array $terms, array $funding, array $snapshot): CardData
     {
@@ -99,14 +106,21 @@ final class Kartli extends CardProvider
                 minFundingRub: $funding['minimum_kop'] / 100,
                 rate: $definition->funding->rate, rateDate: $definition->funding->rateDate,
             ),
-            options: [
-                'termsCheckedOn' => $date, 'directToCard' => true,
-                'freeIssueCalendarMonth' => true, 'freeActiveFirstYear' => $terms['after_year_cents'] !== null,
-                'renewalRub' => $renewal, 'renewalUsd' => $renewal,
-                'color' => $definition->options['color'], 'sourceUrl' => $snapshot['source_url'],
-                'dateLabel' => 'Тарифы Kartli · ' . $date, 'rateIsEstimated' => true,
-                'notes' => ['Курс для вашего тарифа проверьте перед пополнением в кабинете Kartli.'],
-            ],
+            options: new CardOptionsData(
+                color: $definition->options->color,
+                source: new CardSourceData(
+                    sourceUrl: $snapshot['source_url'],
+                    termsCheckedOn: $date,
+                    dateLabel: 'Тарифы Kartli · '.$date,
+                    rateIsEstimated: true,
+                ),
+                topUp: new CardTopUpData(directToCard: true),
+                notes: ['Курс для вашего тарифа проверьте перед пополнением в кабинете Kartli.'],
+                freeIssueCalendarMonth: true,
+                freeActiveFirstYear: $terms['after_year_cents'] !== null,
+                renewalRub: $renewal,
+                renewalUsd: $renewal,
+            ),
         );
     }
 
@@ -114,10 +128,17 @@ final class Kartli extends CardProvider
     protected function calculatorPlan(object $plan): array
     {
         $data = parent::calculatorPlan($plan);
+        if ($plan->quote?->kind === 'estimate' && $plan->options->source->termsCheckedOn === null) {
+            $data['dateLabel'] = 'Условия на '.$plan->checked_at;
+            $data['notes'] = ['Точный курс проверьте в кабинете Kartli перед пополнением.'];
+            if ($plan->options->freeActiveFirstYear) {
+                $data['notes'][] = 'В расчёте для существующей карты принят возраст менее года.';
+            }
+        }
         $day = $plan->limits['topup.day']->maximum_minor ?? null;
         if ($day !== null) {
             $data['fundingWarningRub'] = $day / 100;
-            $data['fundingWarning'] = 'Лимиты пополнения Kartli. ' . implode('. ', $this->fundingLimits($plan)) . '.';
+            $data['fundingWarning'] = 'Лимиты пополнения Kartli. '.implode('. ', $this->fundingLimits($plan)).'.';
         }
 
         return $data;
@@ -134,7 +155,7 @@ final class Kartli extends CardProvider
             if ($max === null) {
                 continue;
             }
-            $limits[$label] = $label . ' до ' . $this->number($max / 100) . ' ₽';
+            $limits[$label] = $label.' до '.$this->number($max / 100).' ₽';
         }
 
         return $limits;
@@ -142,11 +163,18 @@ final class Kartli extends CardProvider
 
     public function page(): array
     {
+        /** @var array{sources:array<string,string>,...<string,mixed>} $page */
         $page = parent::page();
-        if (isset($this->plans[0]->options['termsCheckedOn'])) {
+        $page['sources']['Как узнать курс Kartli'] = 'https://kartli.io/blog/kurs-popolneniya-otkuda-raznica/';
+        if ($this->plans[0]->options->source->termsCheckedOn !== null) {
             $page['source_note'] = 'Проверяем тарифы и лимиты по таблице Kartli. Курс пополнения сервис показывает в личном кабинете.';
             $page['details'] = $this->paymentDetails($this->plans[0]) + ['Лимиты пополнения' => implode('. ', $this->fundingLimits($this->plans[0]))];
-            $page['rate_note'] = 'Курс для расчёта указан по последнему доступному примеру. Проверьте курс своего тарифа перед пополнением.';
+        }
+
+        $page['rate_note'] = 'Точный курс и сумму в долларах Kartli показывает перед подтверждением пополнения в личном кабинете.';
+        if ($this->isExampleRate($this->plans[0])) {
+            $page['rate_note'] = 'В ролике за октябрь 2026 года показан курс тарифа «Для подписок». Для остальных тарифов он взят для примера. Точный курс виден в кабинете Kartli перед подтверждением пополнения.';
+            $page['sources']['Пример пополнения Kartli'] = 'https://www.youtube.com/watch?v=8Mj1KhE1Spg';
         }
 
         return $page;
@@ -202,17 +230,19 @@ final class Kartli extends CardProvider
                     conversionFeeUsd: 0.5,
                     monthlyLimitUsd: 10_000,
                 ),
-                options: [
-                    'sourceUrl' => 'https://kartli.io/legal/rules/',
-                    'directToCard' => true,
-                    'color' => '#4165ad',
-                    'freeIssueCalendarMonth' => true,
-                    'sourceLabel' => 'Правила Kartli · 18.12.2026',
-                    'dateLabel' => 'Курс из видео · октябрь 2026',
-                    'notes' => [
+                options: new CardOptionsData(
+                    color: '#4165ad',
+                    source: new CardSourceData(
+                        sourceUrl: 'https://kartli.io/legal/rules/',
+                        sourceLabel: 'Правила Kartli · 18.12.2026',
+                        dateLabel: 'Курс из видео · октябрь 2026',
+                    ),
+                    topUp: new CardTopUpData(directToCard: true),
+                    notes: [
                         'Курс взят из исторического примера пополнения.',
                     ],
-                ],
+                    freeIssueCalendarMonth: true,
+                ),
             ),
             new CardData(
                 ...$common,
@@ -229,18 +259,22 @@ final class Kartli extends CardProvider
                     conversionFeeUsd: 0.5,
                     monthlyLimitUsd: 50_000,
                 ),
-                options: [
-                    'sourceUrl' => self::TARIFFS_URL, 'directToCard' => true,
-                    'renewalRub' => 0, 'renewalUsd' => 0,
-                    'color' => '#303845',
-                    'freeActiveFirstYear' => true,
-                    'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
-                    'dateLabel' => 'Курс из видео · допущение',
-                    'notes' => [
+                options: new CardOptionsData(
+                    color: '#303845',
+                    source: new CardSourceData(
+                        sourceUrl: self::TARIFFS_URL,
+                        sourceLabel: 'Тарифы Kartli · 18.12.2026',
+                        dateLabel: 'Курс из видео · допущение',
+                    ),
+                    topUp: new CardTopUpData(directToCard: true),
+                    notes: [
                         'Курс для примера перенесён с базового тарифа.',
                         'В расчёте для существующей карты принят возраст менее года.',
                     ],
-                ],
+                    freeActiveFirstYear: true,
+                    renewalRub: 0,
+                    renewalUsd: 0,
+                ),
             ),
             new CardData(
                 ...$common,
@@ -253,28 +287,32 @@ final class Kartli extends CardProvider
                     monthlyUsd: 0,
                     monthlyLimitUsd: 200_000,
                 ),
-                options: [
-                    'sourceUrl' => self::TARIFFS_URL, 'directToCard' => true,
-                    'renewalRub' => 0, 'renewalUsd' => 0,
-                    'color' => '#b98b2e',
-                    'sourceLabel' => 'Тарифы Kartli · 18.12.2026',
-                    'dateLabel' => 'Курс из видео · допущение',
-                    'notes' => [
+                options: new CardOptionsData(
+                    color: '#b98b2e',
+                    source: new CardSourceData(
+                        sourceUrl: self::TARIFFS_URL,
+                        sourceLabel: 'Тарифы Kartli · 18.12.2026',
+                        dateLabel: 'Курс из видео · допущение',
+                    ),
+                    topUp: new CardTopUpData(directToCard: true),
+                    notes: [
                         'Курс для примера перенесён с базового тарифа.',
                     ],
-                ],
+                    renewalRub: 0,
+                    renewalUsd: 0,
+                ),
             ),
         ];
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      */
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);
-        if ($plan->options['freeActiveFirstYear'] ?? false) {
-            $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее ' . $this->charge($plan->fees['maintenance.after_first_year'] ?? null) . '/мес.';
+        if ($plan->options->freeActiveFirstYear) {
+            $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее '.$this->charge($plan->fees['maintenance.after_first_year'] ?? null).'/мес.';
         }
         $tariff['rows']['Месяц без покупок'] = $this->charge($plan->fees['maintenance.inactive'] ?? $plan->fees['maintenance'] ?? null, zeroLabel: 'Бесплатно');
         $tariff['rows']['Оплата не в USD'] = $this->charge($plan->fees['conversion'] ?? null, zeroLabel: 'Без доплаты');
@@ -287,8 +325,8 @@ final class Kartli extends CardProvider
         $refund = $plan->fees['refund'] ?? null;
         if ($refund !== null) {
             $tariff['rows']['Возврат остатка при закрытии'] = $this->charge($refund, zeroLabel: 'Бесплатно')
-                . ($refund->minimumFeeMinor ? ', минимум ' . $this->number($refund->minimumFeeMinor / 100) . ' $' : '');
-            $tariff['rows']['После окончания срока'] = ($plan->options['renewalRub'] ?? null) === 0
+                .($refund->minimumFeeMinor ? ', минимум '.$this->number($refund->minimumFeeMinor / 100).' $' : '');
+            $tariff['rows']['После окончания срока'] = $plan->options->renewalRub === 0
                 ? 'Бесплатный перевыпуск' : 'Закрытие с возвратом остатка';
         }
 
@@ -296,7 +334,7 @@ final class Kartli extends CardProvider
     }
 
     /**
-     * @param Plan $plan
+     * @param  Plan  $plan
      */
     protected function paymentDetails(object $plan): array
     {
@@ -304,9 +342,9 @@ final class Kartli extends CardProvider
         $fee = $plan->fees['topup'] ?? null;
 
         return [
-            'Пополнение' => 'СБП' . ($minimum ? ' от ' . $this->number($minimum / 100) . ' ₽' : '')
-                . ', ' . $this->charge($fee, zeroLabel: 'без отдельной комиссии'),
-            'Срок действия' => $plan->validity_months ? $plan->validity_months . ' месяцев' : 'Уточняется',
+            'Пополнение' => 'СБП'.($minimum ? ' от '.$this->number($minimum / 100).' ₽' : '')
+                .', '.$this->charge($fee, zeroLabel: 'без отдельной комиссии'),
+            'Срок действия' => $plan->validity_months ? $plan->validity_months.' месяцев' : 'Уточняется',
         ];
     }
 }

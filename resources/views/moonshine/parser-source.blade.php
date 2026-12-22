@@ -44,9 +44,9 @@
                         {{ $cardTitle }} <small>Тариф пока не опубликован</small>
                     @endif
                 @elseif ($isZarub && in_array($parser->productSlug(), array_column($cardPlans, 'service'), true))
-                    <a href="{{ route('cards.show', $parser->productSlug()) }}">Zarub · виртуальная Visa</a>
+                    <a href="{{ route('cards.show', $parser->productSlug()) }}">Zarub · тарифы карт</a>
                 @elseif ($isZarub)
-                    Zarub · виртуальная Visa <small>Тариф пока не опубликован</small>
+                    Zarub · тарифы карт <small>Тариф пока не опубликован</small>
                 @elseif ($service)
                     <a href="{{ $productResource->getFormPageUrl($service->id) }}">{{ $service->name }}</a>
                 @else
@@ -92,7 +92,19 @@
 @if ($sync)
     <p class="{{ $sync['error'] ? 'issue' : 'sync-result' }}" role="status">{{ $sync['message'] }}</p>
 @endif
-@if (($isCbr || $isAltyn) && $altynRate)
+@if ($isCbr && isset($exchangeRates['USD']))
+    <p class="hint source-note">
+        <a href="{{ $altynRate['url'] ?? $parser->sourceUrl() }}" target="_blank" rel="noopener noreferrer">ЦБ РФ с {{ $exchangeRates['USD']['effective_on'] }} ↗</a>
+        {{ number_format($exchangeRates['USD']['rub_ten_thousandths'] / 10000, 4, ',', ' ') }} ₽/$.
+        <br>Примерные курсы карт ·
+        @foreach ($cardPlans as $card)
+            @if ($card['featured'] && isset($card['rateSourceUrl']))
+                <a href="{{ route('cards.show', $card['service']) }}">{{ $card['provider'] }}</a>
+                <strong>≈ {{ number_format($card['rate'], 2, ',', ' ') }} ₽/$</strong>.
+            @endif
+        @endforeach
+    </p>
+@elseif ($isAltyn && $altynRate)
     <p class="hint source-note">
         <a href="{{ $altynRate['url'] }}" target="_blank" rel="noopener noreferrer">ЦБ РФ с {{ $altynRate['effective_on'] }} ↗</a>
         {{ number_format($altynRate['cbr_units'] / 10000, 4, ',', ' ') }} ₽/$.
@@ -109,25 +121,25 @@
         <dl>
             <div>
                 <dt>Пробный период · 9.2</dt>
-                <dd>{{ $rules['subscriptions']['free_trial'] ? 'Поддерживается' : 'Не поддерживается' }}</dd>
+                <dd>{{ $rules->freeTrial ? 'Поддерживается' : 'Не поддерживается' }}</dd>
             </div>
             <div>
                 <dt>Авторизация на 0 $ · 9.2</dt>
-                <dd>{{ $rules['subscriptions']['zero_authorization'] ? 'Поддерживается' : 'Запрос отклоняется' }}</dd>
+                <dd>{{ $rules->zeroAuthorization ? 'Поддерживается' : 'Запрос отклоняется' }}</dd>
             </div>
-            @if ($rules['reissue']['paid_unless_included'])
+            @if ($rules->reissuePaidUnlessIncluded)
                 <div>
                     <dt>Перевыпуск · 4.3</dt>
                     <dd>Отдельная плата, если не включён в тариф</dd>
                 </div>
             @endif
-            @if ($rules['limits']['issuer_can_change'])
+            @if ($rules->issuerCanChangeLimits)
                 <div>
                     <dt>Лимиты · 5.1</dt>
                     <dd>Эмитент может изменить</dd>
                 </div>
             @endif
-            @if ($rules['exchange']['rub_usd_set_by_service'])
+            @if ($rules->rubUsdSetByService)
                 <div>
                     <dt>Курс RUB → USD · 8.4</dt>
                     <dd>Устанавливает Алтын</dd>

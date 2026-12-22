@@ -77,7 +77,7 @@ class CardTermsTest extends ParserTestCase
         $this->post(route('card-plans.update', $id), [
             'name' => 'Базовая', 'is_published' => 1, 'issueRub' => '999', 'rate' => '93.14',
         ])->assertRedirect();
-        $this->page('/cards/kartli')->assertOk()->assertSeeText('1 280 ₽')->assertSeeText('93,14 ₽/$');
+        $this->page('/cards/kartli')->assertOk()->assertSeeText('1 280 ₽')->assertSeeText('93,14 ₽/$')->assertDontSeeText('Архивный курс');
         $feeCount = DB::table('card_fees')->where('card_plan_id', $id)->count();
         Assert::same($runner->check($parser, 'admin')['status'], 'unchanged');
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
@@ -116,7 +116,7 @@ class CardTermsTest extends ParserTestCase
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         $this->page('/cards/pipl')->assertOk()->assertSeeText('1 012 ₽')->assertSeeText('от 0,30 $')
-            ->assertSeeText('от 3,5%')->assertSeeText('от 25 $')->assertSeeText('от 10 $')->assertSeeText('Куба, Иран')
+            ->assertSeeText('Архивный курс')->assertSeeText('2 440 ₽ за 25 $')->assertSeeText('от 3,5%')->assertSeeText('от 25 $')->assertSeeText('от 10 $')->assertSeeText('Куба, Иран')
             ->assertDontSeeText('Автоматической проверки пока нет');
         $plan = collect($this->page('/tools')->assertOk()->cardPlans())->sole('id', 'pipl');
         Assert::same($plan['issueRub'], 1012.0);

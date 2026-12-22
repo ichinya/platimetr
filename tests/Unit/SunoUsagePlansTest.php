@@ -36,7 +36,7 @@ class SunoUsagePlansTest
     #[Test]
     public function test_it_maps_source_keys_and_reads_the_actual_charge_for_each_usd_period(): void
     {
-        $variants = (new SunoUsagePlans)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR));
+        $variants = (new SunoUsagePlans)->parse(json_encode($this->snapshot(), JSON_THROW_ON_ERROR))->records;
 
         Assert::count($variants, 7);
         Assert::instanceOf($variants['suno.pro.year'], PlanData::class);

@@ -9,6 +9,8 @@ use App\Domains\Cards\CardWriter;
 use App\Domains\Cards\Data\CardData;
 use App\Domains\Cards\Data\CardFeesData;
 use App\Domains\Cards\Data\CardFundingData;
+use App\Domains\Cards\Data\CardOptionsData;
+use App\Domains\Cards\Data\CardSourceData;
 use App\Domains\Cards\Data\CardUpdateData;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,10 @@ use UnexpectedValueException;
  */
 final class Pipl extends CardProvider
 {
+    public const int USD_MARKUP_BPS = 2_000;
+
+    protected const string EXAMPLE_RATE_LABEL = 'Пример · ноябрь 2026 · 2 440 ₽ за 25 $';
+
     protected const bool COMPARE_SUBSCRIPTIONS = false;
 
     public static function service(): array
@@ -81,20 +87,22 @@ final class Pipl extends CardProvider
                 monthlyUsd: $fees['maintenance_cents'] / 100,
             ),
             funding: new CardFundingData(topupPercent: 0, transferPercent: 0, rate: 97.6, rateDate: '2026-11'),
-            options: [
-                'color' => '#7852df', 'sourceUrl' => $snapshot['source_url'], 'referenceUrl' => $snapshot['reference_url'], 'termsCheckedOn' => $date,
-                'sourceLabel' => 'Пипл · универсальная Visa', 'dateLabel' => 'Условия на ' . $date,
-                'rateIsEstimated' => true,
-                'notes' => [
-                    'Курс из примера пополнения уже включает расходы на перевод. Комиссию за пополнение повторно не добавляем.',
-                    'За покупку учтена минимальная комиссия. Точную сумму проверьте перед оплатой.',
-                ],
-            ],
+            options: new CardOptionsData(
+                color: '#7852df',
+                source: new CardSourceData(
+                    sourceUrl: $snapshot['source_url'],
+                    referenceUrl: $snapshot['reference_url'],
+                    termsCheckedOn: $date,
+                    sourceLabel: 'Пипл · универсальная Visa',
+                    dateLabel: 'Условия на '.$date,
+                    rateIsEstimated: true,
+                ),
+            ),
         ), checkedOn: $checked);
         $writer->fee($plan->id, $plan->source_id, 'decline', 'USD', $fees['decline_from_cents']);
         $writer->fee($plan->id, $plan->source_id, 'topup', 'RUB', bps: $fees['topup_from_bps'], condition: 'published_minimum');
         foreach (['operation', 'day'] as $period) {
-            $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $limits[$period . '_cents']);
+            $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $limits[$period.'_cents']);
         }
         $writer->limit($plan->id, $plan->source_id, $checked, 'topup_usdt', 'operation', 'USD', $limits['usdt_minimum_cents'], null);
         $writer->limit($plan->id, $plan->source_id, $checked, 'first_deposit', 'operation', 'USD', $limits['first_deposit_cents'], null);
@@ -128,15 +136,13 @@ final class Pipl extends CardProvider
                 rate: 97.6,
                 rateDate: '2026-11',
             ),
-            options: [
-                'color' => '#7852df',
-                'sourceLabel' => 'Котировка $25 → 2 440 ₽',
-                'notes' => [
-                    'Эффективный курс рассчитан по примеру пополнения на 25 $. Для других сумм принято линейное масштабирование.',
-                    'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.',
-                ],
-                'dateLabel' => 'Материалы пользователя · ноябрь 2026',
-            ],
+            options: new CardOptionsData(
+                color: '#7852df',
+                source: new CardSourceData(
+                    sourceLabel: 'Котировка $25 → 2 440 ₽',
+                    dateLabel: 'Материалы пользователя · ноябрь 2026',
+                ),
+            ),
         ));
     }
 
@@ -144,8 +150,16 @@ final class Pipl extends CardProvider
     {
         /** @var array{sources:array<string,string>,details:array<string,string>,...<string,mixed>} $page */
         $page = parent::page();
+        $page['sources']['Как проверить сумму пополнения'] = 'https://help.pipl.io/article/popolnenie-i-balans/popolnenie-balansa/';
         $plan = $this->plans[0];
-        if (!isset($plan->options['termsCheckedOn'])) {
+        $page['rate_note'] = $this->isExampleRate($plan)
+            ? 'В примере 2 440 ₽ за 25 $ уже включают расходы на пополнение. Чтобы узнать свой курс, откройте «MasterCard/VISA» → «Пополнить» и разделите итог в рублях на сумму зачисления в долларах.'
+            : 'Курс уже включает комиссию за пополнение. Точный итог проверьте в разделе «MasterCard/VISA» → «Пополнить».';
+        if ($plan->options->source->termsCheckedOn === null) {
+            if ($plan->quote?->kind === 'estimate') {
+                $page['details']['Комиссия за пополнение'] = 'Учтена в примерном курсе';
+            }
+
             return $page;
         }
 
@@ -155,22 +169,21 @@ final class Pipl extends CardProvider
         $rules = json_decode($plan->rules ?? '{}', true, flags: JSON_THROW_ON_ERROR);
         $page['description'] = 'Виртуальная Visa в долларах США. Для выпуска используем цену в рублях из формы заказа универсальной карты.';
         $page['source_note'] = 'Проверяем форму выпуска, комиссии виртуальных карт и ограничения для универсальной Visa. Точная стоимость зависит от способа оплаты.';
-        $page['rate_note'] = 'Примерный курс уже учитывает расходы на пополнение. Отдельно эту комиссию в расчёт не добавляем.';
         $sources = ['Тарифы и выпуск' => $plan->source_url];
-        if (is_string($plan->options['referenceUrl'] ?? null)) {
-            $sources['Условия Visa'] = $plan->options['referenceUrl'];
+        if ($plan->options->source->referenceUrl !== null) {
+            $sources['Условия Visa'] = $plan->options->source->referenceUrl;
         }
         $page['sources'] = $sources + $page['sources'];
         $page['details'] = [
-                'Выпуск по тарифу' => $this->number($details['usd_cents'] / 100) . ' $',
-                'Срок действия по справке Пипл' => $plan->validity_months . ' мес.',
-                'Выпуск за криптовалюту' => $this->number($details['usdt_hundredths'] / 100) . ' USDT',
-                'Первое пополнение при выпуске' => 'от ' . $this->number($plan->limits['first_deposit.operation']->minimum_minor / 100) . ' $',
-                'Повторное пополнение через USDT' => 'от ' . $this->number($plan->limits['topup_usdt.operation']->minimum_minor / 100) . ' $',
-                'Комиссия за пополнение' => 'от ' . $this->charge($plan->fees['topup.published_minimum']) . ', зависит от способа',
-                'За весь срок действия' => 'до ' . $this->number($details['lifetime_cents'] / 100) . ' $',
-                'Страны с ограничениями' => implode(', ', $rules['restricted_countries']),
-            ] + $page['details'];
+            'Выпуск по тарифу' => $this->number($details['usd_cents'] / 100).' $',
+            'Срок действия по справке Пипл' => $plan->validity_months.' мес.',
+            'Выпуск за криптовалюту' => $this->number($details['usdt_hundredths'] / 100).' USDT',
+            'Первое пополнение при выпуске' => 'от '.$this->number($plan->limits['first_deposit.operation']->minimum_minor / 100).' $',
+            'Повторное пополнение через USDT' => 'от '.$this->number($plan->limits['topup_usdt.operation']->minimum_minor / 100).' $',
+            'Комиссия за пополнение' => 'от '.$this->charge($plan->fees['topup.published_minimum']).' в зависимости от способа. Учтена в курсе',
+            'За весь срок действия' => 'до '.$this->number($details['lifetime_cents'] / 100).' $',
+            'Страны с ограничениями' => implode(', ', $rules['restricted_countries']),
+        ] + $page['details'];
 
         return $page;
     }
@@ -179,6 +192,15 @@ final class Pipl extends CardProvider
     protected function calculatorPlan(object $plan): array
     {
         $data = parent::calculatorPlan($plan);
+        if (! $this->isExampleRate($plan)) {
+            $data['sourceLabel'] = 'Пипл · универсальная Visa';
+        }
+        $data['notes'] = [
+            'Комиссия за пополнение уже включена в курс.',
+            $plan->options->source->termsCheckedOn === null
+                ? 'Для комиссии за покупку используется нижняя граница. Минимумы, срок действия и стоимость перевыпуска требуют подтверждения.'
+                : 'За покупку учтена минимальная комиссия. Точную сумму проверьте перед оплатой.',
+        ];
         $minimum = $plan->limits['first_deposit.operation']->minimum_minor ?? null;
         if ($minimum !== null) {
             $data['firstDepositUsd'] = $minimum / 100;
@@ -193,12 +215,12 @@ final class Pipl extends CardProvider
     {
         $tariff = parent::tariff($plan);
         if (isset($plan->fees['purchase'])) {
-            $tariff['purchase'] = 'от ' . $tariff['purchase'];
+            $tariff['purchase'] = 'от '.$tariff['purchase'];
             $tariff['rows']['За покупку'] = $tariff['purchase'];
         }
 
         if (isset($plan->fees['decline'])) {
-            $tariff['rows']['Отклонённая операция'] = 'от ' . $this->charge($plan->fees['decline']);
+            $tariff['rows']['Отклонённая операция'] = 'от '.$this->charge($plan->fees['decline']);
         }
 
         return $tariff;

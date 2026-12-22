@@ -40,14 +40,14 @@ abstract class ManualPricing implements CatalogParser, LocalParser
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
-    /** @return array<string,PlanData> */
-    public function parseLocal(?string $snapshot, string $origin): array
+    /** @return ParserResultData<array<string,PlanData>> */
+    public function parseLocal(?string $snapshot, string $origin): ParserResultData
     {
         return $this->parse($snapshot ?? $this->localSnapshot());
     }
 
-    /** @return array<string,PlanData> */
-    public function parse(string $snapshot): array
+    /** @return ParserResultData<array<string,PlanData>> */
+    public function parse(string $snapshot): ParserResultData
     {
         $data = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
         if (! is_array($data) || ($data['url'] ?? null) !== $this->sourceUrl()) {
@@ -81,13 +81,13 @@ abstract class ManualPricing implements CatalogParser, LocalParser
             }
             $records[$slug] = new PlanData(
                 name: $row['name'],
-                slug: $slug,
                 price: new PlanPriceData($cents, match ($period) {
                     'месяц' => 'P1M',
                     'год' => 'P1Y',
                     'бессрочно' => null,
                     default => throw new UnexpectedValueException('Неизвестный срок тарифа '.$slug.'.'),
                 }),
+                slug: $slug,
                 manual: new ManualPlanData(
                     hash: hash('sha256', json_encode([$row, $data['url'], $data['verified_on']], JSON_THROW_ON_ERROR)),
                     verifiedOn: $data['verified_on'],
@@ -96,6 +96,6 @@ abstract class ManualPricing implements CatalogParser, LocalParser
             );
         }
 
-        return $records;
+        return new ParserResultData($records);
     }
 }

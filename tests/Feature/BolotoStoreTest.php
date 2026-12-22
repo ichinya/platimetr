@@ -78,7 +78,7 @@ class BolotoStoreTest extends TestCase
                 ['text' => '✳️ Claude Pro · нет в наличии', 'data' => 'private'],
             ]]]],
         ];
-        $records = array_values((new BolotoStore)->parse(json_encode($buttons, JSON_THROW_ON_ERROR)));
+        $records = array_values((new BolotoStore)->parse(json_encode($buttons, JSON_THROW_ON_ERROR))->records);
         Assert::same($records, [
             ['category' => 'Suno', 'title' => 'Suno Pro', 'priceKop' => 125_050, 'stock' => 9],
             ['category' => 'Claude', 'title' => 'Claude Pro', 'priceKop' => null, 'stock' => 0],
