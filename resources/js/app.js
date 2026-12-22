@@ -1,7 +1,10 @@
 import '../css/app.css';
+import { suggestServices } from './catalog.js';
 import { esc } from './escape.js';
 import { calculateTopup } from './pricing/engine.js';
 import { PROVIDERS, exchangeRates } from './cards/providers.js';
+
+suggestServices(document.getElementById('search-form'));
 
 const featured = document.querySelector('.example-card[data-amount]');
 if (featured) {
@@ -26,7 +29,7 @@ if (featured) {
             <div><strong>Через ${esc(card.provider)}</strong><span>${esc(label)}</span></div>
             <b>≈ ${amount} ₽</b>
         </div>`;
-    }).join('');
+    }).join('') || '<p>Нет доступных карт для расчёта.</p>';
 }
 
 const calculatorSections = new Set(['topup', 'subscriptions', 'receive', 'travel', 'cards', 'shops']);

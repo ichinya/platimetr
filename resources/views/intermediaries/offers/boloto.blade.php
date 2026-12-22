@@ -1,5 +1,5 @@
-<x-find-layout
-    :title="$item['title'].' в «Болоте» — цена и способы оплаты · Сравни оплату'"
+<x-layout
+    :title="$item['title'].' в «Болоте» — цена и способы оплаты'"
     :description="'Цена и наличие '.$item['title'].' в Boloto Store на '.$date.'. Итог при оплате через СБП, картой, SberPay или криптовалютой.'"
     :entry="$terms->isEmpty() ? 'resources/css/find.css' : ['resources/css/find.css', 'resources/js/pricing/renewals.js']"
 >
@@ -90,4 +90,4 @@
             @endif
         </div>
     </main>
-</x-find-layout>
+</x-layout>

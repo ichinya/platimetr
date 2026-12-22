@@ -372,6 +372,22 @@ scenarios.set('Any shop can list an available monthly offer without colliding wi
     assert.deepEqual(merchantOffers('gemini', plan, stores), []);
 });
 
+scenarios.set('Boloto Suno Pro with unconfirmed activation is ranked by its full SBP price', () => {
+    const plan = { id: 73, name: 'Pro', period: 'месяц' };
+    const item = {
+        service: 'suno', planId: plan.id, plan: 'Pro', title: 'Suno Pro', access: 'unknown', months: null,
+        stock: 9, priceKop: 125000, quote: { sbp: 132500, sbpFee: 7500 }, path: '/shops/boloto/suno-pro',
+    };
+    const compare = (items) => merchantOffers('suno', plan, { boloto: { name: 'Болото', items } });
+    const offers = compare([item]);
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0].first, 132500);
+    assert.equal(offers[0].listing, item);
+    for (const change of [{ stock: 0 }, { planId: 74 }, { months: 3 }, { quote: null }, { quote: { sbp: 0 } }]) {
+        assert.deepEqual(compare([{ ...item, ...change }]), []);
+    }
+});
+
 scenarios.set('Shop filters distinguish account bundles, accounts with KYC and standalone verification', () => {
     const offers = [
         { category: 'Claude', access: 'kyc' },

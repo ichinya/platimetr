@@ -1,4 +1,4 @@
-<a class="brand" href="{{ route('home') }}" aria-label="Сравни оплату, главная">
-    <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
-    <span>сравни оплату<span class="brand-dot">.</span></span>
+<a class="brand" href="{{ route('home') }}" aria-label="Платиметр, главная">
+    <img src="{{ asset('favicon.svg') }}" width="38" height="38" alt="">
+    <span>Платиметр</span>
 </a>

@@ -18,6 +18,30 @@ use Tests\TestCase;
 class CatalogTest extends TestCase
 {
     #[Test]
+    public function test_home_shows_the_lowest_published_paid_monthly_price(): void
+    {
+        $product = Product::factory()->create(['name' => 'Music']);
+        foreach ([0, 1599, 1099] as $price) {
+            ProductPlan::factory()->for($product)->create(['period' => 'месяц', 'price_cents' => $price]);
+        }
+        ProductPlan::factory()->for($product)->create(['period' => 'год', 'price_cents' => 999]);
+        ProductPlan::factory()->for($product)->create(['period' => 'месяц', 'price_cents' => 499, 'is_published' => false]);
+
+        $this->withoutVite()->page('/')->assertOk()->assertSeeTextInOrder(['Music', 'от $10,99', '/ мес.']);
+    }
+
+    #[Test]
+    public function test_search_suggestions_cover_the_whole_published_catalog(): void
+    {
+        Product::factory()->count(5)->create(['sort_order' => 1]);
+        Product::factory()->create(['slug' => 'tea', 'name' => 'Tea', 'aliases' => 'чай', 'sort_order' => 2]);
+        Product::factory()->create(['name' => 'Hidden', 'is_published' => false]);
+
+        $this->page('/find.json')->assertOk()->assertSee('"/find/tea"', false)
+            ->assertSee('Tea')->assertDontSee('Hidden')->assertDontSee('is_published');
+    }
+
+    #[Test]
     public function test_the_home_page_loads_before_the_catalog_is_populated(): void
     {
         $this->withoutVite()->page('/')->assertOk()->assertDontSee('/find/suno');

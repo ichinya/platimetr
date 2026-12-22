@@ -1,3 +1,4 @@
+import { readScenarios, scenarioKey } from '../scenarios.js';
 import { cardLabels, planCount } from '../cards/labels.js';
 import { esc } from '../escape.js';
 import '../../css/tools.css';
@@ -9,6 +10,7 @@ import { renderExplore, bindExplore } from './explore.js';
 import { AFFILIATE_LINKS } from './affiliate-links.js';
 
 const PATHS = {
+    arrow: 'M5 19 19 5M6 5h13v13',
     home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3V10Z',
     card: 'M3 5h18v14H3V5Zm0 5h18M6 15h4',
     calculator: 'M6 3h12v18H6V3Zm3 4h6m-6 5h1m4 0h1m-6 4h1m4 0h1',
@@ -34,7 +36,6 @@ const PATHS = {
     sparkles: 'm12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3Z',
     filter: 'M4 7h16M7 12h10m-7 5h4',
     chart: 'M4 3v17h17M8 16v-5m5 5V7m5 9V4',
-    menu: 'M4 6h16M4 12h16M4 18h16',
     chevron: 'm7 10 5 5 5-5',
     copy: 'M8 8h13v13H8V8ZM4 16H2V2h14v2',
     trash: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -55,14 +56,13 @@ const plural = (n, a, b, c) =>
     n % 100 > 10 && n % 100 < 20 ? c : n % 10 === 1 ? a : n % 10 >= 2 && n % 10 <= 4 ? b : c;
 const labels = {
     home: 'Обзор',
-    topup: 'Сколько внести',
+    topup: 'Пополнение',
     subscriptions: 'Мои подписки',
-    receive: 'Получать деньги',
-    travel: 'Для путешествий',
-    cards: 'Все карты',
-    shops: 'Магазины подписок',
+    receive: 'Выплаты',
+    travel: 'Поездки',
+    cards: 'Подбор карты',
+    shops: 'Посредники',
 };
-const STORAGE = 'sravni-oplatu-v2';
 const defaultCard = PROVIDERS.find((card) => card.id === 'zarub') ?? PROVIDERS[0];
 const DEFAULT = {
     page: 'home',
@@ -98,10 +98,7 @@ const DEFAULT = {
     renewalAssumption: false,
     timelineIndex: 0,
 };
-let stored = {};
-try {
-    stored = JSON.parse(localStorage.getItem(STORAGE) || '{}');
-} catch {}
+const stored = readScenarios();
 const state = { ...structuredClone(DEFAULT), ...stored };
 if (!Array.isArray(state.basket)) state.basket = structuredClone(DEFAULT.basket);
 if (!Array.isArray(state.pins)) state.pins = [...DEFAULT.pins];
@@ -114,7 +111,7 @@ let toastTimer,
     lastHorizons = [];
 function save() {
     try {
-        localStorage.setItem(STORAGE, JSON.stringify(state));
+        localStorage.setItem(scenarioKey, JSON.stringify(state));
     } catch {}
 }
 function toast(message) {
@@ -128,7 +125,6 @@ function navigate(page) {
     if (!Object.hasOwn(labels, page)) return;
     state.page = page;
     history.replaceState(null, '', `#${page}`);
-    document.body.classList.remove('nav-open');
     save();
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -159,27 +155,24 @@ function quickModels() {
         .sort((a, b) => a.r.totalCashKop - b.r.totalCashKop);
 }
 function shell() {
-    const nav = [
-        ['home', 'home', 'Обзор'],
-        ['topup', 'calculator', 'Сколько внести'],
-        ['subscriptions', 'layers', 'Мои подписки'],
-        ['receive', 'download', 'Получать деньги'],
-        ['travel', 'plane', 'Для путешествий'],
-    ];
-    document.getElementById('sidebar').innerHTML =
-        `<a class="brand" href="./" aria-label="На главную — Сравни оплату"><span class="brand-mark"><i></i><i></i></span><span>сравни<br><b>оплату<span class="brand-dot">.</span></b></span></a><button class="icon-btn nav-close" data-action="menu" aria-label="Закрыть меню">${icon('close', 20)}</button><span class="nav-label">ВАШИ ВОЗМОЖНОСТИ</span><nav><a class="nav-item landing-entry" href="./" aria-label="На главную и поиск подписки" title="На главную и поиск подписки">${icon('search')}<span>На главную</span></a>${nav.map(([id, ic, title]) => `<button class="nav-item ${state.page === id ? 'active' : ''}" data-action="navigate" data-page="${id}" aria-label="${esc(title)}" title="${esc(title)}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${title}</span>${id === 'receive' ? '<span class="nav-new">NEW</span>' : ''}</button>`).join('')}<span class="nav-label second-label">КАТАЛОГ</span>${[
-            ['cards', 'card', 'Все карты'],
-            ['shops', 'receipt', 'Магазины подписок'],
-        ]
-            .map(
-                ([id, ic, title]) =>
-                    `<button class="nav-item ${state.page === id ? 'active' : ''}" data-action="navigate" data-page="${id}" aria-label="${esc(title)}" title="${esc(title)}" ${state.page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${title}</span></button>`,
-            )
-            .join(
-                '',
-            )}</nav><div class="sidebar-tip"><span class="tip-symbol">${icon('shield', 25)}</span><h3>Всё по-честному</h3><p>Считаем комиссии.<br>Показываем источники.<br>Объясняем каждый итог.</p><button data-action="methodology">Как это работает</button></div><button class="sidebar-help" data-action="feedback">${icon('help', 18)} Предложить сервис</button>`;
-    document.getElementById('header').innerHTML =
-        `<div class="topbar-left"><button class="icon-btn mobile-menu" data-action="menu" aria-label="Открыть меню">${icon('menu')}</button><span class="breadcrumb">Калькуляторы <span>/</span> <b>${labels[state.page]}</b></span></div><div class="topbar-right"><button class="data-status" data-action="sources" aria-label="Источники демотарифов">${icon('info', 15)} Демо · ваши тарифы</button><button class="saved-button" data-action="saved" aria-label="Мои сценарии">${icon('save', 18)}<span>Мои сценарии</span></button><span class="profile-avatar" aria-label="Локальный профиль">И</span></div>`;
+    const bar = document.getElementById('tool-bar');
+    const shops = state.page === 'shops';
+    document.title = `${state.page === 'home' ? 'Калькуляторы' : labels[state.page]} — Платиметр`;
+    document.querySelectorAll('a[href$="/shops"]').forEach(link => {
+        if (shops) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+    });
+    bar.hidden = shops;
+    if (shops) return;
+    const tools = Object.entries(labels).filter(([id]) => id !== 'shops');
+    bar.innerHTML = `<nav aria-label="Калькуляторы">${tools.map(([id, title]) =>
+        `<button data-action="navigate" data-page="${id}" ${state.page === id ? 'aria-current="page"' : ''}>${esc(title)}</button>`
+    ).join('')}</nav>
+    <select aria-label="Выбрать калькулятор">${tools.map(([id, title]) =>
+        `<option value="${id}" ${state.page === id ? 'selected' : ''}>${esc(title)}</option>`
+    ).join('')}</select>
+    <button data-action="saved">${icon('save', 18)} Мои сценарии</button>`;
+    bar.querySelector('select').addEventListener('change', event => navigate(event.target.value));
 }
 function pageHeading(eyebrow, title, description, action = '') {
     return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${description}</p></div>${action}</div>`;
@@ -189,7 +182,7 @@ function home() {
         best = models[0],
         frontCard = PROVIDERS[0];
     return `
-<section class="hero"><div class="hero-copy"><div class="hero-eyebrow"><span class="eyebrow-pill">Платежи без границ</span><span>Считаем всё до рубля</span></div><h1>Найди свой способ<br><span>платить за рубежом.</span></h1><p>Карты, подписки и зарубежные выплаты.<br>Сравни полную стоимость под свой сценарий.</p><div class="hero-actions"><button class="btn btn-primary" data-action="navigate" data-page="topup">${icon('calculator', 18)} Рассчитать платёж</button><button class="btn btn-secondary" data-action="navigate" data-page="cards">Посмотреть карты</button></div><div class="hero-trust"><span>${icon('check', 15)} Все комиссии учтены в модели</span><span>${icon('check', 15)} Рейтинг по стоимости</span></div></div><div class="hero-art" aria-label="Визуализация карты и стоимости платежа"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-orbit orbit-three"></div><div class="art-spark spark-a">✦</div><div class="art-spark spark-b">✦</div><div class="art-card art-card-back">${cardArt(PROVIDERS[1])}</div><div class="art-card art-card-front">${cardArt(frontCard)}</div><div class="art-invoice"><span class="art-invoice-icon">${icon('receipt', 21)}</span><div><small>Ваш месячный бюджет</small><strong>${usd(Math.round(number(state.quickAmount) * 100))}</strong></div><span class="mini-check">${icon('check', 14)}</span></div><div class="art-result"><span class="art-result-label">${icon('sparkles', 15)} По сценарию на год</span><strong>${best ? rub(best.r.averageCashKop) : 'Выберите способ'}</strong><span>в среднем в месяц ${best ? `· ${esc(best.p.provider)}` : ''}</span><div class="art-result-bottom"><span class="tiny-bars"><i></i><i></i><i></i><i></i><i></i></span><span>С выпуском и комиссиями</span></div></div><span class="art-caption">Иллюстрация расчёта · оценка расходов</span></div></section>
+<section class="hero"><div class="hero-copy"><div class="hero-eyebrow"><span class="eyebrow-pill">Платиметр</span></div><h1>Калькуляторы<br><span>зарубежных платежей</span></h1><p>Рассчитайте пополнение карты или сравните<br> расходы на подписки за год.</p><div class="hero-actions"><button class="btn btn-primary" data-action="navigate" data-page="topup">${icon('calculator', 18)} Рассчитать платёж</button><button class="btn btn-secondary" data-action="navigate" data-page="cards">Посмотреть карты</button></div><div class="hero-trust"><span>${icon('check', 15)} Учитываем комиссии</span><span>${icon('check', 15)} Рейтинг по стоимости</span></div></div><div class="hero-art" aria-label="Визуализация карты и стоимости платежа"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-orbit orbit-three"></div><div class="art-spark spark-a">✦</div><div class="art-spark spark-b">✦</div><div class="art-card art-card-back">${cardArt(PROVIDERS[1])}</div><div class="art-card art-card-front">${cardArt(frontCard)}</div><div class="art-invoice"><span class="art-invoice-icon">${icon('receipt', 21)}</span><div><small>Ваш месячный бюджет</small><strong>${usd(Math.round(number(state.quickAmount) * 100))}</strong></div><span class="mini-check">${icon('check', 14)}</span></div><div class="art-result"><span class="art-result-label">${icon('sparkles', 15)} По сценарию на год</span><strong>${best ? rub(best.r.averageCashKop) : 'Выберите способ'}</strong><span>в среднем в месяц ${best ? `· ${esc(best.p.provider)}` : ''}</span><div class="art-result-bottom"><span class="tiny-bars"><i></i><i></i><i></i><i></i><i></i></span><span>С выпуском и комиссиями</span></div></div><span class="art-caption">Иллюстрация расчёта · оценка расходов</span></div></section>
 <section class="task-grid" aria-label="Выберите задачу">${[
         ['subscriptions', 'layers', 'Оплачивать подписки', 'Соберите свои сервисы', 'blue'],
         ['receive', 'download', 'Получать деньги', 'Google, PayPal, Stripe', 'green'],
@@ -206,7 +199,7 @@ function home() {
 }
 function homeResults(models) {
     if (!models.length)
-        return `<div class="empty-state panel">${icon('info', 30)}<h3>Для этого способа пока нет котировок</h3><p>В макете рассчитано пополнение через СБП. Выберите его, чтобы сравнить исторические тарифы.</p><button class="btn btn-secondary" data-action="quick-sbp">Выбрать СБП</button></div>`;
+        return `<div class="empty-state panel">${icon('info', 30)}<h3>Для этого способа пока нет котировок</h3><p>Выберите СБП, чтобы сравнить доступные тарифы.</p><button class="btn btn-secondary" data-action="quick-sbp">Выбрать СБП</button></div>`;
     const shown = models.slice(0, 4);
     const pinned = models.filter((x) => state.pins.includes(x.p.id) && !shown.includes(x));
     return `<div class="comparison-caption"><span>Сравнение за первый год <b>${planCount(models.length)}</b></span><span>${icon('shield', 15)} Без влияния партнёрского вознаграждения</span></div><div class="comparison-list panel"><div class="comparison-columns"><span>Карта и условия</span><span>Первый месяц</span><span>Второй месяц</span><span>За первый год</span><span></span></div>${[...shown, ...pinned].map((x) => comparisonRow(x, models.findIndex((y) => y.p.id === x.p.id) + 1)).join('')}</div><div class="comparison-foot"><span>Источники курсов и даты проверки указаны в условиях карт.</span><button class="text-button" data-action="sources">Посмотреть источники</button></div>`;
@@ -280,7 +273,7 @@ function topupResults() {
         }
     }
     if (!ranked.length || number(state.amount) <= 0)
-        return `<div class="empty-state panel">${icon('calculator', 32)}<h3>Не хватает данных для сравнения</h3><p>${number(state.amount) <= 0 ? 'Введите положительную сумму платежа.' : 'Для выбранного способа пополнения или требований пока нет котировки. Для деморасчёта выберите СБП.'}</p></div>`;
+        return `<div class="empty-state panel">${icon('calculator', 32)}<h3>Не хватает данных для сравнения</h3><p>${number(state.amount) <= 0 ? 'Введите положительную сумму платежа.' : 'Для выбранного способа пополнения или требований пока нет котировки. Для расчёта выберите СБП.'}</p></div>`;
     const best = ranked[0],
         shown = ranked.slice(0, state.topN),
         pinned = all.filter((x) => state.pins.includes(x.p.id) && !shown.some((y) => y.p.id === x.p.id));
@@ -416,7 +409,7 @@ function showProvider(id) {
 function methodology() {
     openModal(
         'Как устроено сравнение',
-        `<div class="method-grid"><section><span>${icon('calculator', 24)}</span><h3>Считаем весь путь денег</h3><p>Итог счёта, комиссия покупки, обслуживание, перевод на карту, конвертация и пополнение. Выпуск добавляем один раз.</p></section><section><span>${icon('wallet', 24)}</span><h3>Разделяем взнос и расходы</h3><p>Минимальное пополнение может оставить деньги на карте. Остаток остаётся вашим и переносится на следующий месяц.</p></section><section><span>${icon('calendar', 24)}</span><h3>Учитываем время</h3><p>На горизонте 1, 3 и 5 лет учитываем известный срок карты, обслуживание и перевыпуск. Неизвестные периоды помечаем отдельно.</p></section><section><span>${icon('shield', 24)}</span><h3>Показываем границы данных</h3><p>Это интерактивный макет на ваших исторических тарифах. Курс на дату будущей оплаты неизвестен. Отсутствие комиссии в источнике не означает нулевую комиссию.</p></section></div><div class="notice blue">${icon('info', 21)}<div><strong>Сервис помогает сравнить, но не принимает платежи</strong><p>Реальные условия проверяются у провайдера. Расчёт не гарантирует приём карты конкретным магазином.</p></div></div><h3>Партнёрские переходы</h3><p>В рабочей версии переходы будут выполняться по реферальным ссылкам владельца. Вознаграждение не меняет сортировку и расчёты. В макете ссылки для покупки ещё не подключены.</p>`,
+        `<div class="method-grid"><section><span>${icon('calculator', 24)}</span><h3>Считаем весь путь денег</h3><p>Итог счёта, комиссия покупки, обслуживание, перевод на карту, конвертация и пополнение. Выпуск добавляем один раз.</p></section><section><span>${icon('wallet', 24)}</span><h3>Разделяем взнос и расходы</h3><p>Минимальное пополнение может оставить деньги на карте. Остаток остаётся вашим и переносится на следующий месяц.</p></section><section><span>${icon('calendar', 24)}</span><h3>Учитываем время</h3><p>На горизонте 1, 3 и 5 лет учитываем известный срок карты, обслуживание и перевыпуск. Неизвестные периоды помечаем отдельно.</p></section><section><span>${icon('shield', 24)}</span><h3>Показываем границы данных</h3><p>Расчёт опирается на тарифы на дату проверки. Курс на дату будущей оплаты неизвестен. Отсутствие комиссии в источнике не означает нулевую комиссию.</p></section></div><div class="notice blue">${icon('info', 21)}<div><strong>Сервис помогает сравнить, но не принимает платежи</strong><p>Реальные условия проверяются у провайдера. Расчёт не гарантирует приём карты конкретным магазином.</p></div></div><h3>Партнёрские переходы</h3><p>В рабочей версии переходы будут выполняться по реферальным ссылкам владельца. Вознаграждение не меняет сортировку и расчёты. Доступность покупки уточняйте у продавца.</p>`,
     );
 }
 function sources() {
@@ -478,7 +471,7 @@ const ui = { icon, esc, rub, usd, navigate, toast, openModal, showProvider, save
 function render() {
     shell();
     const main = document.getElementById('main');
-    main.className = `app-container page-${state.page}`;
+    main.className = `app-container wrap page-${state.page}`;
     main.innerHTML =
         state.page === 'home'
             ? home()
@@ -496,7 +489,6 @@ document.addEventListener('click', (e) => {
         id = el.dataset.id,
         v = el.dataset.value;
     if (a === 'navigate') navigate(el.dataset.page);
-    else if (a === 'menu') document.body.classList.toggle('nav-open');
     else if (a === 'methodology') methodology();
     else if (a === 'sources') sources();
     else if (a === 'provider') showProvider(id);
@@ -631,7 +623,7 @@ document.addEventListener('click', (e) => {
     } else if (a === 'feedback')
         openModal(
             'Какой сервис добавить?',
-            `<form id="suggest-form"><label class="field"><span>Название сервиса</span><input class="field-input" name="suggestName" required placeholder="Например, ваша зарубежная карта"></label><label class="field"><span>Ссылка на условия</span><input class="field-input" name="suggestUrl" type="url" placeholder="https://"></label><button class="btn btn-primary btn-full" type="submit">Сохранить предложение</button><p class="field-hint">В макете предложение сохраняется только в этом браузере.</p></form>`,
+            `<form id="suggest-form"><label class="field"><span>Название сервиса</span><input class="field-input" name="suggestName" required placeholder="Например, ваша зарубежная карта"></label><label class="field"><span>Ссылка на условия</span><input class="field-input" name="suggestUrl" type="url" placeholder="https://"></label><button class="btn btn-primary btn-full" type="submit">Сохранить предложение</button><p class="field-hint">Предложение сохраняется только в этом браузере.</p></form>`,
         );
 });
 document.addEventListener('change', (e) => {

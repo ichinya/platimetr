@@ -1,5 +1,5 @@
-<x-find-layout
-    :title="'Витрина «'.$name.'» — цены и наличие · Сравни оплату'"
+<x-layout
+    :title="'Витрина «'.$name.'» — цены и наличие'"
     :description="'Предложения «'.$name.'» по категориям. Подписки, аккаунты и услуги верификации.'"
     entry="resources/css/find.css"
 >
@@ -47,4 +47,4 @@
             </div>
         </div>
     </main>
-</x-find-layout>
+</x-layout>

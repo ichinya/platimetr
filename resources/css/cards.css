@@ -1,4 +1,10 @@
-@import './app.css';
+@import './site.css';
+
+body { background: linear-gradient(#edf6ff, #f7f9fd 520px) no-repeat, #f7f9fd }
+.service-tile, .source-panel, .rate-panel, .plan-panel {
+    background: white;
+    box-shadow: var(--shadow);
+}
 
 .card-directory {
     padding-bottom: 64px;
@@ -13,7 +19,7 @@
     letter-spacing: -.04em;
 }
 .card-directory h1 {
-    font-size: clamp(36px, 4.5vw, 58px);
+    font-size: clamp(34px, 4.1vw, 50px);
 }
 .card-directory h2 {
     font-size: clamp(24px, 2.5vw, 30px);
@@ -26,7 +32,7 @@
     font-size: 13px;
 }
 .card-intro {
-    padding: 60px 0 38px;
+    padding: 52px 0 38px;
 }
 .card-intro .eyebrow {
     color: var(--blue);
@@ -55,7 +61,7 @@
     gap: 22px;
     transition: box-shadow .2s, border-color .2s;
 }
-.service-tile:hover {
+.service-tile:hover, .service-tile:focus-visible {
     border-color: #93a6f8;
     box-shadow: 0 12px 30px #1528630c;
 }
@@ -247,7 +253,7 @@
     gap: 30px;
     align-items: center;
     padding: 44px 52px;
-    background: linear-gradient(105deg, #f6f8fd, #eef2fb);
+    background: linear-gradient(100deg, #edf5ff 28%, #e8f4ff77), url('../sky.webp') center / cover;
     border-radius: 30px;
 }
 .hero-art {
@@ -307,7 +313,7 @@
 }
 .plan-panel:target {
     border-color: var(--blue);
-    box-shadow: 0 0 0 2px #3158f522;
+    box-shadow: 0 0 0 2px #1859ed22;
 }
 .plan-panel h3 {
     font-size: 20px;

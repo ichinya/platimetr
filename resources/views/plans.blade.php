@@ -1,12 +1,12 @@
-<x-find-layout
-    :title="($periods ? 'Тарифы ' : 'Предложения ').$product->name.' — Сравни оплату'"
+<x-layout
+    :title="($periods ? 'Тарифы ' : 'Предложения ').$product->name"
     :description="'Сравните варианты оплаты '.$product->name.' и итоговую стоимость в рублях.'"
     entry="resources/css/find.css"
 >
     <main id="main" @class(['plan-picker', 'two-periods' => $hasPairs]) tabindex="-1">
         <a class="back-link" href="{{ route('find') }}">← Все сервисы</a>
         <h1>
-            <span class="product-mark {{ $product->slug }}" aria-hidden="true">{{ $product->mark }}</span>
+            <x-service-icon :slug="$product->slug" :mark="$product->mark" />
             {{ $periods ? 'Тарифы '.$product->name : $product->name }}
         </h1>
         @if ($periods)
@@ -88,4 +88,4 @@
             <a class="secondary" href="{{ route('catalog.plan', ['service' => $product->slug, 'invoice' => 1]) }}">Рассчитать оплату по своему счёту</a>
         </div>
     </main>
-</x-find-layout>
+</x-layout>

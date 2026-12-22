@@ -27,20 +27,21 @@ export function filterOffers(items, { filter, category }) {
 /** @param {string} slug @param {Plan|null} plan */
 export function storeListing(slug, plan, items = BOLOTO) {
     if (!plan || !['месяц', 'календарный месяц'].includes(plan.period)) return null;
-    return items.find((offer) => (offer.service ?? offer.category.toLowerCase()) === slug
+    const matches = items.filter((offer) => (offer.service ?? offer.category.toLowerCase()) === slug
         && ('planId' in offer ? offer.planId != null && offer.planId === plan.id : offer.plan === plan.name)
         && (offer.months ?? 1) === 1
         && (!offer.access || ['own', 'unknown'].includes(offer.access))
         && offer.available !== false && (offer.stock == null || offer.stock > 0)
-        && offer.priceKop != null && offer.priceKop > 0 && offer.quote) ?? null;
+        && offer.priceKop > 0 && offer.quote?.sbp > 0);
+    return matches.find((offer) => offer.access === 'own') ?? matches[0] ?? null;
 }
 
 /** @param {string} slug @param {Plan|null} plan */
 export function merchantOffers(slug, plan, merchants = MERCHANTS) {
     const offers = [];
     for (const [shop, catalog] of Object.entries(merchants)) {
-        const listing = storeListing(slug, plan, catalog.items.filter((item) => item.access === 'own'));
-        if (!listing?.quote || !(listing.quote.sbp > 0)) continue;
+        const listing = storeListing(slug, plan, catalog.items);
+        if (!listing) continue;
         offers.push({
             id: 'shop-' + shop,
             shop,

@@ -1,5 +1,5 @@
-<x-find-layout
-    title="Подобрать оплату — Сравни оплату"
+<x-layout
+    title="Подобрать оплату"
     description="Выберите подписку, укажите сумму — и сравните способы оплаты с учётом выпуска карты и комиссий."
     entry="resources/js/pages/find.js"
 >
@@ -20,4 +20,4 @@
     </main>
 
     <dialog id="calculation-dialog" aria-labelledby="dialog-title"></dialog>
-</x-find-layout>
+</x-layout>

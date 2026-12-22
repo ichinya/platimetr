@@ -1,5 +1,5 @@
-<x-find-layout
-    :title="$item['title'].' · '.$name.' — Сравни оплату'"
+<x-layout
+    :title="$item['title'].' · '.$name"
     :description="'Условия предложения '.$item['title'].' в магазине «'.$name.'».'"
     entry="resources/css/find.css"
 >
@@ -16,4 +16,4 @@
             <p>Нет в наличии</p>
         @endif
     </main>
-</x-find-layout>
+</x-layout>

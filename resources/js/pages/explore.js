@@ -423,8 +423,13 @@ function renderShops(state, ui) {
     const price = max?.quote?.[s.method];
     const showKnown = ['all', 'own'].includes(s.filter) && !s.category;
     return `<section class="e-page e-shops" data-explore-page="shops">
-    ${heading(ui, 'КАРТА ИЛИ ГОТОВАЯ ПОДПИСКА', 'Тот же сервис.<br>Разные способы получить доступ.', 'Сравните оплату своей картой и предложения магазинов — с учётом аккаунта и срока.', `${ui.icon('shield', 17)} Условия до покупки`)}
-    <div class="e-shop-intro"><div class="e-shop-intro-symbol">${ui.icon('layers', 29)}</div><div><h2>Важно, что именно вы покупаете</h2><p>Выберите подписку на свой аккаунт, отдельный аккаунт или проверку личности. Если KYC уже входит в покупку, это указано рядом с товаром.</p></div><button type="button" class="btn btn-secondary" data-explore-action="access-types">Сравнить форматы</button></div>
+    <div class="page-heading">
+        <div><h1>Посредники</h1><p>Сравните цены на подписки, готовые аккаунты и верификацию.</p></div>
+        <button type="button" class="btn btn-secondary" data-explore-action="access-types">Сравнить форматы</button>
+    </div>
+    <div class="store-links">${stores.map(({ store, url, rows }) =>
+        `<a href="${url}">${ui.esc(store.name)} <span>${rows.length}</span> ${ui.icon('arrow', 16)}</a>`
+    ).join('')}</div>
     <div class="e-shops-toolbar">
         <label>Тип предложения
             <select class="select" data-explore-field="shopsV2.filter">
@@ -439,8 +444,11 @@ function renderShops(state, ui) {
             </select>
         </label>
         <div class="e-toggle-row"><button type="button" data-explore-action="shop-method" data-id="sbp" class="${s.method === 'sbp' ? 'active' : ''}" aria-pressed="${s.method === 'sbp'}">Карта / СБП</button><button type="button" data-explore-action="shop-method" data-id="crypto" class="${s.method === 'crypto' ? 'active' : ''}" aria-pressed="${s.method === 'crypto'}">Криптовалюта</button></div></div>
+    ${showKnown && (lachuga || (s.method === 'sbp' && boloto?.rows.some(item => item.quote.receipt))) ? `
+    <details class="shop-examples">
+    <summary>Примеры расчёта стоимости</summary>
     <div class="e-shop-grid">
-      ${showKnown && lachuga ? `<article class="panel e-shop-offer">
+      ${lachuga ? `<article class="panel e-shop-offer">
         <div class="e-shop-art"><span class="e-shop-art-label">Лачуга · lachuga.shop</span>
             <div class="e-claude-glyph" aria-hidden="true">✳</div>
             <div><h2>${price ? 'Claude Max 5×' : 'Лачуга'}</h2><span>${price ? 'На ваш аккаунт · 30 дней' : 'Подписки и готовые аккаунты'}</span></div>
@@ -454,7 +462,7 @@ function renderShops(state, ui) {
             <span class="e-source-caption">Источник — сайт «Лачуги»</span>
         </div></article>` : ''}
       ${
-          showKnown && s.method === 'sbp' && boloto?.rows.some((item) => item.quote.receipt)
+          s.method === 'sbp' && boloto?.rows.some((item) => item.quote.receipt)
               ? `<article class="panel e-shop-offer">
         <div class="e-boloto-art"><span class="e-shop-art-label">Болото · Telegram</span><div class="e-orbit-art" aria-hidden="true"><i></i><i></i><i></i><span>${ui.icon('sparkles', 40)}</span></div><h2>${proOrder.title}</h2></div>
         <div class="e-shop-body"><span class="e-status conditional">Подтверждённая покупка</span><h3>На своём аккаунте на месяц</h3>
@@ -466,6 +474,7 @@ function renderShops(state, ui) {
               : ''
       }
     </div>
+    </details>` : ''}
     ${stores.map(({ slug, store, rows, url }) => slug === 'boloto'
         ? bolotoCatalog(ui, rows, s.method, url)
         : merchantCatalog(ui, store, rows, s.method, url)).join('')}

@@ -1,111 +1,13 @@
-:root {
-    font-family: Manrope, system-ui, sans-serif;
-    color: #172139;
-    background: #f7f9fe;
-    font-synthesis: none;
-    --blue: #3158f5;
-    --ink: #172139;
-    --muted: #626d83;
-    --line: #e2e7f1;
-}
-* {
-    box-sizing: border-box;
-}
+@import './site.css';
+
 body {
-    margin: 0;
-    font-size: 16px;
-    line-height: 1.65;
+    background: linear-gradient(180deg, #eaf4ff 0, #f7f9fd 390px) no-repeat, #f7f9fd;
 }
-button,
-input {
-    font: inherit;
-}
-a {
-    color: var(--blue);
-}
-button,
-a,
-input {
-    -webkit-tap-highlight-color: transparent;
-}
-button,
-a {
-    touch-action: manipulation;
-}
-button {
-    cursor: pointer;
-}
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-summary:focus-visible {
-    outline: 3px solid #879cfb;
-    outline-offset: 4px;
-}
-button {
-    line-height: 1.3;
-}
-button:disabled {
-    cursor: not-allowed;
-}
-.skip-link {
-    position: absolute;
-    top: -100px;
-    left: 16px;
-    background: white;
-    padding: 10px;
-    z-index: 5;
-}
-.skip-link:focus {
-    top: 10px;
-}
-.site-header {
-    max-width: 1180px;
-    min-height: 100px;
-    margin: auto;
-    padding: 22px 30px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-}
-.brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    text-decoration: none;
-    color: var(--ink);
-    font-size: 21px;
-    font-weight: 800;
-    letter-spacing: -0.7px;
-}
-.brand-dot {
-    color: var(--blue);
-}
-.brand-mark {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-    width: 38px;
-    height: 40px;
-    border-radius: 12px;
-    background: var(--blue);
-    padding: 10px;
-    box-shadow: 0 5px 12px #3158f51a;
-}
-.brand-mark i {
-    height: 3px;
-    background: white;
-    border-radius: 3px;
-}
-.brand-mark i:last-child {
-    width: 10px;
-}
-.find-nav {
-    display: flex;
-    gap: 20px;
-}
+main a { color: var(--blue) }
+main a:hover, dialog a:hover { text-decoration: underline }
+dialog a { color: var(--blue) }
+.step-line a { color: inherit; font-weight: 700 }
+.step-line a:hover { color: var(--blue) }
 .offer h2 a {
     color: inherit;
     text-decoration: none;
@@ -114,23 +16,13 @@ button:disabled {
 .offer h2 a:hover {
     color: var(--blue);
 }
-.home-link {
-    font-size: 14px;
-    color: var(--muted);
-    text-decoration: none;
-}
-.home-link:hover {
-    color: var(--blue);
-}
 main {
-    max-width: 920px;
-    min-height: calc(100vh - 190px);
+    max-width: 980px;
+    min-height: calc(100vh - 255px);
     margin: auto;
     padding: 50px 30px 72px;
 }
-main:focus {
-    outline: none;
-}
+
 .step-line {
     display: flex;
     align-items: center;
@@ -176,9 +68,9 @@ p {
     margin: 0 0 18px;
 }
 .lead {
-    font-size: 18px;
+    font-size: 17px;
     color: var(--muted);
-    max-width: 640px;
+    max-width: 730px;
 }
 .question-panel {
     max-width: 640px;
@@ -194,29 +86,7 @@ p {
     font-size: 16px;
     margin-bottom: 22px;
 }
-.product-mark {
-    display: inline-grid;
-    flex-shrink: 0;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    background: #edf0fd;
-    color: var(--blue);
-    font-size: 22px;
-}
-.product-mark.suno {
-    color: #9b4c80;
-    background: #f7e8f1;
-}
-.product-mark.claude {
-    color: #8a573f;
-    background: #f7eadf;
-}
-.product-mark.chatgpt {
-    color: #217961;
-    background: #e5f5ef;
-}
+.product-label .service-icon { --size: 40px }
 .question-card {
     background: #fff;
     border: 1px solid var(--line);
@@ -259,7 +129,7 @@ p {
 }
 .amount-field:focus-within {
     border-color: var(--blue);
-    box-shadow: 0 0 0 3px #3158f511;
+    box-shadow: 0 0 0 3px #1859ed11;
 }
 .amount-field input {
     width: 100%;
@@ -308,7 +178,7 @@ p {
 .primary {
     color: white;
     background: var(--blue);
-    box-shadow: 0 5px 12px #3158f515;
+    box-shadow: 0 5px 12px #1859ed15;
 }
 .primary:hover {
     background: #2449dc;
@@ -342,54 +212,45 @@ p {
 .question-panel > .simple-note {
     padding: 0 12px;
 }
-.search-form {
-    display: flex;
-    gap: 10px;
-    margin-top: 28px;
+.chooser {
+    text-align: center;
+    max-width: 900px;
+    margin: 0 auto;
 }
-.search-form input {
-    border: 1px solid #cdd5e7;
-    padding: 15px 18px;
-    border-radius: 12px;
-    min-width: 0;
-    width: 100%;
-    color: var(--ink);
-    background: white;
-}
+.chooser .lead { margin: 0 auto 28px }
+.chooser .catalog-search { margin: 0 auto 38px }
 .product-choices {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin: 18px 0 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+    gap: 14px;
 }
 .product-choices a {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    text-decoration: none;
-    border: 1px solid var(--line);
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 18px;
     background: white;
-    border-radius: 100px;
-    padding: 10px 18px;
     color: var(--ink);
-    font-size: 14px;
-    font-weight: 700;
+    box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -.03em;
+    overflow-wrap: anywhere;
+    transition: border-color .2s, color .2s;
 }
-.product-choices a:hover {
-    border-color: var(--blue);
-}
+.product-choices .service-icon { --size: 46px }
+.product-choices a > span:last-child { color: #7485a1; font-weight: 600; margin-left: auto }
+.product-choices a:hover { text-decoration: none; border-color: #9dbfff; color: var(--blue) }
+.own-invoice { display: inline-block; font-weight: 700; margin-top: 30px }
 .plan-picker h1 {
     display: flex;
     align-items: center;
     gap: 16px;
     overflow-wrap: anywhere;
 }
-.plan-picker .product-mark {
-    width: 1.9em;
-    height: 1.9em;
-    font-size: clamp(22px, 3vw, 28px);
-    letter-spacing: 0;
-    border-radius: 30%;
-}
+.plan-picker .service-icon { --size: clamp(44px, 5vw, 58px) }
 .plan-groups {
     display: grid;
     gap: 24px;
@@ -477,14 +338,14 @@ p {
     background: white;
     border: 1px solid var(--line);
     border-radius: 18px;
-    box-shadow: 0 8px 24px #27375c05;
+    box-shadow: var(--shadow);
 }
 .plan-option {
     display: grid;
-    grid-template-columns: 1fr auto 18px;
+    grid-template-columns: minmax(0, 1fr) auto 18px;
     align-items: center;
     gap: 12px;
-    min-height: 64px;
+    min-height: 70px;
     padding: 14px 20px;
     font-weight: 700;
     text-decoration: none;
@@ -523,6 +384,7 @@ p {
 }
 .plan-option:hover,
 .plan-option:focus-visible {
+    text-decoration: none;
     background: #f0f4ff;
     color: var(--blue);
 }
@@ -565,9 +427,6 @@ p {
 }
 .shop-filters {
     margin-bottom: 22px;
-}
-.plan-periods {
-    margin-bottom: 16px;
 }
 .plan-periods a,
 .shop-filters a,
@@ -875,13 +734,21 @@ p {
 }
 .result-header {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 20px;
+    align-items: center;
+    gap: 18px;
 }
 .result-header h1 {
-    font-size: clamp(30px, 4vw, 40px);
+    font-size: clamp(29px, 3.5vw, 42px);
     overflow-wrap: anywhere;
+    margin-bottom: 5px;
+}
+.result-header .service-icon { --size: 62px }
+.result-header .text-button {
+    margin-left: auto;
+    border-radius: 12px;
+    background: white;
+    padding: 11px 16px;
+    border: 1px solid var(--line);
 }
 .text-button {
     background: none;
@@ -892,17 +759,19 @@ p {
     font-weight: 700;
     white-space: nowrap;
 }
-.scenario {
-    font-size: 15px;
-    color: var(--muted);
-    margin-bottom: 14px;
+.scenario { color: var(--muted); font-size: 15px; margin: 0 }
+.calculation-options {
+    display: flex;
+    gap: 18px;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 26px 0;
 }
-.result-intro {
-    font-size: 15px;
-    color: var(--muted);
-    margin-bottom: 25px;
-}
+.calculation-options .plan-periods { margin: 0 }
+.plan-periods a[aria-current] { color: white; background: var(--blue); border-color: var(--blue) }
 .options {
+    margin-top: 20px;
     border: 1px solid var(--line);
     background: #fff;
     border-radius: 14px;
@@ -935,24 +804,38 @@ p {
     padding: 18px 19px;
 }
 .check-label {
-    display: flex;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
     gap: 11px;
-    align-items: flex-start;
     font-size: 15px;
-    font-weight: 600;
+    line-height: 1.4;
+    font-weight: 650;
 }
 .check-label input {
+    cursor: pointer;
+    appearance: none;
+    width: 40px;
+    height: 24px;
+    border-radius: 15px;
+    flex: none;
+    background: #8696ae;
+    padding: 3px;
+    margin: 0;
+}
+.check-label input::before {
+    content: '';
+    display: block;
     width: 18px;
     height: 18px;
-    margin-top: 4px;
-    accent-color: var(--blue);
-    flex: none;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px #18335942;
+    transition: transform .18s;
 }
-.options-content p {
-    font-size: 14px;
-    color: var(--muted);
-    margin: 10px 0 0 29px;
-}
+.check-label input:checked { background: var(--blue) }
+.check-label input:checked::before { transform: translateX(16px) }
+.options-content p { font-size: 14px; color: var(--muted); margin: 0 0 6px }
 .offers {
     display: grid;
     gap: 16px;
@@ -964,7 +847,8 @@ p {
     align-items: start;
     background: #fff;
     border: 1px solid var(--line);
-    border-radius: 20px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     padding: 26px 28px;
 }
 .offer-heading {
@@ -986,9 +870,10 @@ p {
     color: #406cb9;
 }
 .offer.altyn .offer-mark {
-    background: #fff0b9;
-    color: #8a6511;
+    background: #20232a;
+    color: #fff;
 }
+.offer.kartli .offer-mark { background: #7942d7; color: white }
 .offer.lachuga .offer-mark {
     background: #f8e4dc;
     color: #965436;
@@ -1000,9 +885,6 @@ p {
 .offer.zarub .offer-mark {
     color: white;
     background: #2866e7;
-}
-.options-content .check-label + .check-label {
-    margin-top: 12px;
 }
 .tax-preview:not(:empty) {
     padding: 14px;
@@ -1102,22 +984,7 @@ p {
     font-weight: 700;
     white-space: nowrap;
 }
-.quiet-info {
-    font-size: 14px;
-    color: var(--muted);
-    padding: 20px 0;
-    border-bottom: 1px solid var(--line);
-}
-.quiet-info p {
-    margin: 0;
-}
-.quiet-info p + p {
-    margin-top: 12px;
-}
-.quiet-info strong {
-    font-weight: 700;
-    color: var(--ink);
-}
+.offer-bottom button:hover, .card-total button:hover, .result-header .text-button:hover { background: #dce8ff }
 .sources-button {
     margin-top: 15px;
 }
@@ -1125,14 +992,6 @@ p {
     font-size: 14px;
     margin-top: 25px;
     color: var(--muted);
-}
-.site-footer {
-    max-width: 1180px;
-    margin: auto;
-    padding: 24px 30px;
-    font-size: 13px;
-    color: #727c8f;
-    border-top: 1px solid var(--line);
 }
 dialog {
     width: min(660px, calc(100vw - 32px));
@@ -1257,29 +1116,7 @@ dialog::backdrop {
     font-size: 14px;
     color: var(--muted);
 }
-@media (max-width: 395px) {
-    .find-nav .home-link:last-child {
-        display: none;
-    }
-}
 @media (max-width: 650px) {
-    .site-header {
-        min-height: 82px;
-        padding: 17px 20px;
-    }
-    .brand {
-        font-size: 18px;
-        gap: 8px;
-    }
-    .brand-mark {
-        width: 32px;
-        height: 35px;
-        border-radius: 10px;
-        padding: 8px;
-    }
-    .home-link {
-        font-size: 13px;
-    }
     main {
         padding: 28px 20px 48px;
     }
@@ -1301,16 +1138,26 @@ dialog::backdrop {
         padding: 24px 20px;
         border-radius: 20px;
     }
-    .search-form {
-        flex-direction: column;
-    }
+    .product-choices { gap: 10px }
+    .product-choices a { font-size: 17px; padding: 13px 15px; border-radius: 16px }
+    .chooser .catalog-search { margin-bottom: 24px }
     .result-header {
-        display: block;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 10px 13px;
     }
+    .result-header .service-icon { --size: 48px }
     .result-header .text-button {
-        padding-top: 0;
-        margin-bottom: 14px;
+        grid-column: 2;
+        padding: 0;
+        margin-left: 0;
+        justify-self: start;
+        background: none;
+        border: 0;
     }
+    .result-header .scenario { font-size: 14px }
+    .calculation-options { margin-block: 22px; gap: 16px }
+    .step-line { margin-bottom: 20px }
     .offer {
         padding: 22px 20px;
         grid-template-columns: 1fr;
@@ -1348,10 +1195,6 @@ dialog::backdrop {
     .card-total button {
         width: 100%;
         padding: 13px;
-    }
-    .site-footer {
-        padding: 20px;
-        font-size: 12px;
     }
     dialog {
         padding: 22px 20px;

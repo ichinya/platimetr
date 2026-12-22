@@ -16,6 +16,7 @@ $router = app(Router::class);
 
 $router->get('/', [CatalogController::class, 'home'])->name('home');
 $router->get('/find', [CatalogController::class, 'find'])->name('find');
+$router->get('/find.json', [CatalogController::class, 'suggestions'])->name('catalog.suggestions');
 $router->view('/tools', 'tools')->name('tools');
 
 $router->prefix((string) config('moonshine.prefix'))->middleware(Authenticate::class)->group(function (Router $router): void {

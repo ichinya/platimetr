@@ -1,5 +1,5 @@
-<x-find-layout
-    :title="$item['label'].' в «Лачуге» — цена и условия · Сравни оплату'"
+<x-layout
+    :title="$item['label'].' в «Лачуге» — цена и условия'"
     :description="'Стоимость и доступность '.$item['title'].' в «Лачуге». Срок, формат доступа и способы оплаты.'"
     entry="resources/css/find.css"
 >
@@ -69,4 +69,4 @@
             @endif
         </div>
     </main>
-</x-find-layout>
+</x-layout>

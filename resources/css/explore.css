@@ -1189,38 +1189,39 @@
 .e-catalog > .e-note {
     margin-top: 24px;
 }
-.e-shop-intro {
+.store-links {
     display: flex;
-    gap: 18px;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.store-links a {
+    display: inline-flex;
     align-items: center;
-    padding: 25px;
-    background: #edf2ff;
-    border: 1px solid #dbe4ff;
-    border-radius: 17px;
-    margin-bottom: 25px;
-}
-.e-shop-intro-symbol {
-    height: 56px;
-    width: 56px;
-    display: grid;
-    place-items: center;
-    border-radius: 16px;
+    gap: 12px;
     background: white;
-    color: var(--e-blue);
-    flex-shrink: 0;
+    padding: 12px 18px;
+    color: var(--ink);
+    font-weight: 750;
+    border-radius: 15px;
+    border: 1px solid var(--line);
 }
-.e-shop-intro h2 {
-    font-size: 1.2rem;
+.store-links a span {
+    color: var(--blue);
+    padding: 3px 8px;
+    border-radius: 8px;
+    font-size: 13px;
+    background: var(--blue-soft);
 }
-.e-shop-intro p {
-    font-size: 0.875rem;
-    color: #667792;
-    margin: 7px 0 0;
-    max-width: 660px;
+.store-links a:hover { color: var(--blue); border-color: #9dbfff; text-decoration: none }
+@media (max-width: 500px) {
+    .store-links { gap: 8px }
+    .store-links a { flex: 1; justify-content: center; gap: 8px; padding: 11px 8px; font-size: 15px }
 }
-.e-shop-intro .btn {
-    flex-shrink: 0;
-    margin-left: auto;
+.shop-examples summary {
+    color: var(--blue);
+    font-weight: 700;
+    font-size: 14px;
+    margin-bottom: 18px;
 }
 .e-shops-toolbar {
     display: flex;
@@ -1587,9 +1588,6 @@
     .e-travel-card-copy .e-status {
         line-height: 1.45;
     }
-    .e-shop-intro .btn {
-        display: none;
-    }
     .e-trip-route {
         gap: 12px;
     }
@@ -1918,26 +1916,6 @@
     }
     .e-catalog-example > strong {
         font-size: 1.8rem;
-    }
-    .e-shop-intro {
-        padding: 20px;
-        align-items: flex-start;
-        gap: 12px;
-    }
-    .e-shop-intro-symbol {
-        height: 40px;
-        width: 40px;
-        border-radius: 11px;
-    }
-    .e-shop-intro-symbol svg {
-        width: 22px;
-        height: 22px;
-    }
-    .e-shop-intro h2 {
-        font-size: 1.05rem;
-    }
-    .e-shop-intro p {
-        font-size: 0.8125rem;
     }
     .e-shop-grid {
         grid-template-columns: 1fr;

@@ -10,6 +10,7 @@ use App\Models\ProductPlan;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -21,11 +22,26 @@ final class CatalogController extends Controller
     public function home(): View
     {
         return view('home', [
-            'products' => $this->products()->limit(5)->get(),
+            'products' => $this->products()->withMin([
+                'plans as monthly_cents' => static fn (Builder $plans) => $plans
+                    ->where('is_published', true)->where('months', 1)->where('price_cents', '>', 0),
+            ], 'price_cents')->limit(5)->get(),
             'featuredPlan' => $this->products()->where('slug', 'claude')->first()?->plans()
                 ->where('is_published', true)->where('slug', 'max')->where('price_cents', '>', 0)->first(),
             'faqs' => Faq::query()->where('is_published', true)->orderBy('sort_order')->orderBy('id')->get(),
         ]);
+    }
+
+    public function suggestions(): JsonResponse
+    {
+        $products = $this->products()->get(['slug', 'name', 'aliases']);
+
+        return response()->json($products->map(static fn (Product $product): array => [
+            'slug' => $product->slug,
+            'name' => $product->name,
+            'aliases' => $product->aliases,
+            'path' => route('catalog.plan', ['service' => $product->slug], false),
+        ]), options: JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     public function find(
