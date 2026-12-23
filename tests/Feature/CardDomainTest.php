@@ -27,6 +27,7 @@ class CardDomainTest extends TestCase
         $this->seed(CardSeeder::class);
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
+        Http::fakeSequence(Zarub::PHYSICAL)->pushFile(__DIR__.'/../Fixtures/zarub-physical.html');
         Assert::same(app(ParserRunner::class)->check(app(Zarub::class), 'schedule')['status'], 'baseline');
         $url = '/admin/page/card-plans';
         $this->page($url)->assertRedirect(route('moonshine.login'));
@@ -149,6 +150,7 @@ class CardDomainTest extends TestCase
         DB::table('card_providers')->where('slug', 'zarub')->update(['is_published' => false]);
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
+        Http::fakeSequence(Zarub::PHYSICAL)->pushFile(__DIR__.'/../Fixtures/zarub-physical.html');
         Assert::same(app(ParserRunner::class)->check(app(Zarub::class), 'schedule')['status'], 'baseline');
         $this->assertDatabaseHas('card_plans', ['slug' => 'zarub', 'is_published' => true]);
         DB::table('card_plans')->whereIn('slug', ['kartli-travel', 'pipl'])->update(['is_published' => false]);

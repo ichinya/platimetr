@@ -4,6 +4,7 @@
     entry="resources/js/pages/find.js"
 >
     <main id="main" tabindex="-1" data-catalog="{{ $products->toJson() }}"
+          data-affiliates="{{ json_encode(config('affiliates'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) }}"
           data-merchants="{{ json_encode($merchants, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}"
           data-related="{{ json_encode($related, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
           data-exchange-rates="{{ json_encode($exchangeRates, JSON_THROW_ON_ERROR) }}"

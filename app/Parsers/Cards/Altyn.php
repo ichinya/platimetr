@@ -294,8 +294,9 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     private static function verification(HTMLDocument $document): array
     {
         $verification = [];
-        if (str_starts_with(self::faqAnswer($document, 'verification'), 'Верификация обязательна')) {
-            $verification['required'] = true;
+        $answer = self::faqAnswer($document, 'verification');
+        if (preg_match('/^Верификация (обязательна|не обязательна|необязательна|не требуется)(?:[.!:]|$)/u', $answer, $match)) {
+            $verification['required'] = $match[1] === 'обязательна';
         }
         foreach ($document->querySelectorAll('#q-verification-answer li') as $option) {
             $text = self::text($option->textContent);

@@ -1,10 +1,17 @@
 <x-card-layout :title="$service['name'].' — тарифы, курс и пополнение карты'" :description="$service['description']">
     <nav class="card-crumbs" aria-label="Навигация по картам">
-        <a href="{{ route('cards.index') }}">← Все карты</a>
+        <a href="{{ route('cards.index', ['verification' => $verification]) }}">← Все карты</a>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{{ $service['name'] }}</span>
     </nav>
 
+    @if ($noMatchingPlans)
+        <section class="card-intro">
+            <h1>{{ $service['name'] }}</h1>
+            <x-card-verification-filter :verification="$verification" :service="$service['slug']" />
+            <p>Нет карт с выбранным условием.</p>
+        </section>
+    @else
     <section class="service-hero" aria-labelledby="service-name">
         <div class="service-info">
             <p class="service-check">{{ $service['checked'] }}</p>
@@ -21,6 +28,22 @@
                     <small>{{ $service['rate_label'] }}</small>
                 </div>
             </div>
+            @isset($service['verification_label'])
+                <div class="card-verification">
+                    <span>Верификация</span>
+                    <strong>{{ $service['verification_label'] }}</strong>
+                    @isset($service['verification_note'])
+                        <p>{{ $service['verification_note'] }}</p>
+                    @endisset
+                </div>
+            @endisset
+            @if (config('affiliates.'.$service['slug']))
+                <div class="card-actions">
+                    <x-affiliate-link :slug="$service['slug']" class="button button-primary">Перейти в {{ $service['name'] }}</x-affiliate-link>
+                    <x-affiliate-link :slug="$service['slug'].'-telegram'" class="affiliate-link">Открыть в Telegram</x-affiliate-link>
+                    <x-affiliate-link :slug="$service['slug'].'-max'" class="affiliate-link">Открыть в MAX</x-affiliate-link>
+                </div>
+            @endif
         </div>
         <div class="hero-art"><x-card-art :service="$service" /></div>
     </section>
@@ -29,6 +52,9 @@
         <div class="service-terms">
             <section class="service-section">
                 <h2>{{ count($service['plans']) > 1 ? 'Сравнение тарифов' : 'Стоимость карты' }}</h2>
+                @if ($service['mixed_verification'])
+                    <x-card-verification-filter :verification="$verification" :service="$service['slug']" />
+                @endif
                 <div class="plan-list {{ count($service['plans']) > 1 ? 'plan-list-multiple' : '' }}">
                     @foreach ($service['plans'] as $plan)
                         <article id="{{ $plan['id'] }}" class="plan-panel">
@@ -63,7 +89,7 @@
                             @if (! $rules->zeroAuthorization)
                                 Даже при платной подписке сервис может сначала проверить карту без списания. В таком случае привязка не пройдёт.
                             @endif
-                            <a href="{{ $service['sources']['Правила сервиса'] }}" target="_blank" rel="noopener noreferrer">Правила Алтына, приложение № 1, п. 4.3 и 9.2 ↗</a>
+                            <a href="{{ $service['sources']['Правила сервиса'] }}" target="_blank" rel="sponsored noopener noreferrer">Правила Алтына, приложение № 1, п. 4.3 и 9.2 ↗</a>
                             Проверено {{ $service['rules']['checked_on'] }}.
                         </p>
                     @else
@@ -180,7 +206,7 @@
             <section class="rate-panel">
                 <h2>Какой курс учтён</h2>
                 <p>{{ $service['rate_note'] }}</p>
-                <a class="button button-primary" href="{{ route('tools') }}#topup">Сравнить пополнение</a>
+                <a class="button button-primary" href="{{ route('tools', ['verification' => $verification]) }}#topup">Сравнить пополнение</a>
             </section>
             <section class="source-panel">
                 <h2>Источники</h2>
@@ -197,18 +223,22 @@
                     <p>{{ $service['checked'] }}. Автоматической проверки пока нет.</p>
                 @endif
                 @foreach ($service['sources'] as $title => $url)
-                    <a href="{{ $url }}" rel="noopener noreferrer" target="_blank">{{ $title }} <span aria-hidden="true">↗</span></a>
+                    <a href="{{ $url }}" rel="{{ str($url)->contains(['?altyn=', '&altyn=']) ? 'sponsored ' : '' }}noopener noreferrer" target="_blank">{{ $title }} <span aria-hidden="true">↗</span></a>
                 @endforeach
             </section>
         </aside>
     </div>
 
-    <nav class="other-services" aria-label="Другие сервисы">
-        <h2>Другие сервисы</h2>
-        @foreach ($services as $other)
-            @if ($other['slug'] !== $service['slug'])
-                <a href="{{ route('cards.show', $other['slug']) }}">{{ $other['name'] }} →</a>
-            @endif
-        @endforeach
-    </nav>
+    @endif
+
+    @if (count($services) > 1)
+        <nav class="other-services" aria-label="Другие сервисы">
+            <h2>Другие сервисы</h2>
+            @foreach ($services as $other)
+                @if ($other['slug'] !== $service['slug'])
+                    <a href="{{ route('cards.show', ['service' => $other['slug'], 'verification' => $verification]) }}">{{ $other['name'] }} →</a>
+                @endif
+            @endforeach
+        </nav>
+    @endif
 </x-card-layout>

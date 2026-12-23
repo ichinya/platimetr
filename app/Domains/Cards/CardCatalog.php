@@ -23,9 +23,17 @@ final class CardCatalog
     public function __construct(private readonly CardRegistry $registry) {}
 
     /** @return array<string, array<string, mixed>> */
-    public function services(): array
+    public function services(?bool $verificationRequired = null): array
     {
-        return array_map(static fn (CardContract $provider): array => $provider->page(), $this->providers());
+        $services = [];
+        foreach ($this->providers() as $slug => $provider) {
+            $page = $provider->page($verificationRequired);
+            if ($page !== null) {
+                $services[$slug] = $page;
+            }
+        }
+
+        return $services;
     }
 
     /** @return array{cardPlans:list<array<string,mixed>>, exchangeRates:array<string,array>, altynCard:?array, altynRate:?array, altynRules:?array,...} */
@@ -94,7 +102,7 @@ final class CardCatalog
     /** @return array<int,non-empty-list<Plan>> */
     private function plans(Builder $query): array
     {
-        /** @var Collection<int,object{id:int,provider_id:int,options:?string,quote_id:?int}> $plans */
+        /** @var Collection<int,object{id:int,provider_id:int,options:?string,quote_id:?int,verification_required:?int}> $plans */
         $plans = $query->join('sources as s', 's.id', '=', 'c.source_id')
             ->select(['c.*', 's.url as source_url'])->selectSub($this->latestQuoteId(), 'quote_id')->orderBy('c.id')->get();
         $ids = $plans->pluck('id');
@@ -126,6 +134,7 @@ final class CardCatalog
             /** @var Plan $plan */
             $plan = (object) [
                 ...(array) $row,
+                'verification_required' => $row->verification_required === null ? null : (bool) $row->verification_required,
                 'fees' => $planFees,
                 'limits' => $planLimits,
                 'quote' => $row->quote_id === null ? null : $quotes->get($row->quote_id),

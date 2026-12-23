@@ -14,6 +14,7 @@
             <p class="lead">Цены с комиссией СБП по данным на {{ $date }}. Выберите товар, чтобы посмотреть другие способы оплаты.</p>
         @endif
         @if ($counts->isNotEmpty())
+            <x-affiliate-link :slug="$shop" class="affiliate-link">Открыть магазин</x-affiliate-link>
             <nav class="shop-nav shop-filters" aria-label="Тип предложения">
                 <a href="{{ route('intermediaries.store', $shop) }}" @if ($activeType === null) aria-current="page" @endif>
                     Все <span>{{ $counts->sum() }}</span>

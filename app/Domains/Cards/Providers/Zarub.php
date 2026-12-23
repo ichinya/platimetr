@@ -26,7 +26,7 @@ use UnexpectedValueException;
  *     blocked_mcc: list<array{code:string,name:string}>
  * }
  * @phpstan-type Terms array{
- *     cards?:array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int}>,
+ *     cards?:array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int,verification_required?:bool}>,
  *     issue?:array{cents:int}, maintenance?:array{cents:int}, first_topup?:array{cents:int},
  *     purchase: array{cents:int}, transfer: array{bps:int},
  *     sbp: array{bps:int,minimum:int}, crypto: array{bps:int,minimum:int},
@@ -114,7 +114,7 @@ final class Zarub extends CardProvider
                     minTransferUsd: $card['minimum_cents'] / 100,
                 ),
                 options: $options,
-            ), $checked);
+            ), $checked, verificationRequired: $card['verification_required'] ?? null);
             $writer->fee($plan->id, $plan->source_id, 'topup', 'USD', bps: $terms['crypto']['bps'], condition: 'crypto', minimum: $terms['crypto']['minimum']);
             $writer->usdEstimate($plan->id, $plan->source_id, $checked, $terms['rate']['rub_ten_thousandths'], $checked);
             if ($id === 'virtual') {
@@ -154,17 +154,28 @@ final class Zarub extends CardProvider
     /** @param Plan $plan */
     protected function calculatorPlan(object $plan): array
     {
-        $data = parent::calculatorPlan($plan);
-        if ($plan->slug === self::slug()) {
-            $data['estimatedTaxRegion'] = 'SG';
-        }
-
-        return $data;
+        return ['estimatedTaxRegion' => 'SG'] + parent::calculatorPlan($plan);
     }
 
-    public function page(): array
+    protected function verificationLabel(?bool $required): ?string
     {
-        $page = parent::page();
+        return match ($required) {
+            true => 'Нужен паспорт или удостоверение личности · вход через Telegram',
+            false => 'При выпуске обычно не нужна · вход через Telegram',
+            null => null,
+        };
+    }
+
+    protected function servicePage(): array
+    {
+        $page = parent::servicePage();
+        $requirements = array_column($this->plans, 'verification_required', 'slug');
+        if (in_array(false, $requirements, true)) {
+            $page['verification_note'] = 'Для карт без обязательной верификации сервис может запросить документы дополнительно.';
+            if (array_keys($requirements, true, true) === [self::slug().'-physical'] && ! in_array(null, $requirements, true)) {
+                $page['verification_label'] = 'Нужна для физической карты · вход через Telegram';
+            }
+        }
         $page['description'] = self::DESCRIPTION;
         foreach ($this->plans as $plan) {
             if ($plan->slug !== self::slug()) {
@@ -178,6 +189,7 @@ final class Zarub extends CardProvider
         $sources = $page['sources'];
         $page['sources'] = $sources + [
             'Виртуальная карта Zarub' => 'https://zarub.io/virtualnaya-karta/',
+            'Оформление физической карты Zarub' => 'https://zarub.io/fizicheskaya-karta/',
             'Ограничения по странам и MCC' => self::TARIFFS_URL.'#card-restrictions',
         ];
         $options = $this->plans[0]->options->source;
@@ -197,6 +209,7 @@ final class Zarub extends CardProvider
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);
+        $tariff['rows']['Верификация'] = $this->verificationLabel($plan->verification_required) ?? 'Уточняется';
         $minimum = $plan->limits['transfer.operation']->minimum_minor ?? null;
         $tariff['rows']['Минимальное пополнение карты'] = $minimum !== null ? $this->number($minimum / 100).' $' : 'Уточняется';
         if ($plan->slug === self::slug()) {

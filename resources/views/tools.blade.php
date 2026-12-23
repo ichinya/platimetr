@@ -5,6 +5,7 @@
 >
     <div class="tool-bar wrap" id="tool-bar"></div>
     <main id="main" class="app-container" tabindex="-1"
+          data-affiliates="{{ json_encode(config('affiliates'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) }}"
           data-offer-types="{{ json_encode($offerTypes, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) }}"
           data-merchants="{{ json_encode($merchants, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}"
           data-exchange-rates="{{ json_encode($exchangeRates, JSON_THROW_ON_ERROR) }}"

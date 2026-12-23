@@ -22,7 +22,7 @@ use UnexpectedValueException;
  *
  * @phpstan-type Tariff array{
  *     issue_kop:int, months:int, free_reissue:bool, wallets:bool, monthly_limit_cents:int, maintenance_cents:int,
- *     after_year_cents:?int, inactive_cents:int, purchase_cents:int, verification_cents:int,
+ *     after_year_cents:?int, inactive_cents:int, purchase_cents:int, verification_cents:int, verification_required?:bool,
  *     decline_cents:int, conversion_cents:int, conversion_bps:int
  * }
  * @phpstan-type Funding array{minimum_kop:int,day_kop:int,verified_day_kop:int,month_kop:int,fee_bps:int,refund_bps:int,refund_min_cents:int}
@@ -63,7 +63,8 @@ final class Kartli extends CardProvider
             $slug = $definition->slug;
             /** @var Tariff $terms */
             $terms = $snapshot['terms'][$slug];
-            $plan = $writer->ensurePlan($service, self::card($definition, $terms, $funding, $snapshot), checkedOn: $checked);
+            $plan = $writer->ensurePlan($service, self::card($definition, $terms, $funding, $snapshot),
+                checkedOn: $checked, verificationRequired: $terms['verification_required'] ?? null);
             $writer->fee($plan->id, $plan->source_id, 'verification', 'USD', $terms['verification_cents']);
             $writer->fee($plan->id, $plan->source_id, 'decline', 'USD', $terms['decline_cents']);
             $premium = $slug === 'kartli-premium';
@@ -161,10 +162,18 @@ final class Kartli extends CardProvider
         return $limits;
     }
 
-    public function page(): array
+    protected function verificationLabel(?bool $required): ?string
+    {
+        return $required === false ? 'При регистрации не нужна · вход через Telegram' : parent::verificationLabel($required);
+    }
+
+    protected function servicePage(): array
     {
         /** @var array{sources:array<string,string>,...<string,mixed>} $page */
-        $page = parent::page();
+        $page = parent::servicePage();
+        if (in_array(false, array_column($this->plans, 'verification_required'), true)) {
+            $page['verification_note'] = 'В отдельных случаях эмитент может запросить дополнительные данные для проверки личности.';
+        }
         $page['sources']['Как узнать курс Kartli'] = 'https://kartli.io/blog/kurs-popolneniya-otkuda-raznica/';
         if ($this->plans[0]->options->source->termsCheckedOn !== null) {
             $page['source_note'] = 'Проверяем тарифы и лимиты по таблице Kartli. Курс пополнения сервис показывает в личном кабинете.';
@@ -311,6 +320,7 @@ final class Kartli extends CardProvider
     protected function tariff(object $plan): array
     {
         $tariff = parent::tariff($plan);
+        $tariff['rows']['Верификация'] = $this->verificationLabel($plan->verification_required) ?? 'Уточняется';
         if ($plan->options->freeActiveFirstYear) {
             $tariff['rows']['Обслуживание'] = 'Первый год бесплатно, далее '.$this->charge($plan->fees['maintenance.after_first_year'] ?? null).'/мес.';
         }

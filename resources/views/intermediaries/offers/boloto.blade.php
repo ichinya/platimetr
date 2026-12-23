@@ -86,7 +86,7 @@
                 <a class="secondary" href="{{ route('catalog.plan', ['service' => $product->slug]) }}">Все предложения {{ $product->name }}</a>
             @endif
             @if ($quote)
-                <a class="{{ $comparison ? 'secondary' : 'primary' }}" href="{{ $source }}" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram ↗</a>
+                <x-affiliate-link :slug="$shop" :class="$comparison ? 'secondary' : 'primary'">Открыть бота в Telegram</x-affiliate-link>
             @endif
         </div>
     </main>

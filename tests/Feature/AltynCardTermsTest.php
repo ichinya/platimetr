@@ -83,6 +83,7 @@ class AltynCardTermsTest extends TestCase
         Assert::same($terms['card']['billing_path'], '«Карта» → «Онлайн оплата»');
         Assert::same($terms['card']['confirmation'], 'Telegram');
         Assert::true($terms['verification']['required']);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'altyn', 'verification_required' => true]);
         Assert::same($terms['verification']['methods'], ['Госуслуги', 'фото паспорта и селфи']);
         Assert::same($terms['rub_card'], ['issuer' => 'Банк Пэйджин', 'network' => 'МИР']);
         Assert::array($terms['card'])->doesNotHaveKeys('issuer');

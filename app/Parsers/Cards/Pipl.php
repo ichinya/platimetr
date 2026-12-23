@@ -37,6 +37,7 @@ final class Pipl extends CardTerms implements HasPricingReference
         return self::REFERENCE;
     }
 
+    /** @return ParserResultData<array<string,array<string,mixed>>> */
     public function parse(string $snapshot): ParserResultData
     {
         $document = HTMLDocument::createFromString($snapshot, LIBXML_NOERROR, 'UTF-8');
@@ -69,8 +70,11 @@ final class Pipl extends CardTerms implements HasPricingReference
             throw new UnexpectedValueException('Проверьте лимиты по виртуальной карте Пипл.');
         }
 
+        $verification = self::verification($document);
+
         return new ParserResultData([
             'issue' => [
+                ...($verification !== null ? ['verification_required' => $verification] : []),
                 'months' => (int) $years[1] * 12,
                 'rub_kop' => self::positiveAmount(self::text(self::one($form, 'li:has(#price_rub_open)')), '/^Стоимость карты: *([\d .,]+?) *₽$/uD'),
                 'usdt_hundredths' => self::positiveAmount(self::text(self::one($form, '#price_usdt_open')), '/^([\d.,]+)$/D'),
@@ -84,6 +88,24 @@ final class Pipl extends CardTerms implements HasPricingReference
             ],
             'limits' => $limits,
         ]);
+    }
+
+    private static function verification(HTMLDocument $document): ?bool
+    {
+        $faq = $document->querySelector('li:has(> #faq15)');
+        $question = $faq?->querySelector('label');
+        $answer = $faq?->querySelector('[itemprop="acceptedAnswer"]');
+        if (! $question || ! $answer || ! str_contains(self::text($question), 'процедуру KYC')) {
+            return null;
+        }
+
+        $text = self::text($answer);
+
+        return match (true) {
+            str_starts_with($text, 'Да, KYC необходимо проходить') => true,
+            str_starts_with($text, 'Нет, KYC не требуется') => false,
+            default => null,
+        };
     }
 
     /** @return array{purchase:int,decline:int} */

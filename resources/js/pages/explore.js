@@ -1,6 +1,7 @@
 import { cardLabels, planCount } from '../cards/labels.js';
 import { calculateTopup } from '../pricing/engine.js';
-import { PROVIDERS, cardUrl } from '../cards/providers.js';
+import { PROVIDERS, cardsByVerification, cardUrl, verificationOptions } from '../cards/providers.js';
+import { affiliateLink, cardLinks } from './affiliate-links.js';
 import {
     BOLOTO, bolotoDate, proOrder, serviceFeeKop, MERCHANTS, filterOffers,
     serviceFeePercent, cardFeePercent, cryptoDiscountPercent,
@@ -76,7 +77,7 @@ function initial(state) {
         ...state.travelV2,
     };
     if (!Array.isArray(state.travelV2.countries)) state.travelV2.countries = ['tr'];
-    state.catalogV2 = { filter: 'all', search: '', country: 'all', ...state.catalogV2 };
+    state.catalogV2 = { filter: 'all', search: '', country: 'all', verification: 'all', ...state.catalogV2 };
     state.shopsV2 = { filter: 'all', method: 'sbp', category: '', ...state.shopsV2 };
     if (!Array.isArray(state.pins)) state.pins = [];
 }
@@ -302,7 +303,7 @@ function renderCards(state, ui) {
     const percent = (value) => value == null ? 'Нет данных' : `${String(value).replace('.', ',')}%`;
     const c = state.catalogV2;
     const q = c.search.trim().toLocaleLowerCase('ru-RU');
-    const list = PROVIDERS.filter(
+    const list = cardsByVerification(c.verification).filter(
         (p) =>
             (c.filter !== 'phone' || p.walletSupport === true) &&
             (c.filter !== 'nofee' || (p.purchaseFeeUsd === 0 && !p.purchasePercent)) &&
@@ -323,7 +324,11 @@ function renderCards(state, ui) {
         .join(
             '',
         )}</div><label class="e-search">${ui.icon('search', 19)}<input type="search" data-explore-field="catalogV2.search" placeholder="Карта или сервис" value="${ui.esc(c.search)}" aria-label="Поиск карты"></label></div>
-    <div class="e-catalog-subhead"><span>${list.length} ${list.length === 1 ? 'тариф найден' : 'тарифов найдено'}</span><label>Страна выпуска <select data-explore-field="catalogV2.country" aria-label="Фильтр по подтверждению страны"><option value="all"${selected(c.country, 'all')}>Все</option><option value="known"${selected(c.country, 'known')}>Есть данные о стране</option><option value="unknown"${selected(c.country, 'unknown')}>Страна уточняется</option></select></label></div>
+    <div class="e-catalog-subhead">
+        <span>${planCount(list.length)}</span>
+        <label>Верификация <select data-explore-field="catalogV2.verification">${verificationOptions(c.verification)}</select></label>
+        <label>Страна выпуска <select data-explore-field="catalogV2.country" aria-label="Фильтр по подтверждению страны"><option value="all"${selected(c.country, 'all')}>Все</option><option value="known"${selected(c.country, 'known')}>Есть данные о стране</option><option value="unknown"${selected(c.country, 'unknown')}>Страна уточняется</option></select></label>
+    </div>
     ${
         list.length
             ? `<div class="e-catalog-grid">${list
@@ -337,13 +342,14 @@ function renderCards(state, ui) {
                       const { issue, monthly, purchase } = cardLabels(p);
                       const pinned = state.pins.includes(p.id);
                       return `<article class="panel e-catalog-card"><div class="e-catalog-art-wrap">${cardArt(p, ui)}<button class="e-pin ${pinned ? 'pinned' : ''}" type="button" data-explore-action="pin" data-id="${p.id}" aria-label="${pinned ? 'Открепить' : 'Закрепить'} ${ui.esc(p.provider)} ${ui.esc(p.plan)}" aria-pressed="${pinned}">${ui.icon('pin', 18)}</button></div><div class="e-catalog-name"><div><h2>${ui.esc(p.provider)}</h2><p>${ui.esc(p.plan)}</p></div><span class="e-soft-tag">Виртуальная</span></div><div class="e-catalog-badges"><span>${ui.icon('globe', 14)}${ui.esc(p.country || 'Страна уточняется')}</span><span>${ui.icon(p.walletSupport ? 'check' : 'card', 14)}${p.walletSupport ? 'Apple Pay / Google Pay' : 'Для онлайн-платежей'}</span></div><dl class="e-fees"><div><dt>Выпуск карты</dt><dd>${issue}</dd></div><div><dt>Обслуживание</dt><dd>${monthly}</dd></div><div><dt>За покупку</dt><dd>${purchase}</dd></div>
+                      ${p.verificationLabel ? `<div><dt>Верификация</dt><dd>${ui.esc(p.verificationLabel)}</dd></div>` : ''}
                       ${p.minTransferUsd ? `<div><dt>Пополнение карты от</dt><dd>${ui.usd(cents(p.minTransferUsd))}</dd></div>` : ''}
                       ${p.minFundingRub ? `<div><dt>${p.minTransferUsd ? 'Пополнение счёта от' : 'Пополнение от'}</dt><dd>${ui.rub(cents(p.minFundingRub))}</dd></div>` : ''}
                       ${p.firstDepositUsd != null ? `<div><dt>Первое пополнение от</dt><dd>${ui.usd(cents(p.firstDepositUsd))}</dd></div>` : ''}
                       ${p.topupFromPercent != null
                           ? `<div><dt>Комиссия пополнения</dt><dd>от ${percent(p.topupFromPercent)}</dd></div>`
                           : `<div><dt>СБП / зачисление</dt><dd>${percent(p.topupPercent)} / ${percent(p.transferPercent)}</dd></div>`}
-                      <div><dt>Срок действия</dt><dd>${p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Нет данных'}</dd></div></dl><div class="e-catalog-example"><span>Пример: $100 · 3 покупки · новая карта</span><strong>${quote.cashTotalKop == null ? 'Нужны условия' : `≈ ${ui.rub(quote.cashTotalKop)}`}</strong><small>Первый месяц по снимку тарифа</small></div><div class="e-catalog-actions"><button type="button" class="btn btn-primary" data-explore-action="use-card" data-id="${p.id}">Рассчитать</button><a class="btn btn-secondary" href="${ui.esc(cardUrl(p))}">Условия</a></div><div class="e-source-caption">${ui.icon('clock', 14)}<span>${ui.esc(p.dateLabel)} · ${ui.esc(p.sourceLabel)}</span></div></article>`;
+                      <div><dt>Срок действия</dt><dd>${p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Нет данных'}</dd></div></dl><div class="e-catalog-example"><span>Пример: $100 · 3 покупки · новая карта</span><strong>${quote.cashTotalKop == null ? 'Нужны условия' : `≈ ${ui.rub(quote.cashTotalKop)}`}</strong><small>Первый месяц по снимку тарифа</small></div><div class="e-catalog-actions"><button type="button" class="btn btn-primary" data-explore-action="use-card" data-id="${p.id}">Рассчитать</button><a class="btn btn-secondary" href="${ui.esc(cardUrl(p, c.verification))}">Условия</a></div>${cardLinks(p.service, 'Перейти в ' + p.provider)}<div class="e-source-caption">${ui.icon('clock', 14)}<span>${ui.esc(p.dateLabel)} · ${ui.esc(p.sourceLabel)}</span></div></article>`;
                   })
                   .join('')}</div>`
             : `<div class="panel e-empty">${ui.icon('search', 34)}<h3>По этим условиям карт нет</h3><p>Измените запрос или сбросьте фильтры.</p><button type="button" class="btn btn-secondary" data-explore-action="catalog-reset">Сбросить фильтры</button></div>`
@@ -360,7 +366,7 @@ function offerName(ui, item) {
         <small>${ui.esc(item.category)} · ${ui.esc(item.format)}${item.kycIncluded ? ' · KYC включена' : ''}${ui.esc(term)}</small>`;
 }
 
-function merchantCatalog(ui, store, rows, method, url) {
+function merchantCatalog(ui, { slug, store, rows, url }, method) {
     const crypto = method === 'crypto';
     const estimated = !crypto && store.fees?.sbp != null;
     const label = crypto ? 'Криптовалюта' : estimated && store.fees.card === store.fees.sbp ? 'Карта / СБП' : 'СБП';
@@ -371,6 +377,7 @@ function merchantCatalog(ui, store, rows, method, url) {
         <span class="eyebrow">${ui.esc(store.name)}</span>
         <div class="store-heading"><h2><a href="${url}">Витрина «${ui.esc(store.storeName)}» →</a></h2></div>
         <p>Проверено ${ui.esc(store.date)} · ${rows.length} из ${store.items.length}. ${summary}</p>
+        ${affiliateLink(slug, 'Перейти в магазин')}
         <div class="store-table"><table><thead><tr><th>Товар</th><th>Наличие</th><th>${label}</th></tr></thead>
         <tbody>${rows.map((item) => {
             const price = item.quote?.[method];
@@ -409,7 +416,7 @@ function bolotoCatalog(ui, rows, method, url) {
                     + cell(`Карта / SberPay +${cardFeePercent}%`, quote.card, quote.cardFee, quote.checkout ? 'к оплате' : '')}
             </tr>`;
         }).join('')}</tbody></table></div>
-        <p>Проверьте наличие и итог перед оплатой в <a href="https://t.me/BolotoStore_bot" target="_blank" rel="noopener noreferrer">@BolotoStore_bot</a>. Готовые аккаунты, приглашения и верификация не равнозначны личной подписке.</p>
+        <p>Проверьте наличие и итог перед оплатой в ${affiliateLink('boloto', 'боте «Болота»')}. Готовые аккаунты, приглашения и верификация не равнозначны личной подписке.</p>
     </section>`;
 }
 
@@ -478,9 +485,9 @@ function renderShops(state, ui) {
       }
     </div>
     </details>` : ''}
-    ${stores.map(({ slug, store, rows, url }) => slug === 'boloto'
-        ? bolotoCatalog(ui, rows, s.method, url)
-        : merchantCatalog(ui, store, rows, s.method, url)).join('')}
+    ${stores.map((entry) => entry.slug === 'boloto'
+        ? bolotoCatalog(ui, entry.rows, s.method, entry.url)
+        : merchantCatalog(ui, entry, s.method)).join('')}
     ${!stores.length ? '<p class="panel store-catalog">Для выбранного сервиса предложений этого типа нет.</p>' : ''}
     <div class="e-footnote">${ui.icon('info', 16)}<span>Стоимость и наличие меняются. Перед оформлением проверьте условия у выбранного посредника.</span></div>
   </section>`;
@@ -573,6 +580,7 @@ export function bindExplore(page, state, ui) {
                 ui.toast(i < 0 ? 'Карта закреплена в сравнении' : 'Карта откреплена');
             }
             if (action === 'use-card') {
+                state.verification = state.catalogV2.verification;
                 state.balanceCard = id;
                 state.selectedHorizon = id;
                 state.newCard = true;
@@ -582,7 +590,7 @@ export function bindExplore(page, state, ui) {
                 return;
             }
             if (action === 'catalog-filter') state.catalogV2.filter = id;
-            if (action === 'catalog-reset') state.catalogV2 = { filter: 'all', search: '', country: 'all' };
+            if (action === 'catalog-reset') state.catalogV2 = { filter: 'all', search: '', country: 'all', verification: 'all' };
             if (action === 'trip-preset')
                 state.travelV2 = {
                     ...state.travelV2,

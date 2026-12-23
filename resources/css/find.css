@@ -760,6 +760,8 @@ p {
     white-space: nowrap;
 }
 .scenario { color: var(--muted); font-size: 15px; margin: 0 }
+.shop-index > .affiliate-link { margin-bottom: 20px }
+.offer .affiliate-link, .result-header .affiliate-link { margin-top: 8px }
 .calculation-options {
     display: flex;
     gap: 18px;
@@ -769,6 +771,21 @@ p {
     margin: 26px 0;
 }
 .calculation-options .plan-periods { margin: 0 }
+.verification-select {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+}
+.verification-select select {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 9px 10px;
+    cursor: pointer;
+}
 .plan-periods a[aria-current] { color: white; background: var(--blue); border-color: var(--blue) }
 .options {
     margin-top: 20px;

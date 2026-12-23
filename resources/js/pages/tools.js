@@ -4,10 +4,12 @@ import { esc } from '../escape.js';
 import '../../css/tools.css';
 import '../../css/explore.css';
 import { calculateTopup, simulateHorizon, invoiceCents, localMoney } from '../pricing/engine.js';
-import { PROVIDERS, exchangeRates, invoiceCurrencies } from '../cards/providers.js';
+import {
+    PROVIDERS, cardsByVerification, exchangeRates, invoiceCurrencies, updateVerificationQuery, verificationOptions,
+} from '../cards/providers.js';
 import { TAX_REGIONS, taxHint, taxOptions } from '../pricing/taxes.js';
 import { renderExplore, bindExplore } from './explore.js';
-import { AFFILIATE_LINKS } from './affiliate-links.js';
+import { cardLinks, sourceLink } from './affiliate-links.js';
 
 const PATHS = {
     arrow: 'M5 19 19 5M6 5h13v13',
@@ -85,6 +87,7 @@ const DEFAULT = {
     rateOverride: '',
     topN: 5,
     onlyWallet: false,
+    verification: 'all',
     sort: 'cash',
     basket: [
         { id: 's1', name: 'ChatGPT', amount: '100', period: 'monthly', count: 1 },
@@ -105,6 +108,10 @@ if (!Array.isArray(state.pins)) state.pins = [...DEFAULT.pins];
 if (!PROVIDERS.some((card) => card.id === state.balanceCard)) state.balanceCard = DEFAULT.balanceCard;
 state.balances = state.balances || {};
 const initialHash = location.hash.slice(1);
+const requestedVerification = new URLSearchParams(location.search).get('verification');
+if (initialHash === 'topup' && ['with', 'without'].includes(requestedVerification)) {
+    state.verification = requestedVerification;
+}
 state.page = Object.hasOwn(labels, initialHash) ? initialHash : 'home';
 let toastTimer,
     lastResults = [],
@@ -221,11 +228,13 @@ function taxFields() {
 }
 
 function topup() {
+    const cards = cardsByVerification(state.verification);
+    if (!cards.some((card) => card.id === state.balanceCard)) state.balanceCard = cards[0]?.id ?? '';
     const b = state.balances[state.balanceCard] || {};
-    return `${pageHeading('КАЛЬКУЛЯТОР ПОПОЛНЕНИЯ', 'Сколько внести на карту?', 'От суммы в счёте — до точной суммы в форме пополнения.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить сценарий</button>`)}<div class="calc-layout"><aside><form id="topup-form" class="panel form-panel"><div class="form-heading"><span class="form-icon">${icon('calculator', 22)}</span><h2>Ваш платёж</h2></div><div class="segmented"><button type="button" data-action="tax-mode" data-value="included" class="${state.taxMode === 'included' ? 'active' : ''}">Итог из счёта</button><button type="button" data-action="tax-mode" data-value="add" class="${state.taxMode === 'add' ? 'active' : ''}">Цена без налога</button></div><label class="field amount-field"><span>Нужно оплатить</span><div class="input-unit big-input"><input type="text" inputmode="decimal" name="amount" value="${esc(state.amount)}" aria-label="Сумма к оплате">${state.taxMode === 'included' ? `<select name="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<b>USD</b>'}</div></label><div class="preset-row">${[25, 100, 200].map((v) => `<button type="button" class="chip" data-action="amount" data-value="${v}">$${v}</button>`).join('')}<button type="button" class="chip" data-action="devin">Devin + GST</button></div>${taxFields()}<div class="grid-2"><label class="field"><span>Платежей</span><input class="field-input" type="number" min="1" max="1000" name="purchaseCount" value="${state.purchaseCount}"></label><label class="field"><span>Пополнение</span><select class="select" name="method"><option value="sbp" ${state.method === 'sbp' ? 'selected' : ''}>СБП · ₽</option><option value="usdt" ${state.method === 'usdt' ? 'selected' : ''}>USDT</option><option value="bank" ${state.method === 'bank' ? 'selected' : ''}>Карта</option></select></label></div><span class="field-label standalone">Учитывать выпуск карты?</span><div class="segmented"><button type="button" data-action="new-card" data-value="false" class="${!state.newCard ? 'active' : ''}">Карта уже есть</button><button type="button" data-action="new-card" data-value="true" class="${state.newCard ? 'active' : ''}">Нужна новая</button></div><details class="advanced"><summary>Остатки и требования ${icon('chevron', 16)}</summary><label class="field"><span>Остаток конкретной карты</span><select class="select" name="balanceCard">${PROVIDERS.map((p) => `<option value="${p.id}" ${state.balanceCard === p.id ? 'selected' : ''}>${esc(p.provider)} · ${esc(p.plan)}</option>`).join('')}</select></label><div class="grid-2"><label class="field"><span>На карте, $</span><input class="field-input" type="number" min="0" step="0.01" name="cardBalance" value="${esc(b.card || 0)}"></label><label class="field"><span>На счёте, $</span><input class="field-input" type="number" min="0" step="0.01" name="walletBalance" value="${esc(b.wallet || 0)}"></label></div><label class="field"><span>Свой курс, ₽/$</span><input class="field-input" name="rateOverride" type="number" min="0.01" step="0.01" value="${esc(state.rateOverride)}" placeholder="Из условий провайдера"></label><label class="check-line"><input type="checkbox" name="onlyWallet" ${state.onlyWallet ? 'checked' : ''}> Нужны Apple Pay / Google Pay</label><label class="check-line"><input type="checkbox" name="includeMaintenance" ${state.includeMaintenance ? 'checked' : ''}> Учесть обслуживание за месяц</label></details><button type="submit" class="btn btn-primary btn-full">Рассчитать пополнение</button></form><div class="quiet-tip">${icon('shield', 21)}<p>Остаток после пополнения остаётся вашим. Мы показываем его отдельно от расходов.</p></div></aside><section class="topup-output"><div id="topup-results" aria-live="polite">${topupResults()}</div></section></div>`;
+    return `${pageHeading('КАЛЬКУЛЯТОР ПОПОЛНЕНИЯ', 'Сколько внести на карту?', 'От суммы в счёте — до точной суммы в форме пополнения.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить сценарий</button>`)}<div class="calc-layout"><aside><form id="topup-form" class="panel form-panel"><div class="form-heading"><span class="form-icon">${icon('calculator', 22)}</span><h2>Ваш платёж</h2></div><div class="segmented"><button type="button" data-action="tax-mode" data-value="included" class="${state.taxMode === 'included' ? 'active' : ''}">Итог из счёта</button><button type="button" data-action="tax-mode" data-value="add" class="${state.taxMode === 'add' ? 'active' : ''}">Цена без налога</button></div><label class="field amount-field"><span>Нужно оплатить</span><div class="input-unit big-input"><input type="text" inputmode="decimal" name="amount" value="${esc(state.amount)}" aria-label="Сумма к оплате">${state.taxMode === 'included' ? `<select name="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<b>USD</b>'}</div></label><div class="preset-row">${[25, 100, 200].map((v) => `<button type="button" class="chip" data-action="amount" data-value="${v}">$${v}</button>`).join('')}<button type="button" class="chip" data-action="devin">Devin + GST</button></div>${taxFields()}<div class="grid-2"><label class="field"><span>Платежей</span><input class="field-input" type="number" min="1" max="1000" name="purchaseCount" value="${state.purchaseCount}"></label><label class="field"><span>Пополнение</span><select class="select" name="method"><option value="sbp" ${state.method === 'sbp' ? 'selected' : ''}>СБП · ₽</option><option value="usdt" ${state.method === 'usdt' ? 'selected' : ''}>USDT</option><option value="bank" ${state.method === 'bank' ? 'selected' : ''}>Карта</option></select></label></div><span class="field-label standalone">Учитывать выпуск карты?</span><div class="segmented"><button type="button" data-action="new-card" data-value="false" class="${!state.newCard ? 'active' : ''}">Карта уже есть</button><button type="button" data-action="new-card" data-value="true" class="${state.newCard ? 'active' : ''}">Нужна новая</button></div><label class="field"><span>Верификация карты</span><select class="select" name="verification">${verificationOptions(state.verification)}</select></label><details class="advanced"><summary>Остатки и требования ${icon('chevron', 16)}</summary><label class="field"><span>Остаток конкретной карты</span><select class="select" name="balanceCard">${cards.map((p) => `<option value="${p.id}" ${state.balanceCard === p.id ? 'selected' : ''}>${esc(p.provider)} · ${esc(p.plan)}</option>`).join('')}</select></label><div class="grid-2"><label class="field"><span>На карте, $</span><input class="field-input" type="number" min="0" step="0.01" name="cardBalance" value="${esc(b.card || 0)}"></label><label class="field"><span>На счёте, $</span><input class="field-input" type="number" min="0" step="0.01" name="walletBalance" value="${esc(b.wallet || 0)}"></label></div><label class="field"><span>Свой курс, ₽/$</span><input class="field-input" name="rateOverride" type="number" min="0.01" step="0.01" value="${esc(state.rateOverride)}" placeholder="Из условий провайдера"></label><label class="check-line"><input type="checkbox" name="onlyWallet" ${state.onlyWallet ? 'checked' : ''}> Нужны Apple Pay / Google Pay</label><label class="check-line"><input type="checkbox" name="includeMaintenance" ${state.includeMaintenance ? 'checked' : ''}> Учесть обслуживание за месяц</label></details><button type="submit" class="btn btn-primary btn-full">Рассчитать пополнение</button></form><div class="quiet-tip">${icon('shield', 21)}<p>Остаток после пополнения остаётся вашим. Мы показываем его отдельно от расходов.</p></div></aside><section class="topup-output"><div id="topup-results" aria-live="polite">${topupResults(cards)}</div></section></div>`;
 }
-function getTopups() {
-    return PROVIDERS.map((p) => {
+function getTopups(cards) {
+    return cards.map((p) => {
         const b = state.balances[p.id] || {};
         return {
             p,
@@ -251,8 +260,8 @@ function getTopups() {
         };
     });
 }
-function topupResults() {
-    const all = getTopups();
+function topupResults(cards) {
+    const all = getTopups(cards);
     lastResults = all;
     const ranked = all
         .filter((x) => x.r.status !== 'unavailable' && !x.filtered)
@@ -272,6 +281,8 @@ function topupResults() {
             return `<div class="empty-state panel"><h3>Уточните сумму и налог</h3><p>${esc(error.message)}</p></div>`;
         }
     }
+    if (!ranked.length && state.verification !== 'all' && number(state.amount) > 0)
+        return `<div class="empty-state panel">${icon('calculator', 32)}<h3>Нет подходящих карт</h3><p>Измените требования к верификации или способ пополнения.</p></div>`;
     if (!ranked.length || number(state.amount) <= 0)
         return `<div class="empty-state panel">${icon('calculator', 32)}<h3>Не хватает данных для сравнения</h3><p>${number(state.amount) <= 0 ? 'Введите положительную сумму платежа.' : 'Для выбранного способа пополнения или требований пока нет котировки. Для расчёта выберите СБП.'}</p></div>`;
     const best = ranked[0],
@@ -371,7 +382,7 @@ function openModal(title, html) {
 function details(p, r) {
     openModal(
         `${p.provider} · ${p.plan}`,
-        `<div class="detail-card-heading">${cardArt(p)}<div><span class="tag">Расчётный сценарий</span><p>${esc(r.rateTitle)} ${fmt(r.nominalRate || p.rate)} ₽/$</p><button class="text-button" data-action="provider" data-id="${p.id}">Условия карты</button></div></div><div class="detail-total"><span>Всего новых денег</span><strong>${rub(r.cashTotalKop)}</strong><small>${r.newCard ? 'Выпуск карты включён' : 'Для уже выпущенной карты'}</small></div><div class="detail-entry"><div><span>Введите в форме</span><strong>${rub(r.fieldRubKop)}</strong></div><button class="icon-btn" data-action="copy" data-value="${r.fieldRubKop / 100}" aria-label="Скопировать сумму">${icon('copy', 18)}</button></div><div class="calculation-steps">${r.steps.map((s, i) => `<div class="calculation-step ${s.label === 'Спишется из банка' ? 'important' : ''}"><span class="step-dot"></span><div><strong>${esc(s.label)}</strong><p>${esc(s.detail)}</p></div><b>${esc(s.value)}</b></div>`).join('')}</div><div class="notice blue">${icon('wallet', 21)}<div><strong>После оплаты останется</strong><p>${usd(r.cardRemainderCents)} на карте · ${usd(r.walletRemainderCents)} на счёте. Эти деньги не считаются комиссией.</p></div></div><details class="source-details"><summary>Источники и допущения ${icon('chevron', 16)}</summary><ul>${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(p.sourceLabel)} · ${esc(p.dateLabel)}</a></details><button class="btn btn-primary btn-full" data-action="affiliate" data-id="${p.id}">Перейти к оформлению</button><p class="field-hint center">Партнёрская ссылка не влияет на позицию в сравнении</p>`,
+        `<div class="detail-card-heading">${cardArt(p)}<div><span class="tag">Расчётный сценарий</span><p>${esc(r.rateTitle)} ${fmt(r.nominalRate || p.rate)} ₽/$</p><button class="text-button" data-action="provider" data-id="${p.id}">Условия карты</button></div></div><div class="detail-total"><span>Всего новых денег</span><strong>${rub(r.cashTotalKop)}</strong><small>${r.newCard ? 'Выпуск карты включён' : 'Для уже выпущенной карты'}</small></div><div class="detail-entry"><div><span>Введите в форме</span><strong>${rub(r.fieldRubKop)}</strong></div><button class="icon-btn" data-action="copy" data-value="${r.fieldRubKop / 100}" aria-label="Скопировать сумму">${icon('copy', 18)}</button></div><div class="calculation-steps">${r.steps.map((s, i) => `<div class="calculation-step ${s.label === 'Спишется из банка' ? 'important' : ''}"><span class="step-dot"></span><div><strong>${esc(s.label)}</strong><p>${esc(s.detail)}</p></div><b>${esc(s.value)}</b></div>`).join('')}</div><div class="notice blue">${icon('wallet', 21)}<div><strong>После оплаты останется</strong><p>${usd(r.cardRemainderCents)} на карте · ${usd(r.walletRemainderCents)} на счёте. Эти деньги не считаются комиссией.</p></div></div><details class="source-details"><summary>Источники и допущения ${icon('chevron', 16)}</summary><ul>${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${sourceLink(p.sourceUrl, p.sourceLabel + ' · ' + p.dateLabel)}</details>${cardApplication(p.service)}`,
     );
 }
 function showProvider(id) {
@@ -398,6 +409,7 @@ function showProvider(id) {
             ],
             ['Срок карты', p.lifeMonths ? `${p.lifeMonths} месяцев` : 'Требует уточнения'],
             ['Страна выпуска', esc(p.country) || 'Требует уточнения'],
+            ...(p.verificationLabel ? [['Верификация', esc(p.verificationLabel)]] : []),
             p.firstDepositUsd != null
                 ? ['Первое пополнение при выпуске', 'от ' + usd(Math.round(p.firstDepositUsd * 100))]
                 : ['Минимальное пополнение карты', labels.transfer],
@@ -405,32 +417,27 @@ function showProvider(id) {
             .map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`)
             .join(
                 '',
-            )}</div><h3>Что учтено в модели</h3><ul class="notes-list">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><a class="source-link" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Открыть источник условий</a><button class="btn btn-primary btn-full" data-action="use-card" data-id="${p.id}">Рассчитать мой платёж</button>`,
+            )}</div><h3>Что учтено в модели</h3><ul class="notes-list">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${sourceLink(p.sourceUrl, 'Открыть источник условий', 'source-link')}<button class="btn btn-primary btn-full" data-action="use-card" data-id="${p.id}">Рассчитать мой платёж</button>${cardLinks(p.service, 'Перейти в ' + p.provider, 'btn btn-secondary btn-full')}`,
     );
 }
 function methodology() {
     openModal(
         'Как устроено сравнение',
-        `<div class="method-grid"><section><span>${icon('calculator', 24)}</span><h3>Считаем весь путь денег</h3><p>Итог счёта, комиссия покупки, обслуживание, перевод на карту, конвертация и пополнение. Выпуск добавляем один раз.</p></section><section><span>${icon('wallet', 24)}</span><h3>Разделяем взнос и расходы</h3><p>Минимальное пополнение может оставить деньги на карте. Остаток остаётся вашим и переносится на следующий месяц.</p></section><section><span>${icon('calendar', 24)}</span><h3>Учитываем время</h3><p>На горизонте 1, 3 и 5 лет учитываем известный срок карты, обслуживание и перевыпуск. Неизвестные периоды помечаем отдельно.</p></section><section><span>${icon('shield', 24)}</span><h3>Показываем границы данных</h3><p>Расчёт опирается на тарифы на дату проверки. Курс на дату будущей оплаты неизвестен. Отсутствие комиссии в источнике не означает нулевую комиссию.</p></section></div><div class="notice blue">${icon('info', 21)}<div><strong>Сервис помогает сравнить, но не принимает платежи</strong><p>Реальные условия проверяются у провайдера. Расчёт не гарантирует приём карты конкретным магазином.</p></div></div><h3>Партнёрские переходы</h3><p>В рабочей версии переходы будут выполняться по реферальным ссылкам владельца. Вознаграждение не меняет сортировку и расчёты. Доступность покупки уточняйте у продавца.</p>`,
+        `<div class="method-grid"><section><span>${icon('calculator', 24)}</span><h3>Считаем весь путь денег</h3><p>Итог счёта, комиссия покупки, обслуживание, перевод на карту, конвертация и пополнение. Выпуск добавляем один раз.</p></section><section><span>${icon('wallet', 24)}</span><h3>Разделяем взнос и расходы</h3><p>Минимальное пополнение может оставить деньги на карте. Остаток остаётся вашим и переносится на следующий месяц.</p></section><section><span>${icon('calendar', 24)}</span><h3>Учитываем время</h3><p>На горизонте 1, 3 и 5 лет учитываем известный срок карты, обслуживание и перевыпуск. Неизвестные периоды помечаем отдельно.</p></section><section><span>${icon('shield', 24)}</span><h3>Показываем границы данных</h3><p>Расчёт опирается на тарифы на дату проверки. Курс на дату будущей оплаты неизвестен. Отсутствие комиссии в источнике не означает нулевую комиссию.</p></section></div><div class="notice blue">${icon('info', 21)}<div><strong>Сервис помогает сравнить, но не принимает платежи</strong><p>Реальные условия проверяются у провайдера. Расчёт не гарантирует приём карты конкретным магазином.</p></div></div><h3>Партнёрские переходы</h3><p>За покупку по партнёрской ссылке Платиметр может получить вознаграждение. Вознаграждение не меняет сортировку и расчёты. Доступность покупки уточняйте у продавца.</p>`,
     );
 }
 function sources() {
     openModal(
         'Откуда взяты данные',
-        `<p class="dialog-intro">Для каждой карты указаны источник и дата проверки. Для ряда карт используются исторические курсы. Фактический курс уточните перед оплатой.</p><div class="source-provider-list">${PROVIDERS.map((p) => `<div class="source-provider">${badge(p)}<div><h3>${esc(p.provider)} · ${esc(p.plan)}</h3><p>${esc(p.dateLabel)} · ${esc(p.sourceLabel)}</p><ul>${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Проверить условия у провайдера</a>${p.referenceUrl ? ` · <a href="${esc(p.referenceUrl)}" target="_blank" rel="noopener noreferrer">Комиссии в FAQ</a>` : ''}${p.rulesUrl ? ` · <a href="${esc(p.rulesUrl)}" target="_blank" rel="noopener noreferrer">Правила подписок</a>` : ''}${p.rateSourceUrl ? ` · <a href="${esc(p.rateSourceUrl)}" target="_blank" rel="noopener noreferrer">Курс ЦБ</a>` : ''}</div></div>`).join('')}</div><p class="field-hint">Совместимость входящих выплат раскрыта отдельно в разделе «Получать деньги».</p>`,
+        `<p class="dialog-intro">Для каждой карты указаны источник и дата проверки. Для ряда карт используются исторические курсы. Фактический курс уточните перед оплатой.</p><div class="source-provider-list">${PROVIDERS.map((p) => `<div class="source-provider">${badge(p)}<div><h3>${esc(p.provider)} · ${esc(p.plan)}</h3><p>${esc(p.dateLabel)} · ${esc(p.sourceLabel)}</p><ul>${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${sourceLink(p.sourceUrl, 'Проверить условия у провайдера')}${p.referenceUrl ? ' · ' + sourceLink(p.referenceUrl, 'Комиссии в FAQ') : ''}${p.rulesUrl ? ' · ' + sourceLink(p.rulesUrl, 'Правила подписок') : ''}${p.rateSourceUrl ? ' · ' + sourceLink(p.rateSourceUrl, 'Курс ЦБ') : ''}</div></div>`).join('')}</div><p class="field-hint">Совместимость входящих выплат раскрыта отдельно в разделе «Получать деньги».</p>`,
     );
 }
-function affiliate(id) {
-    const p = PROVIDERS.find((x) => x.id === id),
-        link = AFFILIATE_LINKS[id]?.issue_card;
-    if (link && /^https:\/\//.test(link)) {
-        window.open(link, '_blank', 'noopener,noreferrer');
-        return;
-    }
-    openModal(
-        'Переход к оформлению',
-        `<div class="choice-confirmation">${icon('check', 38)}<h3>${esc(p?.provider || 'Сервис')} · ${esc(p?.plan || '')}</h3><p>Вы можете изучить расчёт и сохранить сценарий. Переход к покупке появится после подключения партнёрской ссылки владельца.</p><button class="btn btn-primary" data-action="save-close">Сохранить мой выбор</button></div>`,
-    );
+function cardApplication(service) {
+    const links = cardLinks(service, 'Перейти к оформлению', 'btn btn-primary btn-full');
+    if (!links) return '<button class="btn btn-primary btn-full" data-action="save-close">Сохранить мой выбор</button>';
+
+    return `${links}
+        <p class="field-hint center">Партнёрская ссылка не влияет на позицию в сравнении</p>`;
 }
 function snapshot() {
     return {
@@ -600,14 +607,14 @@ document.addEventListener('click', (e) => {
                 ev.label,
                 `<p class="dialog-intro">${esc(ev.detail)}</p><div class="detail-total"><span>Месяц ${ev.month + 1}</span><strong>${ev.amountKop == null ? 'Нужно уточнить' : rub(ev.amountKop)}</strong></div>`,
             );
-    } else if (a === 'affiliate') affiliate(id);
-    else if (a === 'copy') {
+    } else if (a === 'copy') {
         navigator.clipboard
             ?.writeText(v)
             .then(() => toast('Сумма скопирована'))
             .catch(() => toast(`Сумма для ввода: ${v}`));
     } else if (a === 'use-card') {
         if (!state.pins.includes(id)) state.pins.push(id);
+        if (!cardsByVerification(state.verification).some((card) => card.id === id)) state.verification = 'all';
         state.balanceCard = id;
         document.getElementById('detail-dialog').close();
         navigate('topup');
@@ -643,6 +650,7 @@ document.addEventListener('change', (e) => {
     }
     const key = el.name;
     if (!key) return;
+    if (key === 'verification') updateVerificationQuery(el.value);
     if (key === 'amount' || key === 'currency') state.productSlug = null;
     if (key === 'currency') {
         state.currency = el.value;

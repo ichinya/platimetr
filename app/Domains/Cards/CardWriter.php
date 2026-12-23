@@ -73,8 +73,12 @@ final class CardWriter
      *
      * @throws \JsonException
      */
-    public function ensurePlan(array $service, CardData $plan, ?string $checkedOn = null): object
-    {
+    public function ensurePlan(
+        array $service,
+        CardData $plan,
+        ?string $checkedOn = null,
+        ?bool $verificationRequired = null,
+    ): object {
         $refreshTerms = $checkedOn !== null;
         $key = ['provider_id' => $service['id'], 'slug' => $plan->slug];
         /** @var object{id:int,provider_id:int,source_id:int,options:?string}|null $row */
@@ -85,14 +89,14 @@ final class CardWriter
         $options = $plan->options->toArray($service['name'], $checkedOn);
         $json = json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $checked = $checkedOn ?? $plan->options->source->sourceDate ?? $plan->funding->rateDate ?? now()->toDateString();
-        $sourceId = (! $refreshTerms && $row !== null) ? $row->source_id : Source::firstOrCreate(
-            ['url' => $plan->options->source->sourceUrl ?? $service['url']],
-            ['name' => $refreshTerms ? 'Тарифы карт · '.$service['name'] : 'Условия карты · '.$service['name'].' · '.$plan->name],
-        )->id;
-        $id = $row->id ?? $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked);
+        $sourceId = $this->sourceId($service, $plan, $checkedOn, $row?->source_id);
+        $id = $row->id ?? $this->insertPlan($plan, $service['id'], $sourceId, $json, $checked, $verificationRequired);
         if ($row !== null) {
             $changes = ['options' => $json];
             if ($refreshTerms) {
+                if ($verificationRequired !== null) {
+                    $changes['verification_required'] = $verificationRequired;
+                }
                 $changes += [
                     'source_id' => $sourceId, 'checked_at' => $checked, 'validity_months' => $plan->lifeMonths,
                     'apple_pay' => $plan->walletSupport, 'google_pay' => $plan->walletSupport,
@@ -108,12 +112,26 @@ final class CardWriter
         return (object) ['id' => $id, 'provider_id' => $service['id'], 'source_id' => $sourceId];
     }
 
-    private function insertPlan(CardData $plan, int $providerId, int $sourceId, string $json, string $checked): int
+    /** @param RegisteredService $service */
+    private function sourceId(array $service, CardData $plan, ?string $checkedOn, ?int $existingId): int
+    {
+        if ($checkedOn === null && $existingId !== null) {
+            return $existingId;
+        }
+
+        return Source::firstOrCreate(
+            ['url' => $plan->options->source->sourceUrl ?? $service['url']],
+            ['name' => $checkedOn !== null ? 'Тарифы карт · '.$service['name'] : 'Условия карты · '.$service['name'].' · '.$plan->name],
+        )->id;
+    }
+
+    private function insertPlan(CardData $plan, int $providerId, int $sourceId, string $json, string $checked, ?bool $verificationRequired): int
     {
         return DB::table('card_plans')->insertGetId([
             'provider_id' => $providerId, 'slug' => $plan->slug,
             'name' => $plan->name, 'source_id' => $sourceId, 'options' => $json,
             'issuer_country' => $plan->country, 'billing_country' => $plan->country,
+            'verification_required' => $verificationRequired,
             'currency' => $plan->currency, 'network' => $plan->network, 'validity_months' => $plan->lifeMonths,
             'apple_pay' => $plan->walletSupport, 'google_pay' => $plan->walletSupport,
             'is_published' => true, 'checked_at' => $checked,

@@ -2,8 +2,11 @@ import '../../css/find.css';
 import { matches, serviceIcon } from '../catalog.js';
 import { readScenarios, scenarioKey } from '../scenarios.js';
 import { esc } from '../escape.js';
+import { affiliateLink, cardLinks, sourceLink } from './affiliate-links.js';
 import { billingInvoice, calculateTopup, invoiceCents, localMoney } from '../pricing/engine.js';
-import { cardOffers, cardUrl, exchangeRates, invoiceCurrencies } from '../cards/providers.js';
+import {
+    cardOffers, cardsByVerification, cardUrl, exchangeRates, invoiceCurrencies, updateVerificationQuery, verificationOptions,
+} from '../cards/providers.js';
 import { mountRenewals, planPeriods } from '../pricing/renewals.js';
 import {
     TAX_REGIONS,
@@ -40,6 +43,7 @@ const state = {
     amount: '',
     currency: 'USD',
     excludeIssue: false,
+    verification: ['with', 'without'].includes(query.get('verification')) ? query.get('verification') : 'all',
     tax: 'included',
     taxValue: '',
     customName: (query.get('q') || '').trim().slice(0, 100),
@@ -96,10 +100,7 @@ function product() {
 function sourceLine() {
     const plan = state.plan;
     if (!plan) return '';
-    const name = esc(plan.source);
-    const link = /^https?:\/\//i.test(plan.url)
-        ? `<a href="${esc(plan.url)}" target="_blank" rel="noopener noreferrer">${name}</a>`
-        : name;
+    const link = sourceLink(plan.url, plan.source) || esc(plan.source);
 
     return `<p class="field-note source-line">Источник — ${link}${plan.verified ? ' · Проверено ' + esc(plan.verified) : ''}</p>`;
 }
@@ -242,6 +243,7 @@ function amountContent(p) {
             <div class="question-card">
                 ${planSelector()}
                 <strong>Стоимость — 0 USD</strong>
+                ${productLink()}
                 ${sourceLine()}
             </div>`;
     }
@@ -259,6 +261,7 @@ function amountContent(p) {
                     ${state.tax === 'included' ? `<select id="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<span>USD</span>'}
                 </div>
                 <p class="field-note" id="amount-note">${esc(p.note)}</p>
+                ${productLink()}
                 ${sourceLine()}
                 ${taxFields()}
                 <p class="error" id="amount-error" role="alert"></p>
@@ -269,7 +272,7 @@ function amountContent(p) {
 
 function getOffers() {
     const { options } = payment();
-    const offers = cardOffers(state.product.slug, options, state.excludeIssue);
+    const offers = cardOffers(state.product.slug, options, state.excludeIssue, cardsByVerification(state.verification));
     offers.push(...merchantOffers(state.product.slug, state.plan));
     return offers.sort((a, b) => a.first - b.first);
 }
@@ -320,6 +323,10 @@ function cardTotal(offer, beforeTax) {
     </div>`;
 }
 
+function productLink() {
+    return affiliateLink(state.product.slug, 'Открыть ' + state.product.name);
+}
+
 function offerCard(o) {
     const receipt = o.listing?.quote.receipt;
     const estimatedSbp = !receipt && o.listing?.quote.sbpFee != null;
@@ -335,10 +342,14 @@ function offerCard(o) {
     return `<article class="offer ${esc(o.shop ?? o.provider?.service ?? o.id)}">
         <div><div class="offer-heading"><span class="offer-mark">${esc(o.mark)}</span><div>
             <div class="offer-type">${card ? 'Оплата картой' : o.shop === 'boloto' ? 'Посредник в Telegram' : 'Посредник'}</div>
-            <h2><a href="${esc(card ? cardUrl(o.provider) : o.listing.path)}">${esc(o.name)} <span aria-hidden="true">→</span></a></h2>
+            <h2><a href="${esc(card ? cardUrl(o.provider, state.verification) : o.listing.path)}">${esc(o.name)} <span aria-hidden="true">→</span></a></h2>
         </div></div>${offerTax(o.calc)}<p class="offer-copy">${esc(text)}</p>
         ${o.calc?.conversionFeeCents ? `<p class="offer-copy">Включена комиссия за конвертацию ${usd(o.calc.conversionFeeCents / 100)}.</p>` : ''}
-        ${o.provider?.subscriptionWarning ? `<p class="offer-copy"><strong>${esc(o.provider.subscriptionWarning)}</strong></p>` : ''}</div>
+        ${o.provider?.subscriptionWarning ? `<p class="offer-copy"><strong>${esc(o.provider.subscriptionWarning)}</strong></p>` : ''}
+        ${o.provider?.verificationLabel ? `<p class="offer-copy">Верификация · ${esc(o.provider.verificationLabel)}</p>` : ''}
+        ${card ? cardLinks(o.provider.service, 'Перейти в ' + o.provider.provider)
+            : affiliateLink(o.shop, o.shop === 'boloto' ? 'Открыть бота в Telegram' : 'Перейти в магазин')}
+        </div>
         ${card ? cardTotal(o, beforeTax) : `<div class="offer-total"><strong>${estimatedSbp ? '≈ ' : ''}${rub(o.first)}</strong>
             <small>${receipt ? 'по чеку СБП' : 'через СБП'}</small>
         </div>
@@ -368,7 +379,7 @@ function periodSelector() {
     if (periods.length < 2) return '';
     const tax = taxPathSegment(state.tax, state.taxValue);
     const links = periods.map((plan) => {
-        const href = plan.path + (tax ? '/' + tax : '');
+        const href = plan.path + (tax ? '/' + tax : '') + (state.verification === 'all' ? '' : '?verification=' + state.verification);
         return `<a href="${esc(href)}" ${plan === state.plan ? 'aria-current="page"' : ''}>
             ${plan.months === 12 ? 'На год' : 'На месяц'} · ${usd(plan.amount)}
         </a>`;
@@ -410,11 +421,15 @@ function renderResults() {
         ${serviceIcon(state.product)}
         <div><h1>${esc(p.name)} ${esc(p.plan)}</h1>
             <p class="scenario">${price}${terms?.length ? '' : ' · СБП'}</p>
+            ${productLink()}
         </div>
         <button class="text-button" data-action="edit">Изменить сумму и налог</button>
     </div>
     <div class="calculation-options">
         ${periodSelector()}
+        <label class="verification-select">Верификация карты
+            <select id="card-verification">${verificationOptions(state.verification)}</select>
+        </label>
         <label class="check-label"><input id="existing-card" type="checkbox" ${state.excludeIssue ? 'checked' : ''}>Не учитывать выпуск карты</label>
     </div>
     ${terms?.length ? `<section id="renewals" class="renewals"></section>
@@ -478,7 +493,7 @@ function details(id, newCard = !state.excludeIssue) {
           <div class="calc-step"><span>При оплате картой или SberPay<small>Комиссия ${cardFeePercent}% (+${rub(quote.cardFee)}) вместо СБП</small></span><strong>≈ ${rub(quote.card)}</strong></div>
           ${cryptoStep(quote.crypto, cryptoDiscountPercent)}
         </div><div class="notice">${esc(shopDescription(o))} Налог и комиссии зарубежных карт не прибавляем. Проверьте сумму в форме оплаты.</div>
-        <p class="source-note">Витрина @BolotoStore_bot от ${esc(bolotoDate)}. ${quote.receipt ? 'Сумма по СБП подтверждена чеком.' : quote.checkout ? 'Суммы указаны на экране выбора оплаты.' : 'Суммы рассчитаны по ставкам других заказов.'} Цена продления неизвестна.</p>
+        <p class="source-note">Витрина «Болота» от ${esc(bolotoDate)}. ${quote.receipt ? 'Сумма по СБП подтверждена чеком.' : quote.checkout ? 'Суммы указаны на экране выбора оплаты.' : 'Суммы рассчитаны по ставкам других заказов.'} Цена продления неизвестна.</p>
         <a class="secondary full" href="${esc(o.listing.path)}">Подробнее о предложении</a>`,
         );
         return;
@@ -510,7 +525,7 @@ function details(id, newCard = !state.excludeIssue) {
         ${next.cashTotalKop != null && next.cashTotalKop !== calc.cashTotalKop
             ? `<p class="source-note">Следующий период с учётом остатков · <b>≈ ${rub(next.cashTotalKop)}</b>${calc.estimatedTax?.cents === null ? ' до налога' : ''}</p>` : ''}
         <div class="notice">${esc(o.provider.dateLabel)}.</div>
-        <p class="source-note">${esc(calc.notes.join(' '))} <a href="${esc(o.provider.sourceUrl)}" target="_blank" rel="noopener noreferrer">Условия карты</a></p>
+        <p class="source-note">${esc(calc.notes.join(' '))} ${sourceLink(o.provider.sourceUrl, 'Условия карты')}</p>
         <p class="source-note">Карта должна приниматься выбранным сервисом. Перед оплатой проверьте текущие условия у провайдера. Подробный калькулятор также учтёт ваши сохранённые остатки и настройки.</p>
         <button class="primary full" data-calc="${esc(o.id)}" data-issue="${calc.newCard}">Продолжить в калькуляторе</button>`,
     );
@@ -526,15 +541,19 @@ function sources() {
             .filter((o) => o.provider)
             .map(
                 ({ provider }) =>
-                    `<h3><a href="${esc(provider.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(provider.provider)} · ${esc(provider.plan)}</a></h3><p>${esc(provider.dateLabel)}. ${esc(provider.notes.join(' '))} ${provider.referenceUrl ? `<a href="${esc(provider.referenceUrl)}" target="_blank" rel="noopener noreferrer">Комиссии в FAQ</a>` : ''} ${provider.rulesUrl ? `<a href="${esc(provider.rulesUrl)}" target="_blank" rel="noopener noreferrer">Правила подписок</a>` : ''} ${provider.rateSourceUrl ? `<a href="${esc(provider.rateSourceUrl)}" target="_blank" rel="noopener noreferrer">Курс ЦБ</a>` : ''} </p>`,
+                    `<h3>${sourceLink(provider.sourceUrl, provider.provider + ' · ' + provider.plan)}</h3><p>${esc(provider.dateLabel)}. ${esc(provider.notes.join(' '))} ${sourceLink(provider.referenceUrl, 'Комиссии в FAQ')} ${sourceLink(provider.rulesUrl, 'Правила подписок')} ${sourceLink(provider.rateSourceUrl, 'Курс ЦБ')} </p>`,
             )
             .join('')}
         ${[...regions].map((region) => `<h3>${esc(region.name)} · налог ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}%</h3><p>${taxHint(region.code)}</p>`).join('')}
         ${state.tax !== 'included' && state.tax !== 'estimate' ? `<h3>Налог</h3><p>${taxHint(state.tax)}</p>` : ''}
-        ${offers.some(o => o.shop === 'boloto') ? '<h3>Болото</h3><p>Кнопки каталога @BolotoStore_bot. Ставки рассчитаны по экрану оплаты Gemini Pro и чеку СБП за ChatGPT Pro 200.</p>' : ''}
-        ${offers.filter((offer) => offer.kind === 'shop' && offer.shop !== 'boloto').map(({ name, source, date }) =>
-            `<h3><a href="${esc(source)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3><p>Цены по способам оплаты на ${esc(date)}.</p>`,
-        ).join('')}
+        ${offers.filter((offer) => offer.kind === 'shop').map(({ shop, name, source, date }) => {
+            const title = shop === 'boloto' ? 'Болото' : name;
+            const link = affiliateLink(shop, title) || sourceLink(source, title) || esc(title);
+            const note = shop === 'boloto'
+                ? 'Каталог бота в Telegram. Ставки рассчитаны по экрану оплаты Gemini Pro и чеку СБП за ChatGPT Pro 200.'
+                : `Цены по способам оплаты на ${esc(date)}.`;
+            return `<h3>${link}</h3><p>${note}</p>`;
+        }).join('')}
         ${sourceLine()}</div>`,
     );
 }
@@ -549,6 +568,7 @@ function advanced(id, newCard = !state.excludeIssue) {
             JSON.stringify({
                 ...old,
                 productSlug: state.product.slug,
+                verification: state.verification,
                 amount: localBill ? (fx.gross / 100).toFixed(2) : state.amount,
                 currency: localBill ? fx.currency : 'USD',
                 newCard,
@@ -658,8 +678,13 @@ document.addEventListener('change', (e) => {
         renderAmount();
         document.getElementById('plan').focus();
     }
-    if (e.target.id === 'existing-card') {
-        state.excludeIssue = e.target.checked;
+    if (e.target.id === 'existing-card' || e.target.id === 'card-verification') {
+        if (e.target.id === 'card-verification') {
+            state.verification = e.target.value;
+            updateVerificationQuery(state.verification);
+        } else {
+            state.excludeIssue = e.target.checked;
+        }
         renderResults();
         document.getElementById(e.target.id).focus({ preventScroll: true });
     }

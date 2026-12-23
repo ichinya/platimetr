@@ -85,6 +85,7 @@
             <x-service-offers :services="$services" :product="$product" />
         @endif
         <div class="shop-actions">
+            <x-affiliate-link :slug="$product->slug" class="primary">Открыть {{ $product->name }}</x-affiliate-link>
             <a class="secondary" href="{{ route('catalog.plan', ['service' => $product->slug, 'invoice' => 1]) }}">Рассчитать оплату по своему счёту</a>
         </div>
     </main>

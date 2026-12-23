@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { calculateTopup, billingInvoice, invoiceCents, simulateHorizon } from '../../resources/js/pricing/engine.js';
 import regions from '../../resources/js/pricing/tax-regions.json' with { type: 'json' };
 import { cardLabels, planCount } from '../../resources/js/cards/labels.js';
-import { cardOffers } from '../../resources/js/cards/providers.js';
+import { cardOffers, cardsByVerification, cardUrl } from '../../resources/js/cards/providers.js';
 import { planPeriods, renewalOptions } from '../../resources/js/pricing/renewals.js';
 import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
+import { sourceLink } from '../../resources/js/pages/affiliate-links.js';
 import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
 
 TAX_REGIONS.push(...regions);
@@ -44,6 +45,20 @@ scenarios.set('Pipl applies the first deposit only at issue and keeps its effect
     const renewal = calculateTopup(card, { amount: 10, newCard: false });
     assert.equal(renewal.minimumTransferAppliedCents, 0);
     assert.equal(renewal.cashTotalKop, 100528);
+});
+
+scenarios.set('Verification filters individual cards and never treats missing information as no verification', () => {
+    const cards = [
+        { service: 'zarub', id: 'zarub', verificationRequired: false },
+        { service: 'zarub', id: 'zarub-apple-pay', verificationRequired: false },
+        { service: 'zarub', id: 'zarub-physical', verificationRequired: true },
+        { service: 'other', id: 'unknown', verificationRequired: null },
+    ];
+    assert.deepEqual(cardsByVerification('without', cards), cards.slice(0, 2));
+    assert.deepEqual(cardsByVerification('with', cards), [cards[2]]);
+    assert.deepEqual(cardsByVerification('all', cards), cards);
+    assert.equal(cardUrl(cards[2], 'with'), '/cards/zarub?verification=with#zarub-physical');
+    assert.equal(cardUrl(cards[0], 'all'), '/cards/zarub');
 });
 
 scenarios.set('Card comparison switches the primary total while keeping the actual issue price', () => {
@@ -597,6 +612,36 @@ scenarios.set('Unknown charges and unlimited periods are distinct from explicit 
     assert.equal(cardLabels({ ...noFees, directToCard: true }).transfer, 'Отдельный перевод не нужен');
     assert.equal(cardLabels({ ...noFees, issueRub: null }).issue, 'Нет данных');
     assert.deepEqual([1, 3, 11, 21].map(planCount), ['1 тариф', '3 тарифа', '11 тарифов', '21 тариф']);
+});
+
+scenarios.set('Source links use partner invitations or preserve the tariff path and query', () => {
+    const partners = {
+        kartli: 'https://app.kartli.io/r/demo',
+        suno: 'https://suno.com/invite/@demo',
+        zarub: 'https://zarub.io/?ref=demo',
+        pipl: 'https://pipl.io/?refid=demo',
+        altyn: 'https://altyn.one?altyn=demo',
+    };
+    for (const [source, expected] of [
+        ['https://kartli.io/tarify/', partners.kartli],
+        ['https://suno.com/pricing', partners.suno],
+        ['https://zarub.io/tariffs?ref=old#calculator', 'https://zarub.io/tariffs?ref=demo#calculator'],
+        ['https://pipl.io/modules/mastercard/action.php?id=120', 'https://pipl.io/modules/mastercard/action.php?id=120&amp;refid=demo'],
+        ['https://altyn.in/card/?altyn=demo', 'https://altyn.in/card/?altyn=demo'],
+    ]) {
+        const link = sourceLink(source, 'Условия', '', partners);
+        assert.ok(link.includes(`href="${expected}"`), link);
+        assert.match(link, /\bsponsored\b/);
+    }
+});
+
+scenarios.set('Non-partner sources stay direct and cannot inherit a referral code', () => {
+    for (const url of ['https://www.cbr.ru/', 'https://learn.chatgpt.com/docs/pricing', 'https://zarub.io.example/tariffs']) {
+        const link = sourceLink(url, 'Источник', '', { zarub: 'https://zarub.io/?ref=demo' });
+        assert.ok(link.includes(`href="${url}"`));
+        assert.doesNotMatch(link, /sponsored|ref=demo/);
+    }
+    assert.equal(sourceLink('javascript:void(0)', 'Источник'), '');
 });
 
 const name = process.argv[2];

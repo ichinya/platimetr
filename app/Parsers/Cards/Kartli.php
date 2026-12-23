@@ -13,7 +13,7 @@ use UnexpectedValueException;
 /**
  * @phpstan-type Tariff array{
  *     issue_kop:int, months:int, free_reissue:bool, wallets:bool, monthly_limit_cents:int, maintenance_cents:int,
- *     after_year_cents:?int, inactive_cents:int, purchase_cents:int, verification_cents:int,
+ *     after_year_cents:?int, inactive_cents:int, purchase_cents:int, verification_cents:int, verification_required?:bool,
  *     decline_cents:int, conversion_cents:int, conversion_bps:int
  * }
  * @phpstan-type Funding array{minimum_kop:int,day_kop:int,verified_day_kop:int,month_kop:int,fee_bps:int,refund_bps:int,refund_min_cents:int}
@@ -31,6 +31,18 @@ final class Kartli extends CardTerms
         'kartli-travel' => 'Для путешествий',
         'kartli-premium' => 'Premium',
     ];
+
+    /** @param array<string,string> $values
+     * @return array{verification_required?:bool}
+     */
+    private static function verification(array $values): array
+    {
+        return match ($values['Верификация личности'] ?? $values['Верификация'] ?? null) {
+            'Обязательна', 'Требуется', 'Да' => ['verification_required' => true],
+            'Не требуется', 'Не нужна', 'Нет' => ['verification_required' => false],
+            default => [],
+        };
+    }
 
     public function name(): string
     {
@@ -97,6 +109,7 @@ final class Kartli extends CardTerms
         }
 
         return [
+            ...self::verification($values),
             'issue_kop' => self::positiveAmount($values['Выпуск карты'] ?? '', '/^([\d ]+) (?:руб\.?|₽)$/uD'),
             'months' => (int) $years[1] * 12,
             'free_reissue' => match ($values['После срока'] ?? '') {

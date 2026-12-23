@@ -8,9 +8,10 @@
         <p>Выберите сервис, чтобы сравнить комиссии, узнать, как пополнить карту и где найти платёжный адрес.</p>
     </div>
 
+    <x-card-verification-filter :verification="$verification" />
     <div class="service-grid">
         @forelse ($services as $service)
-            <a href="{{ route('cards.show', $service['slug']) }}" class="service-tile">
+            <a href="{{ route('cards.show', ['service' => $service['slug'], 'verification' => $verification]) }}" class="service-tile">
                 <div class="tile-heading">
                     <div class="tile-art"><x-card-art :service="$service" /></div>
                     <div>
@@ -31,6 +32,12 @@
                         <small>Apple Pay и Google Pay</small>
                     </div>
                 </div>
+                @isset($service['verification_label'])
+                    <div class="card-verification">
+                        <span>Верификация</span>
+                        <strong>{{ $service['verification_label'] }}</strong>
+                    </div>
+                @endisset
                 <div class="tile-tariffs">
                     <div><span>Тариф</span><span>Выпуск</span><span>За покупку</span></div>
                     @foreach ($service['plans'] as $plan)
@@ -45,7 +52,7 @@
                 </div>
             </a>
         @empty
-            <p>Пока нет опубликованных карт.</p>
+            <p>{{ $verification === null ? 'Пока нет опубликованных карт.' : 'Нет карт с выбранным условием.' }}</p>
         @endforelse
     </div>
     <div class="card-cta">
@@ -53,6 +60,6 @@
             <h2>Сколько перевести на карту?</h2>
             <p>Учтём выпуск, пополнение и комиссии за покупки.</p>
         </div>
-        <a class="button button-primary" href="{{ route('tools') }}#topup">Рассчитать пополнение</a>
+        <a class="button button-primary" href="{{ route('tools', ['verification' => $verification]) }}#topup">Рассчитать пополнение</a>
     </div>
 </x-card-layout>

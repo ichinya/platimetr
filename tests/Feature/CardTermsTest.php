@@ -92,6 +92,31 @@ class CardTermsTest extends ParserTestCase
     }
 
     #[Test]
+    public function test_kartli_verification_is_read_per_tariff_and_not_from_the_card_authorization_fee(): void
+    {
+        $this->withoutVite();
+        $html = $this->fixture('kartli-tariffs.html');
+        $row = '<tr><th>Верификация личности</th><td>Обязательна</td><td>Не требуется</td><td>Уточняется</td></tr>';
+        Http::fakeSequence(Kartli::SOURCE)->push(str_replace('<tbody>', '<tbody>'.$row, $html))->push($html);
+        $parser = app(Kartli::class);
+        $runner = app(ParserRunner::class);
+        $result = $runner->check($parser, 'schedule');
+        Assert::true($result['records']['kartli-premium']['verification_required']);
+        Assert::false($result['records']['kartli-basic']['verification_required']);
+        Assert::array($result['records']['kartli-travel'])->doesNotHaveKeys('verification_required');
+        $runner->check($parser, 'schedule');
+        $this->assertDatabaseHas('card_plans', ['slug' => 'kartli-premium', 'verification_required' => true]);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'kartli-basic', 'verification_required' => false]);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'kartli-travel', 'verification_required' => null]);
+        $this->page('/cards/kartli?verification=without')->assertOk()
+            ->assertSeeText('При регистрации не нужна · вход через Telegram')
+            ->assertSeeText('эмитент может запросить дополнительные данные')
+            ->assertSee('id="kartli-basic"', false)->assertDontSee('id="kartli-travel"', false)->assertDontSee('id="kartli-premium"', false);
+        $this->page('/cards/kartli?verification=with')->assertOk()
+            ->assertSee('id="kartli-premium"', false)->assertDontSee('id="kartli-travel"', false)->assertDontSee('id="kartli-basic"', false);
+    }
+
+    #[Test]
     public function test_pipl_uses_the_selected_virtual_card_and_requires_matching_rules_before_publishing(): void
     {
         $this->withoutVite();
@@ -103,6 +128,8 @@ class CardTermsTest extends ParserTestCase
         Http::fakeSequence(Pipl::REFERENCE)->push($rules)->push($rules)->push(str_replace('SG | USD', 'HK | USD', $rules));
         $runner = app(ParserRunner::class);
         $parser = app(Pipl::class);
+        Assert::true($parser->parse($html)->records['issue']['verification_required']);
+        Assert::false($parser->parse(str_replace('Да, KYC необходимо проходить', 'Нет, KYC не требуется', $html))->records['issue']['verification_required']);
         Assert::same($runner->check($parser, 'cli', $html, $rules)['status'], 'baseline');
         $this->assertDatabaseCount('card_plans', 0);
         app(CardSynchronizer::class)->sync();
@@ -116,6 +143,7 @@ class CardTermsTest extends ParserTestCase
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         $this->page('/cards/pipl')->assertOk()->assertSeeText('1 012 ₽')->assertSeeText('от 0,30 $')
+            ->assertSeeText('Обязательна · через «Нейровижн»')->assertSee('href="https://kyc.neuro-vision.ru/"', false)
             ->assertSeeText('Архивный курс')->assertSeeText('2 440 ₽ за 25 $')->assertSeeText('от 3,5%')->assertSeeText('от 25 $')->assertSeeText('от 10 $')->assertSeeText('Куба, Иран')
             ->assertDontSeeText('Автоматической проверки пока нет');
         $plan = collect($this->page('/tools')->assertOk()->cardPlans())->sole('id', 'pipl');

@@ -61,6 +61,8 @@ class CardRegistryTest extends TestCase
         $this->assertDatabaseCount('card_providers', 5);
         $this->assertDatabaseCount('card_plans', 6);
         $this->page('/cards')->assertOk()->assertSee(route('cards.show', 'orbit-pay'));
+        $this->page('/cards?verification=without')->assertOk()->assertDontSeeText('Orbit Pay');
+        $this->page('/cards?verification=with')->assertOk()->assertDontSeeText('Orbit Pay');
         $this->page('/cards/orbit-pay')->assertOk()->assertSeeText('Orbit Pay')->assertSeeText('Basic')
             ->assertSeeText('Перевод по СБП')->assertSeeText('1 350 ₽')->assertSeeText('91,25 ₽/$');
         foreach (['/', '/find', '/tools'] as $path) {

@@ -20,7 +20,7 @@ use UnexpectedValueException;
  * @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract
  *
  * @phpstan-type Terms array{
- *     issue: array{rub_kop:int,usd_cents:int,usdt_hundredths:int,months:int},
+ *     issue: array{rub_kop:int,usd_cents:int,usdt_hundredths:int,months:int,verification_required?:bool},
  *     fees: array{maintenance_cents:int,purchase_from_cents:int,decline_from_cents:int,topup_from_bps:int},
  *     limits: array{operation_cents:int,day_cents:int,lifetime_cents:int,first_deposit_cents:int,usdt_minimum_cents:int},
  *     rules: array{wallets:bool,restricted_countries:list<string>}
@@ -98,7 +98,7 @@ final class Pipl extends CardProvider
                     rateIsEstimated: true,
                 ),
             ),
-        ), checkedOn: $checked);
+        ), checkedOn: $checked, verificationRequired: $terms['issue']['verification_required'] ?? null);
         $writer->fee($plan->id, $plan->source_id, 'decline', 'USD', $fees['decline_from_cents']);
         $writer->fee($plan->id, $plan->source_id, 'topup', 'RUB', bps: $fees['topup_from_bps'], condition: 'published_minimum');
         foreach (['operation', 'day'] as $period) {
@@ -146,10 +146,19 @@ final class Pipl extends CardProvider
         ));
     }
 
-    public function page(): array
+    protected function verificationLabel(?bool $required): ?string
+    {
+        return $required === true ? 'Обязательна · через «Нейровижн»' : parent::verificationLabel($required);
+    }
+
+    protected function servicePage(): array
     {
         /** @var array{sources:array<string,string>,details:array<string,string>,...<string,mixed>} $page */
-        $page = parent::page();
+        $page = parent::servicePage();
+        if ($this->plans[0]->verification_required) {
+            $page['verification_note'] = 'Начните проверку в личном кабинете Пипла. По опыту пользователя, проверка проходит на kyc.neuro-vision.ru.';
+            $page['sources']['Нейровижн · проверка личности'] = 'https://kyc.neuro-vision.ru/';
+        }
         $page['sources']['Как проверить сумму пополнения'] = 'https://help.pipl.io/article/popolnenie-i-balans/popolnenie-balansa/';
         $plan = $this->plans[0];
         $page['rate_note'] = $this->isExampleRate($plan)

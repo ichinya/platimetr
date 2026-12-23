@@ -2323,31 +2323,6 @@ small {
     line-height: 1.8;
     color: #8e9db3;
 }
-.choice-confirmation {
-    text-align: center;
-    padding: 20px 10px;
-}
-.choice-confirmation > svg {
-    color: #2c9c75;
-    margin-bottom: 20px;
-    padding: 8px;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: #eaf8f1;
-}
-.choice-confirmation h3 {
-    font-size: 20px;
-    margin-bottom: 12px;
-}
-.choice-confirmation p {
-    color: #8a9ab2;
-    font-size: 14px;
-    line-height: 1.8;
-}
-.choice-confirmation .btn {
-    margin-top: 23px;
-}
 .saved-list {
     display: grid;
     gap: 12px;

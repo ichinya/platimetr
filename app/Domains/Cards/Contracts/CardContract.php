@@ -15,8 +15,9 @@ use App\Domains\Cards\Data\CardUpdateData;
  * @phpstan-type Plan object{
  *     id:int, slug:string, name:string, source_id:int, provider_id:int, source_url:string, issuer:?string,
  *     currency:string, network:?string, issuer_country:?string, billing_country:?string, validity_months:?int,
- *     apple_pay:?bool, google_pay:?bool, is_published:bool, checked_at:string, details:?string, rules:?string, options:CardOptionsData,
- *     fees:array<string,CardFeeData>, limits:array<string,CardLimit>, quote:?CardQuote
+ *     apple_pay:?bool, google_pay:?bool, verification_required:?bool, is_published:bool, checked_at:string, details:?string, rules:?string,
+ *     options:\App\Domains\Cards\Data\CardOptionsData, fees:array<string,\App\Domains\Cards\Data\CardFeeData>,
+ *     limits:array<string,CardLimit>, quote:?CardQuote
  * }
  * @phpstan-type Provider object{id:int,slug:string,name:string,profile:string,verification_details:?string,wallet_operator:?string,wallet_country:?string}
  */
@@ -25,8 +26,8 @@ interface CardContract
     public const ?int USD_MARKUP_BPS = null;
 
     /**
-     * @param Provider $provider
-     * @param non-empty-list<Plan> $plans
+     * @param  Provider  $provider
+     * @param  non-empty-list<Plan>  $plans
      */
     public function __construct(object $provider, array $plans);
 
@@ -38,11 +39,11 @@ interface CardContract
     /** @param RegisteredService $service */
     public static function sync(CardWriter $writer, array $service, CardUpdateData $update): void;
 
-    /** @return array<string,mixed> */
-    public function page(): array;
+    /** @return array<string,mixed>|null */
+    public function page(?bool $verificationRequired = null): ?array;
 
     /**
-     * @param array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}> $rates
+     * @param  array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}>  $rates
      * @return array{cardPlans:list<array<string,mixed>>,altynCard?:?array,altynRate?:?array,altynRules?:?array,...}
      */
     public function calculatorData(array $rates): array;

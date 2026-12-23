@@ -267,7 +267,7 @@ class ParsersTest extends ParserTestCase
             $this->post(self::CHECK)->assertRedirect()->assertSessionHas('parser_busy');
             $this->artisan('parsers:refresh')->assertFailed();
         });
-        Http::assertSentCount(24);
+        Http::assertSentCount(25);
         $this->assertDatabaseMissing('parser_runs', ['parser_key' => 'suno.usage-plans']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'codex.pricing', 'status' => 'baseline']);
         $this->assertDatabaseHas('parser_runs', ['parser_key' => 'claude.subscription-pricing', 'status' => 'baseline']);
@@ -299,6 +299,7 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(Pipl::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pipl-visa.html');
         Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
+        Http::fakeSequence(Zarub::PHYSICAL)->pushFile(__DIR__.'/../Fixtures/zarub-physical.html');
         Http::fakeSequence(GeminiPricing::REFERENCE)->pushFile(__DIR__.'/../Fixtures/pricing-google-one.html');
         foreach (app(ParserRegistry::class)->all() as $parser) {
             if (! $parser instanceof ServicePricing) {
@@ -323,7 +324,7 @@ class ParsersTest extends ParserTestCase
         Http::fakeSequence(CodexPricing::REFERENCE)->push(self::CODEX_USD);
         $this->artisan('parsers:refresh')->assertSuccessful();
         $this->artisan('parsers:check', ['key' => 'suno.usage-plans'])->assertSuccessful();
-        Http::assertSentCount(26);
+        Http::assertSentCount(27);
         $this->assertRefreshHistory();
         $this->assertPublishedCatalog();
         Assert::true(MerchantOfferLinks::forShop('boloto')->where(['offer_key' => 'chatgpt-pro', 'match_kind' => 'direct'])->exists());
@@ -342,7 +343,7 @@ class ParsersTest extends ParserTestCase
         $this->assertDatabaseCount('product_plans', 48);
         $this->assertDatabaseCount('plan_terms', 74);
         $this->assertDatabaseCount('sources', 22);
-        Http::assertSentCount(26);
+        Http::assertSentCount(27);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $this->page(self::PAGE.'?history=suno.usage-plans')->assertOk()->assertSeeText('По расписанию');
     }

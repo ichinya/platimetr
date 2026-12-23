@@ -6,27 +6,30 @@ namespace App\Parsers\Cards;
 
 use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
+use App\Parsers\Contracts\HasSourceComparison;
 use App\Parsers\Support\ParserResultData;
+use App\Parsers\Support\SourceDownloader;
 use Dom\Element;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
 
 /**
  * @implements HasPricingReference<array<string,mixed>,array<string,mixed>>
+ * @implements HasSourceComparison<array<string,mixed>>
  *
  * @phpstan-type Restrictions array{
  *     cards: array<string,string>, blocked_countries: list<string>, conditional_countries: list<string>,
  *     blocked_mcc: list<array{code:string,name:string}>
  * }
  * @phpstan-type Terms array{
- *     cards: array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int}>,
+ *     cards: array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int,verification_required?:bool}>,
  *     purchase: array{cents:int}, transfer: array{bps:int},
  *     sbp: array{bps:int,minimum:int}, crypto: array{bps:int,minimum:int},
  *     rate: array{rub_ten_thousandths:int}, restrictions: Restrictions,
  *     virtual_rules?: array{cash_withdrawal:bool,in_store:bool}
  * }
  */
-final class Zarub implements HasPricingReference
+final class Zarub implements HasPricingReference, HasSourceComparison
 {
     public const string ACCEPT = 'text/html';
 
@@ -37,6 +40,8 @@ final class Zarub implements HasPricingReference
     public const string SOURCE = 'https://zarub.io/tariffs';
 
     public const string REFERENCE = 'https://zarub.io/virtualnaya-karta/';
+
+    public const string PHYSICAL = 'https://zarub.io/fizicheskaya-karta/';
 
     public function key(): string
     {
@@ -61,6 +66,37 @@ final class Zarub implements HasPricingReference
     public function referenceUrl(): string
     {
         return self::REFERENCE;
+    }
+
+    public function sourcePairs(): array
+    {
+        return [self::SOURCE => self::REFERENCE];
+    }
+
+    public function compareSources(SnapshotData $result, SourceDownloader $downloader): ParserResultData
+    {
+        /** @var Terms $records */
+        $records = $result->toRecords();
+        try {
+            $document = self::document($downloader->download(self::PHYSICAL, self::ACCEPT));
+        } catch (UnexpectedValueException) {
+            return new ParserResultData($records);
+        }
+
+        /** @var Element $heading */
+        foreach ($document->querySelectorAll('li.step h3') as $heading) {
+            $required = match (self::text($heading)) {
+                'Пройдите верификацию' => true,
+                'Верификация не требуется' => false,
+                default => null,
+            };
+            if ($required !== null) {
+                $records['cards']['physical']['verification_required'] = $required;
+                break;
+            }
+        }
+
+        return new ParserResultData($records);
     }
 
     public function applyReference(SnapshotData $result, string $reference): ParserResultData
@@ -96,7 +132,7 @@ final class Zarub implements HasPricingReference
         ]);
     }
 
-    /** @return array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int}> */
+    /** @return array<string,array{issue_cents:int,minimum_cents:int,maintenance_cents:?int,verification_required?:bool}> */
     private static function cards(HTMLDocument $document): array
     {
         $calculator = self::calculatorCards($document);
@@ -116,26 +152,53 @@ final class Zarub implements HasPricingReference
         $cards = [];
         foreach (['virtual', 'apple-pay', 'physical'] as $id) {
             $card = self::requireElement($document, 'article[data-product="'.$id.'"]');
-            if (self::text($card, '.offer-rows dd') !== 'USD' || ! isset($calculator[$id])) {
+            if (! self::isUsd($card) || ! isset($calculator[$id])) {
                 throw new UnexpectedValueException("Проверьте валюту и доступность карты Zarub {$id}.");
             }
             $price = self::hundredths(self::text($card, '.offer-price strong'), '/^([\d.,]+) *\$$/D');
             if ($calculator[$id]['issue_cents'] !== $price) {
                 throw new UnexpectedValueException("Цена карты Zarub {$id} в калькуляторе и на витрине различается.");
             }
-            $monthly = $id === 'physical' ? $maintenance : null;
-            if ($id === 'virtual') {
-                $checks = self::text($card, '.offer-checks');
-                $monthly = self::hundredths($checks, '/Обслуживание *[—–-] *([\d.,]+) *\$ в месяц/u');
-                $minimum = self::hundredths($checks, '/Минимальное пополнение *[—–-] *([\d.,]+) *\$/u');
-                if ($minimum !== $calculator[$id]['minimum_cents'] || $monthly !== $maintenance) {
-                    throw new UnexpectedValueException('Условия виртуальной карты Zarub на странице не совпадают.');
+            self::verifyOffer($card, $id, $calculator[$id]['minimum_cents'], $maintenance);
+            $cards[$id] = $calculator[$id] + ['maintenance_cents' => $id === 'apple-pay' ? null : $maintenance];
+            /** @var Element $item */
+            foreach ($card->querySelectorAll('.offer-checks li') as $item) {
+                $required = match (self::text($item)) {
+                    'Верификация обязательна', 'Требуется верификация' => true,
+                    'Без верификации', 'Верификация не требуется' => false,
+                    default => null,
+                };
+                if ($required !== null) {
+                    $cards[$id]['verification_required'] = $required;
                 }
             }
-            $cards[$id] = $calculator[$id] + ['maintenance_cents' => $monthly];
         }
 
         return $cards;
+    }
+
+    private static function isUsd(Element $card): bool
+    {
+        $currency = $card->querySelector('.offer-rows dd');
+
+        return $currency ? self::text($currency) === 'USD' : str_ends_with(self::text($card, '.offer-note'), ' · USD');
+    }
+
+    private static function verifyOffer(Element $card, string $id, int $minimum, int $maintenance): void
+    {
+        $topup = $card->querySelector('.offer-topup');
+        if ($topup && self::hundredths(self::text($topup), '/^Первое пополнение от ([\d.,]+) *\$$/uD') !== $minimum) {
+            throw new UnexpectedValueException("Первое пополнение карты Zarub {$id} не совпадает с калькулятором.");
+        }
+        if ($id !== 'virtual') {
+            return;
+        }
+
+        $checks = self::text($card, '.offer-checks');
+        $monthly = self::hundredths($checks, '/Обслуживание *(?:[—–-] *)?([\d.,]+) *\$(?: в месяц|\/мес\.)/u');
+        if ($monthly !== $maintenance || (! $topup && self::hundredths($checks, '/Минимальное пополнение *[—–-] *([\d.,]+) *\$/u') !== $minimum)) {
+            throw new UnexpectedValueException('Условия виртуальной карты Zarub на странице не совпадают.');
+        }
     }
 
     /** @return array<string,array{issue_cents:int,minimum_cents:int}> */

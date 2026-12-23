@@ -80,7 +80,7 @@ class AltynCardRulesTest extends TestCase
         Assert::false($card['zeroAuthorization']);
         Assert::true(str_contains($card['subscriptionWarning'], 'пробный период'));
         Assert::true(str_contains($card['subscriptionWarning'], 'на 0 $'));
-        Assert::same($card['rulesUrl'], AltynRules::SOURCE);
+        Assert::same($card['rulesUrl'], AltynRules::SOURCE.'?altyn=aIklu6l');
         $this->page('/cards/kartli')->assertDontSeeText('Запрос отклоняется');
         Http::assertSentCount(1);
     }

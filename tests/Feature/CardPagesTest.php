@@ -27,18 +27,33 @@ class CardPagesTest extends TestCase
     }
 
     #[Test]
+    public function test_cards_without_parsed_verification_are_only_in_the_unfiltered_catalog(): void
+    {
+        foreach (['altyn', 'kartli-basic', 'kartli-travel', 'kartli-premium', 'pipl'] as $slug) {
+            $this->assertDatabaseHas('card_plans', ['slug' => $slug, 'verification_required' => null]);
+        }
+        foreach (['with', 'without'] as $filter) {
+            $this->page('/cards?verification='.$filter)->assertOk()->assertSeeText('Нет карт с выбранным условием.');
+        }
+        $this->page('/cards?verification=unknown')->assertOk()->assertSee(route('cards.show', 'kartli'));
+    }
+
+    #[Test]
     public function test_card_directory_and_public_pages_are_accessible_without_javascript(): void
     {
         $this->page('/')->assertOk()->assertSee(route('cards.index'));
         $this->page('/find')->assertOk()->assertSee('data-cards-url="/cards"', false);
         $this->page('/tools')->assertOk()->assertSee('data-cards-url="/cards"', false);
         $response = $this->page('/cards')->assertOk()->assertViewIs('cards.index');
+        $response->assertDontSeeText('Обязательна')->assertDontSeeText('При регистрации не нужна');
         foreach (['altyn', 'kartli', 'pipl'] as $slug) {
             $response->assertSee(route('cards.show', $slug));
         }
         $this->page('/cards/unknown')->assertNotFound();
         $this->page('/cards/kartli/unknown')->assertNotFound();
         $this->page('/cards/kartli')->assertOk()->assertSeeText('Сингапур')
+            ->assertDontSeeText('При регистрации не нужна · вход через Telegram')
+            ->assertSee('href="https://app.kartli.io/r/PLATIMETR"', false)
             ->assertDontSeeText('Пэйджин')->assertDontSeeText('Госуслуги')
             ->assertSeeTextInOrder(['Для подписок', '990 ₽', 'Для путешествий', '2 990 ₽', 'Premium', '9 990 ₽'])
             ->assertSeeText('Архивный курс')->assertSeeText('95,75 ₽/$')->assertSeeText('СБП от 1 500 ₽')->assertSeeText('Пример · октябрь 2026')
@@ -48,6 +63,8 @@ class CardPagesTest extends TestCase
             ->assertSeeText('видео о тарифе')->assertSeeText('2 440 ₽ за 25 $');
         $this->page('/cards/zarub')->assertNotFound();
         $this->page('/cards/pipl')->assertOk()->assertSeeText('Архивный пример')
+            ->assertDontSee('href="https://kyc.neuro-vision.ru/"', false)
+            ->assertSee('href="https://pipl.io/?refid=402650940"', false)
             ->assertSeeText('от 0,25 $')->assertSeeText('Уточняется')->assertSeeText('97,60 ₽/$')
             ->assertSee('https://help.pipl.io/article/popolnenie-i-balans/popolnenie-balansa/');
         Http::assertNothingSent();
@@ -85,6 +102,12 @@ class CardPagesTest extends TestCase
         $runner->check($parser, 'schedule');
         $runner->check(app(CbrUsdRate::class), 'schedule');
         $this->page('/cards/altyn')->assertOk()
+            ->assertSee('href="https://altyn.one?altyn=aIklu6l"', false)
+            ->assertSee('href="https://telegram.me/Altyn_Wallet_bot?start=aIklu6l"', false)
+            ->assertSee('href="https://altyn.one/card/?altyn=aIklu6l"', false)
+            ->assertSee('href="https://altyn.in/card/?altyn=aIklu6l"', false)
+            ->assertDontSee('href="https://altyn.one/card/"', false)
+            ->assertSee('href="https://www.cbr.ru/finorg/foinfo/?ogrn=1227800048068"', false)
             ->assertSeeText('2 990 ₽')->assertSeeText('Автопроверка · 19.12.2026')
             ->assertSeeText('СБП · Банковские реквизиты · Стейблкоины')->assertSeeText('только со своих счетов')
             ->assertSeeText('50 000 $ за операцию, 200 000 $ в сутки')->assertSeeText('16 000 $ на операцию')
@@ -92,11 +115,18 @@ class CardPagesTest extends TestCase
             ->assertSeeText('1,5% + комиссия сети')->assertSeeText('1–3%, в среднем 1–2%')
             ->assertSeeText('Банк кошелька')->assertSeeText('Черноморский банк развития')->assertSeeText('Лакоба, 35')
             ->assertSeeText('Госуслуги или фото паспорта и селфи')->assertSeeText('ООО Банк «Пэйджин»')
+            ->assertSeeText('российский банк «Пэйджин»')
             ->assertSeeText('ООО РНКО «Платежный конструктор»')->assertSeeText('прежнее название банка')
             ->assertSeeTextInOrder(['Эмитент карты USD', 'в условиях не названы', 'Эмитент карты RUB', 'Банк Пэйджин', 'МИР'])
             ->assertSeeText('Сингапур')->assertSeeText('«Карта» → «Онлайн оплата»')->assertSeeText('Telegram')
             ->assertSeeText('Фактический курс оплаты смотрите в кошельке')->assertSeeText('≈ 86,37 ₽/$')
-            ->assertSee(Altyn::SOURCE)->assertSee(Altyn::REFERENCE);
+            ->assertSee('href="https://altyn.one/faq/?altyn=aIklu6l"', false);
+
+        foreach (['/find', '/tools'] as $path) {
+            $card = collect($this->page($path)->assertOk()->cardPlans())->sole('id', 'altyn');
+            Assert::same($card['sourceUrl'], Altyn::SOURCE.'?altyn=aIklu6l');
+            Assert::same($card['referenceUrl'], Altyn::REFERENCE.'?altyn=aIklu6l');
+        }
 
         $this->travel(1)->day();
         Assert::same($runner->check($parser, 'schedule')['status'], 'changed');

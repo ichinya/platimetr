@@ -45,6 +45,8 @@ class CatalogUrlTest extends TestCase
         Assert::same($plans->firstOrFail('id', $free->id)['path'], '/find/suno/free');
         $this->page('/find/suno/free')->assertOk()->assertViewHas('selectedPlan', $free->id);
         $this->page('/find/suno')->assertOk()->assertViewIs('plans')
+            ->assertSee('href="https://suno.com/invite/@t6635377"', false)
+            ->assertSee('rel="sponsored noopener noreferrer"', false)
             ->assertSeeTextInOrder(['Тарифы Suno', 'Pro', 'На месяц', '$10', 'Скидка 20% · $24', 'На год', '$96', 'Бесплатно'])
             ->assertSee('href="'.url('/find/suno/pro').'"', false)->assertDontSee('/find/suno/pro-1m')
             ->assertSee(url('/find/suno/pro-1y'))->assertSee(url('/find/suno/free'));

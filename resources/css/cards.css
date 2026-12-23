@@ -43,6 +43,24 @@ body { background: linear-gradient(#edf6ff, #f7f9fd 520px) no-repeat, #f7f9fd }
     max-width: 720px;
     font-size: 18px;
 }
+.verification-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 22px;
+}
+.verification-filter a {
+    padding: 9px 14px;
+    border-radius: 12px;
+    background: white;
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.verification-filter a:hover { box-shadow: inset 0 0 0 1px var(--blue) }
+.verification-filter a[aria-current] { background: var(--blue); color: white; box-shadow: none }
 .service-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -163,6 +181,7 @@ body { background: linear-gradient(#edf6ff, #f7f9fd 520px) no-repeat, #f7f9fd }
 }
 .tile-heading > div > span,
 .tile-tariffs span,
+.card-verification span,
 .tile-numbers span,
 .hero-figures span {
     color: var(--muted);
@@ -247,6 +266,28 @@ body { background: linear-gradient(#edf6ff, #f7f9fd 520px) no-repeat, #f7f9fd }
 .other-services a:hover {
     text-decoration: underline;
 }
+.card-verification {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+.card-verification strong {
+    display: block;
+}
+.card-verification p {
+    color: var(--muted);
+    font-size: 14px;
+    margin-top: 4px;
+}
+.service-info .card-verification {
+    margin-top: 18px;
+}
+.card-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin-top: 20px;
+}
 .service-hero {
     display: grid;
     grid-template-columns: 1.4fr 1fr;
@@ -306,7 +347,7 @@ body { background: linear-gradient(#edf6ff, #f7f9fd 520px) no-repeat, #f7f9fd }
     gap: 14px;
 }
 .plan-list-multiple {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
 }
 .plan-panel {
     scroll-margin-top: 20px;

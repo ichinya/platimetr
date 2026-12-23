@@ -47,6 +47,7 @@ class LachugaStoreTest extends TestCase
         $this->post(self::CHECK)->assertRedirect('/admin/page/parsers?history=lachuga.catalog');
         $this->assertDatabaseHas('parser_runs', ['parser_key' => LachugaStore::KEY, 'record_count' => 6, 'origin' => 'admin']);
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Лачуги»')
+            ->assertSee('href="https://lachuga.shop/?ref=2gpax88"', false)
             ->assertSeeText('Готовый аккаунт')->assertSeeText('Приглашение в команду')->assertDontSee('phone');
         $items = $this->page('/tools')->assertOk()->assertSee(self::STORE)->merchants()['lachuga']['items'];
         Assert::count(array_unique(array_column($items, 'path')), 5);
@@ -58,10 +59,10 @@ class LachugaStoreTest extends TestCase
         $this->page(self::STORE.'/chatgpt-pro')->assertOk()->assertSeeText('15 960 ₽')->assertSeeText('15 162 ₽')
             ->assertSeeText('≈ 16 747,12 ₽')->assertSeeText('+787,12 ₽')
             ->assertSeeText('На 1 585,12 ₽ дешевле')->assertSee('/find/chatgpt/pro-200')
-            ->assertSee('https://lachuga.shop/shop/chatgpt-pro-20x?variant=variant-0')->assertDontSeeText('Болото');
+            ->assertSee('href="https://lachuga.shop/?ref=2gpax88"', false)->assertDontSeeText('Болото');
         $this->page(self::STORE.'/chatgpt-plus')->assertSeeText('данные сессии')->assertDontSeeText('Криптовалюта');
         $this->page(self::STORE.'/claude-pro')->assertOk()->assertSeeText('Нет в наличии')
-            ->assertDontSeeText('4 536 ₽')->assertDontSeeText('Условия в «Лачуге»');
+            ->assertDontSeeText('4 536 ₽')->assertDontSee('href="https://lachuga.shop/?ref=2gpax88"', false);
         $store->assertSeeText('≈ 20 986,36 ₽');
         $this->page(self::STORE.'/claude-max-account')->assertViewHas('comparison', null)
             ->assertSeeTextInOrder(['Карта или СБП', '≈ 20 986,36 ₽', '20 000 ₽', 'Комиссия за оплату', '+986,36 ₽', '19 000 ₽'])

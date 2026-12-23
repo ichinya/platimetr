@@ -7,21 +7,28 @@ namespace Tests\Feature;
 use App\Domains\Cards\CardSynchronizer;
 use App\Parsers\Cards\Zarub;
 use App\Parsers\ParserRunner;
+use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
 use Testo\Assert;
+use Testo\Expect;
 use Testo\Test;
+use UnexpectedValueException;
 
 #[RefreshDatabase]
 class ZarubCardTermsTest extends ParserTestCase
 {
+    private ResponseSequence $physicalPage;
+
     protected function setUpLaravel(): void
     {
         parent::setUpLaravel();
         $this->withoutVite();
+        $this->physicalPage = Http::fakeSequence(Zarub::PHYSICAL)
+            ->whenEmpty(fn () => Http::response($this->fixture('zarub-physical.html')));
         Carbon::setTestNow(Carbon::parse('2026-12-21 10:00:00', 'UTC'));
     }
 
@@ -69,18 +76,27 @@ class ZarubCardTermsTest extends ParserTestCase
     #[Test]
     public function test_admin_check_publishes_three_distinct_cards_and_separate_fees(): void
     {
-        Http::fakeSequence(Zarub::SOURCE)->pushFile(__DIR__.'/../Fixtures/zarub-tariffs.html');
+        $html = strtr($this->fixture('zarub-tariffs.html'), [
+            '<h3>Apple Pay / G Pay</h3>' => '<h3>Apple Pay / G Pay</h3><ul class="offer-checks"><li>Без верификации</li></ul>',
+            '<ul class="offer-checks">' => '<ul class="offer-checks"><li>Верификация не требуется</li>',
+        ]);
+        Http::fakeSequence(Zarub::SOURCE)->push($html);
         Http::fakeSequence(Zarub::REFERENCE)->pushFile(__DIR__.'/../Fixtures/zarub-virtual.html');
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $history = self::PAGE.'?history=zarub.card-terms';
         $this->page($history)->assertOk()->assertSeeText('Тариф пока не опубликован')->assertDontSee(route('cards.show', 'zarub'));
         $this->post('/admin/parsers/zarub.card-terms/check')->assertRedirect($history);
         $this->page($history)->assertOk()->assertSeeText('Zarub · тарифы карт')->assertSee(route('cards.show', 'zarub'));
-        Http::assertSentCount(2);
+        Http::assertSentCount(3);
         $this->assertDatabaseHas('parser_runs', [
             'parser_key' => Zarub::KEY, 'status' => 'baseline', 'origin' => 'admin', 'reference_url' => Zarub::REFERENCE,
         ]);
         $this->page('/cards/zarub')->assertOk()->assertSeeText('Автопроверка · 21.12.2026')
+            ->assertSeeText('Нужна для физической карты · вход через Telegram')
+            ->assertSee('https://zarub.io/fizicheskaya-karta/')
+            ->assertSee('href="https://zarub.io/?ref=fvm6U5"', false)
+            ->assertSee('href="https://t.me/zarub_robot?start=ref_fvm6U5"', false)
+            ->assertSee('href="https://max.ru/id2540296846_bot?start=ref_fvm6U5"', false)
             ->assertSeeText('отдельная карта')
             ->assertSeeText('19 $')->assertSeeText('Бесплатно')->assertSeeTextInOrder(['Минимальное пополнение карты', '10 $'])
             ->assertSeeText('7%, минимум 1 ₽')->assertSeeText('1,5%')->assertSeeText('0,35 $')
@@ -92,9 +108,68 @@ class ZarubCardTermsTest extends ParserTestCase
             ->assertSee(Zarub::REFERENCE)->assertSee(Zarub::SOURCE.'#card-restrictions')
             ->assertDontSeeText('Автоматической проверки пока нет')->assertSeeText('30 $')->assertSeeText('149 $');
         $this->assertCalculatorCards();
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub-physical', 'verification_required' => true]);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub-apple-pay', 'verification_required' => false]);
+        $this->page('/cards?verification=without')->assertOk()
+            ->assertSee(route('cards.show', ['service' => 'zarub', 'verification' => 'without']))
+            ->assertSeeText('Виртуальная Visa')->assertSeeText('Apple Pay / G Pay')
+            ->assertDontSeeText('Физическая')->assertDontSeeText('Нужна для физической карты');
+        $this->page('/cards/zarub?verification=without')->assertOk()
+            ->assertSeeText('19 $')->assertSeeText('30 $')->assertDontSeeText('149 $');
+        $this->page('/cards/zarub?verification=with')->assertOk()
+            ->assertSeeText('149 $')->assertSeeText('Нужен паспорт')
+            ->assertDontSeeText('19 $')->assertDontSeeText('30 $')->assertDontSeeText('Для виртуальных карт документы');
         DB::table('card_plans')->where('slug', 'zarub')->update(['is_published' => false]);
         $this->page('/cards/zarub')->assertOk()->assertDontSeeText('Сингапур')
             ->assertDontSeeText('Снятие наличных')->assertSeeText('149 $');
+    }
+
+    #[Test]
+    public function test_new_zarub_offer_notes_match_the_previous_terms_and_must_agree_with_the_calculator(): void
+    {
+        $html = $this->fixture('zarub-tariffs.html');
+        $current = str_replace([
+            '<dl class="offer-rows"><dt>Валюта карты</dt><dd>USD</dd></dl>',
+            '<li>Минимальное пополнение — <!-- -->10<!-- -->&nbsp;$</li>',
+            '<li>Обслуживание — 0&nbsp;$ в месяц</li>',
+        ], [
+            '<p class="offer-note">Покупки · USD</p><p class="offer-topup">Первое пополнение от 10&nbsp;$</p>',
+            '',
+            '<li>Обслуживание 0&nbsp;$/мес.</li>',
+        ], $html);
+        $parser = app(Zarub::class);
+        Assert::same($parser->parse($current)->toRecords(), $parser->parse($html)->toRecords());
+
+        Expect::exception(UnexpectedValueException::class);
+        $parser->parse(str_replace('Первое пополнение от 10', 'Первое пополнение от 15', $current));
+    }
+
+    #[Test]
+    public function test_card_verification_uses_the_stored_value_until_the_source_reports_a_change(): void
+    {
+        $html = $this->fixture('zarub-tariffs.html');
+        $updated = str_replace('<h3>Apple Pay / G Pay</h3>', '<h3>Apple Pay / G Pay</h3><ul class="offer-checks"><li>Верификация обязательна</li></ul>', $html);
+        Http::fakeSequence(Zarub::SOURCE)->push($html)->push($updated)->push($html);
+        $this->physicalPage->push($this->fixture('zarub-physical.html'))->pushStatus(503);
+        Http::fake([Zarub::REFERENCE => fn () => Http::response($this->fixture('zarub-virtual.html'))]);
+        $parser = app(Zarub::class);
+        $runner = app(ParserRunner::class);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub-physical', 'verification_required' => true]);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub', 'verification_required' => null]);
+        $this->assertDatabaseHas('card_plans', ['slug' => 'zarub-apple-pay', 'verification_required' => null]);
+        $this->page('/cards?verification=without')->assertOk()->assertDontSeeText('Zarub');
+        $this->page('/cards/zarub?verification=without')->assertOk()->assertSeeText('Нет карт с выбранным условием.')
+            ->assertDontSeeText('19 $')->assertDontSeeText('30 $')->assertDontSeeText('149 $');
+        $this->page('/cards/zarub')->assertOk()->assertSeeText('Уточняется')->assertSeeText('С верификацией');
+        $this->page('/cards/zarub?verification=with')->assertOk()->assertSeeText('149 $')->assertDontSeeText('30 $')->assertDontSeeText('19 $');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
+        $this->page('/cards/zarub?verification=with')->assertOk()->assertSeeText('30 $')->assertSeeText('149 $')->assertDontSeeText('19 $');
+        Assert::same($runner->check($parser, 'schedule')['status'], 'changed');
+        $cards = collect($this->page('/find')->assertOk()->cardPlans())->keyBy('id');
+        Assert::true($cards['zarub-apple-pay']['verificationRequired']);
+        Assert::null($cards['zarub']['verificationRequired']);
+        Assert::null($cards['zarub']['verificationLabel']);
     }
 
     private function assertCalculatorCards(): void
@@ -103,6 +178,12 @@ class ZarubCardTermsTest extends ParserTestCase
         Assert::same($plans->count(), 3);
         $phone = $plans['zarub-apple-pay'];
         $physical = $plans['zarub-physical'];
+        Assert::false($plans['zarub']['verificationRequired']);
+        Assert::false($phone['verificationRequired']);
+        Assert::true($physical['verificationRequired']);
+        Assert::same($plans['zarub']['verificationLabel'], 'При выпуске обычно не нужна · вход через Telegram');
+        Assert::same($phone['verificationLabel'], $plans['zarub']['verificationLabel']);
+        Assert::same($physical['verificationLabel'], 'Нужен паспорт или удостоверение личности · вход через Telegram');
         Assert::same($phone['issueUsd'], 30.0);
         Assert::true($phone['walletSupport']);
         Assert::null($phone['monthlyUsd']);
@@ -111,7 +192,11 @@ class ZarubCardTermsTest extends ParserTestCase
         foreach ([$phone, $physical] as $variant) {
             Assert::same($variant['minTransferUsd'], 10.0);
             Assert::same($variant['rate'], 101.5092);
-            Assert::false(isset($variant['estimatedTaxRegion']));
+        }
+        foreach ($plans as $variant) {
+            Assert::same($variant['estimatedTaxRegion'], 'SG');
+            Assert::null($variant['country']);
+            Assert::null($variant['billingCountry']);
         }
         $plan = $plans['zarub'];
         Assert::same($plan['rate'], 101.5092);
@@ -123,9 +208,6 @@ class ZarubCardTermsTest extends ParserTestCase
         Assert::same($plan['issueUsd'], 19.0);
         Assert::same($plan['minTransferUsd'], 10.0);
         Assert::same($plan['minTransferBasis'], 'net');
-        Assert::same($plan['estimatedTaxRegion'], 'SG');
-        Assert::null($plan['country']);
-        Assert::null($plan['billingCountry']);
         Assert::null($plan['minFundingRub']);
     }
 

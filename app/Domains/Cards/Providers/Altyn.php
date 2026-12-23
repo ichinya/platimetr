@@ -13,6 +13,7 @@ use App\Domains\Cards\Data\CardSourceData;
 use App\Domains\Cards\Data\CardUpdateData;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Uri;
 
 /**
  * @phpstan-import-type Plan from \App\Domains\Cards\Contracts\CardContract
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  *     stablecoin_withdrawal:array{bps:int,...},wallet_bank?:array{name:string,country:string,license:string},
  *     third_currency:array{min_bps:int,max_bps:int,average_min_bps:int,average_max_bps:int},
  *     limits:array{per_payment_usd:int,per_day_usd:?int,per_month_usd?:?int},
+ *     verification?:array{required?:bool,methods?:list<string>},
  *     article_limits?:array{verified:bool,agree?:bool,per_payment_usd?:int,per_day_usd?:?int},
  *     comparison?:array{domains_agree:bool,...},...<string,mixed>
  * }
@@ -113,11 +115,13 @@ final class Altyn extends CardProvider
     {
         /** @var Terms $terms */
         $terms = $snapshot['terms'];
+        $required = $terms['verification']['required'] ?? null;
+        $methods = $terms['verification']['methods'] ?? null;
         $checked = (Carbon::createFromFormat('!d.m.Y', $snapshot['checked_on']) ?? throw new \UnexpectedValueException('Некорректная дата.'))->toDateString();
         DB::table('card_providers')->where('id', $plan->provider_id)->update([
             'wallet_operator' => $terms['wallet_bank']['name'] ?? null,
             'wallet_country' => $terms['wallet_bank']['country'] ?? null,
-            'verification_details' => isset($terms['verification']) ? json_encode($terms['verification'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+            'verification_details' => $methods === null ? null : json_encode(['methods' => $methods], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         ]);
 
         self::syncLimits($plan, $writer, $checked, $terms['limits']);
@@ -139,6 +143,7 @@ final class Altyn extends CardProvider
         unset($terms['limits'], $terms['verification'], $terms['wallet_bank']['name'], $terms['wallet_bank']['country'],
             $terms['card']['issuer'], $terms['card']['currency'], $terms['card']['country'], $terms['card']['nfc']);
         DB::table('card_plans')->where('id', $plan->id)->update([
+            ...($required !== null ? ['verification_required' => $required] : []),
             'issuer' => $card['issuer'] ?? null, 'issuer_country' => $card['country'], 'billing_country' => $card['country'],
             'currency' => $card['currency'], 'apple_pay' => $card['nfc'] ?? null, 'google_pay' => $card['nfc'] ?? null,
             'checked_at' => $checked, 'details' => json_encode($terms, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
@@ -161,6 +166,26 @@ final class Altyn extends CardProvider
             $max = $limits[$field];
             $writer->limit($plan->id, $plan->source_id, $checked, 'purchase', $period, 'USD', null, $max === null ? null : $max * 100);
         }
+    }
+
+    /** @return array{methods?:list<string>} */
+    private function verificationDetails(): array
+    {
+        /** @var array{methods?:list<string>}|null $verification */
+        $verification = json_decode($this->provider->verification_details ?? 'null', true, flags: JSON_THROW_ON_ERROR);
+
+        return isset($verification['methods']) ? ['methods' => $verification['methods']] : [];
+    }
+
+    protected function verificationLabel(?bool $required): ?string
+    {
+        if ($required !== true) {
+            return parent::verificationLabel($required);
+        }
+
+        $methods = $this->verificationDetails()['methods'] ?? [];
+
+        return 'Обязательна · '.($methods ? implode(' или ', $methods) : 'через Госуслуги');
     }
 
     /** @return array{checked_on:string,terms:array<string,mixed>}|null */
@@ -196,9 +221,7 @@ final class Altyn extends CardProvider
             'country' => $plan->issuer_country, 'currency' => $plan->currency, 'issuer' => $plan->issuer,
             'nfc' => $plan->apple_pay && $plan->google_pay ? true : null,
         ], static fn (mixed $value): bool => $value !== null);
-        if ($provider->verification_details !== null) {
-            $terms['verification'] = json_decode($provider->verification_details, true, flags: JSON_THROW_ON_ERROR);
-        }
+        $terms['verification'] = ['required' => $plan->verification_required] + $this->verificationDetails();
         if ($provider->wallet_operator !== null) {
             $terms['wallet_bank']['name'] = $provider->wallet_operator;
             $terms['wallet_bank']['country'] = $provider->wallet_country;
@@ -243,6 +266,18 @@ final class Altyn extends CardProvider
         ];
     }
 
+    private static function affiliateUrl(string $url): string
+    {
+        $target = Uri::of($url);
+        if (! in_array($target->host(), ['altyn.one', 'altyn.in'], true)) {
+            return $url;
+        }
+
+        $code = Uri::of(config('affiliates.altyn', ''))->query()->get('altyn');
+
+        return is_string($code) && $code !== '' ? (string) $target->withQuery(['altyn' => $code]) : $url;
+    }
+
     public function calculatorData(array $rates): array
     {
         $snapshot = $this->snapshot();
@@ -275,6 +310,14 @@ final class Altyn extends CardProvider
             /** @var Terms $terms */
             $terms = $snapshot['terms'];
             $card = $this->withConditions($card, $terms, $snapshot['checked_on']);
+        }
+
+        foreach (['sourceUrl', 'referenceUrl', 'rulesUrl'] as $key) {
+            if (! is_string($card[$key] ?? null)) {
+                continue;
+            }
+
+            $card[$key] = self::affiliateUrl($card[$key]);
         }
 
         return [
@@ -327,10 +370,14 @@ final class Altyn extends CardProvider
         return $tariff;
     }
 
-    public function page(): array
+    protected function servicePage(): array
     {
         /** @var array{sources:array<string,string>,bank:string,...<string,mixed>} $service */
-        $service = parent::page();
+        $service = parent::servicePage();
+        $service['sources'] = array_map(self::affiliateUrl(...), $service['sources']);
+        if ($this->plans[0]->verification_required) {
+            $service['verification_note'] = 'На Госуслугах согласие на передачу данных запрашивает российский банк «Пэйджин».';
+        }
         $service['rules'] = $this->rules();
 
         $snapshot = $this->snapshot();

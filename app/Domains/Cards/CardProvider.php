@@ -31,8 +31,30 @@ abstract class CardProvider implements CardContract
         return Str::kebab(class_basename(static::class));
     }
 
+    public function page(?bool $verificationRequired = null): ?array
+    {
+        $selected = [];
+        $mixedVerification = false;
+        foreach ($this->plans as $plan) {
+            $required = $plan->verification_required;
+            if ($required !== $this->plans[0]->verification_required) {
+                $mixedVerification = true;
+            }
+            if ($verificationRequired === null || $required === $verificationRequired) {
+                $selected[] = $plan;
+            }
+        }
+        if ($selected === []) {
+            return null;
+        }
+
+        $provider = count($selected) === count($this->plans) ? $this : new static($this->provider, $selected);
+
+        return ['mixed_verification' => $mixedVerification] + $provider->servicePage();
+    }
+
     /** @return array<string,mixed> */
-    public function page(): array
+    protected function servicePage(): array
     {
         /** @var array{additional_details?:array<string,string>,sources?:array<string,string>,...<string,mixed>} $profile */
         $profile = json_decode($this->provider->profile, true, flags: JSON_THROW_ON_ERROR);
@@ -58,9 +80,12 @@ abstract class CardProvider implements CardContract
             $profile['rate_note'] = 'Перед пополнением уточните курс своего тарифа.';
         }
 
+        $verification = array_unique(array_map($this->verificationLabel(...), array_column($this->plans, 'verification_required')));
+
         return [
             'slug' => $this->provider->slug,
             'name' => $this->provider->name,
+            'verification_label' => count($verification) === 1 ? ($verification[0] ?? 'Уточняется') : 'Зависит от карты',
             'country' => $first->issuer_country ?? 'Не указана',
             'rate' => $rate === null ? 'Нет данных' : ($estimatedOn !== null ? '≈ ' : '').number_format($rate, 2, ',', ' ').' ₽/$',
             'plans' => array_map($this->tariff(...), $this->plans),
@@ -82,6 +107,15 @@ abstract class CardProvider implements CardContract
         return ['cardPlans' => array_map($this->calculatorPlan(...), $this->plans)];
     }
 
+    protected function verificationLabel(?bool $required): ?string
+    {
+        return match ($required) {
+            true => 'Обязательна',
+            false => 'Не требуется',
+            null => null,
+        };
+    }
+
     /**
      * @param  Plan  $plan
      * @return array<string,mixed>
@@ -91,6 +125,8 @@ abstract class CardProvider implements CardContract
         $data = [
             'id' => $plan->slug, 'service' => $this->provider->slug,
             'provider' => $this->provider->name, 'plan' => $plan->name,
+            'verificationLabel' => $this->verificationLabel($plan->verification_required),
+            'verificationRequired' => $plan->verification_required,
             'network' => $plan->network, 'currency' => $plan->currency,
             'country' => $plan->issuer_country, 'billingCountry' => $plan->billing_country,
             'lifeMonths' => $plan->validity_months, 'walletSupport' => self::wallet($plan),

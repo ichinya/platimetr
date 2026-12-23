@@ -37,7 +37,8 @@ class IntermediaryPageTest extends TestCase
     public function test_only_available_offers_are_listed_and_sold_out_bookmarks_still_open(): void
     {
         $this->page('/shops')->assertRedirect(route('tools').'#shops');
-        $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»');
+        $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»')
+            ->assertSee('href="https://t.me/BolotoAI?start=r_402650940"', false);
         $items = app(MerchantCatalog::class)->get(app(Boloto::class), OfferVisibility::AllPublished)['items'];
         Assert::count(array_unique(array_column($items, 'path')), 41);
         Assert::same($this->page('/tools')->assertOk()->merchants()['boloto']['items'], array_values(array_filter($items, static fn (array $item): bool => $item['stock'] > 0)));
@@ -50,6 +51,7 @@ class IntermediaryPageTest extends TestCase
                 $store->assertDontSee('href="'.$item['path'].'"', false);
                 $page->assertSeeText('Нет в наличии')->assertDontSeeText('Цена витрины')->assertDontSee('t.me/');
                 Assert::null($item['quote']);
+
                 continue;
             }
 
@@ -69,7 +71,8 @@ class IntermediaryPageTest extends TestCase
             ->assertSeeText('21.12.2026')->assertSeeText('В наличии 4 шт.')
             ->assertSeeText('15 700 ₽')->assertSeeText('Комиссия 6% +942 ₽')->assertSeeText('16 642 ₽')
             ->assertSeeText('По чеку')->assertSeeText('≈ 16 799 ₽')->assertSeeText('≈ 15 229 ₽')
-            ->assertSee('/find/chatgpt/pro-200')->assertSee('https://t.me/BolotoStore_bot');
+            ->assertSee('/find/chatgpt/pro-200')->assertSee('href="https://t.me/BolotoAI?start=r_402650940"', false)
+            ->assertDontSee('https://t.me/BolotoStore_bot');
         $item = $page->item();
         Assert::same($item['path'], self::PRO);
         Assert::same(collect($this->page('/find/chatgpt/pro')->merchants()['boloto']['items'])->firstWhere('plan', 'Pro 200'), $item);
