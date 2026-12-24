@@ -13,6 +13,7 @@
     @vite($entry)
 </head>
 <body>
+    <x-yandex-metrika />
     <a class="skip-link" href="#main">К содержимому</a>
     <header class="site-header">
         <div class="wrap header-inner">
