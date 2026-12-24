@@ -12,4 +12,12 @@
     </script>
     <noscript><div><img src="https://mc.yandex.ru/watch/{{ $id }}" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
     <!-- /Yandex.Metrika counter -->
+    <script>
+        for (const type of ['click', 'auxclick']) {
+            document.addEventListener(type, event => {
+                const link = event.button < 2 && event.target.closest('a[rel~="sponsored"]');
+                if (link) ym({{ $id }}, 'reachGoal', 'partner_click', {partner: link.hostname + link.pathname});
+            });
+        }
+    </script>
 @endif

@@ -20,6 +20,7 @@ class YandexMetrikaTest extends TestCase
             ->assertSee("ym(115509479, 'init'", false)
             ->assertSee('trackLinks:true', false)
             ->assertSee('https://mc.yandex.ru/watch/115509479', false)
+            ->assertSee("ym(115509479, 'reachGoal', 'partner_click'", false)
             ->assertHeaderContains('Content-Security-Policy', "frame-ancestors 'self' webvisor.com")
             ->assertHeaderContains('Content-Security-Policy', ' metrika.yandex.ru ');
     }
