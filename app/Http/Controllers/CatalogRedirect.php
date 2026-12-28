@@ -26,7 +26,7 @@ final class CatalogRedirect
         $selected = CatalogSelection::resolvePlan($product, $tariff, $request);
         if ($legacyMonthly) {
             abort_if($selected === null, 404);
-            abort_unless(in_array($selected->period, ['месяц', 'календарный месяц'], true), 404);
+            abort_unless($selected->billingMonths() === 1, 404);
             if ($tax !== null) {
                 CatalogSelection::resolveTax($tax);
             }

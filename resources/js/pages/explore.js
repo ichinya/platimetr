@@ -1,5 +1,5 @@
 import { cardLabels, planCount } from '../cards/labels.js';
-import { calculateTopup } from '../pricing/engine.js';
+import { travelQuote } from '../pricing/travel.js';
 import { PROVIDERS, cardsByVerification, cardUrl, verificationOptions } from '../cards/providers.js';
 import { affiliateLink, cardLinks } from './affiliate-links.js';
 import {
@@ -202,12 +202,13 @@ function renderReceive(state, ui) {
         net = amount - fees;
     const fmt = (v) =>
         `${(v / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${r.currency}`;
+    const connector = '<div class="e-route-connector" aria-hidden="true"><i></i><i></i><i></i></div>';
     const options = receivingOptions(r);
     return `<section class="e-page e-receive" data-explore-page="receive">
     ${heading(ui, 'ДЕНЬГИ ПРИХОДЯТ К ВАМ', 'Получать деньги из-за рубежа', 'Подберите счёт под источник дохода, страну аккаунта и ваши документы.', `${ui.icon('globe', 16)} Совместимость маршрута`)}
     <div class="e-receive-hero">
       <div class="e-hero-copy"><span class="e-inverse-label">Весь путь выплаты</span><h2>От заработанного доллара<br>до вашего счёта.</h2><p>Проверяем каждый этап, чтобы подходящая карта действительно принимала нужные выплаты.</p></div>
-      <div class="e-money-route" aria-label="Маршрут выплаты"><div class="e-route-node"><span class="e-platform-symbol">${ui.icon(r.source === 'clients' ? 'globe' : 'layers', 25)}</span><strong>${platformNames[r.source]}</strong><small>Источник дохода</small></div><div class="e-route-connector" aria-hidden="true"><i></i><i></i><i></i></div><div class="e-route-node"><span class="e-platform-symbol">${ui.icon('bank', 25)}</span><strong>Ваш счёт</strong><small>Реквизиты для выплат</small></div><div class="e-route-connector" aria-hidden="true"><i></i><i></i><i></i></div><div class="e-route-node"><span class="e-platform-symbol">${ui.icon('card', 25)}</span><strong>Ваша карта</strong><small>Покупки и расходы</small></div></div>
+      <div class="e-money-route" aria-label="Маршрут выплаты"><div class="e-route-node"><span class="e-platform-symbol">${ui.icon(r.source === 'clients' ? 'globe' : 'layers', 25)}</span><strong>${platformNames[r.source]}</strong><small>Источник дохода</small></div>${connector}<div class="e-route-node"><span class="e-platform-symbol">${ui.icon('bank', 25)}</span><strong>Ваш счёт</strong><small>Реквизиты для выплат</small></div>${connector}<div class="e-route-node"><span class="e-platform-symbol">${ui.icon('card', 25)}</span><strong>Ваша карта</strong><small>Покупки и расходы</small></div></div>
     </div>
     <div class="e-receive-layout">
       <aside class="panel e-controls"><div class="e-section-title">${ui.icon('filter', 20)}<h2>Условия получения</h2></div>
@@ -238,24 +239,6 @@ function renderReceive(state, ui) {
   </section>`;
 }
 
-function travelQuote(p, t) {
-    let maintenance = 0;
-    for (let month = 0; month < t.months; month++) {
-        if (month === 0 && p.freeIssueCalendarMonth) continue;
-        if (p.freeActiveFirstYear && month < 12) continue;
-        const fee = p.freeActiveFirstYear ? p.afterFirstYearMonthlyUsd : p.monthlyUsd;
-        if (fee == null) return { status: 'unavailable', failureReason: 'Неизвестна комиссия обслуживания' };
-        maintenance += fee;
-    }
-    return calculateTopup(p, {
-        amount: t.budget,
-        purchaseCount: Math.round(clamp(t.purchases, 1, 10000)),
-        newCard: true,
-        method: 'sbp',
-        maintenanceOverrideCents: cents(maintenance),
-    });
-}
-
 function renderTravel(state, ui) {
     const t = state.travelV2;
     const stops = tripCountries.filter((c) => t.countries.includes(c.id));
@@ -280,6 +263,7 @@ function renderTravel(state, ui) {
       </aside>
       <div>
         <div class="e-trip-visual"><div class="e-trip-visual-header"><span class="e-inverse-label">Маршрут готов к сравнению</span>${ui.icon('plane', 28)}</div><h2>${stops.length === 1 ? stops[0].name : `${stops.length} страны — одна поездка`}</h2><div class="e-map-lines" aria-hidden="true"><i></i><i></i><i></i></div><div class="e-trip-route">${stops.map((c) => `<div class="e-trip-stop"><b>${c.code}</b><span>${c.name}</span><small>Приём карты уточнить</small></div>`).join('')}</div><div class="e-trip-stats"><div><span>Срок</span><strong>${t.months} ${t.months === 1 ? 'месяц' : t.months === 3 ? 'месяца' : 'месяцев'}</strong></div><div><span>Покупки</span><strong>${ui.usd(cents(t.budget))}</strong></div><div><span>Операции</span><strong>${t.purchases}</strong></div></div></div>
+        <p class="e-field-help">Распределяем бюджет поровну между месяцами с покупками. Если покупок меньше, чем месяцев, считаем их в начале поездки. Остатки переносим. Планируем одно пополнение в месяц.</p>
         <div class="e-section-title e-result-title"><h2>${t.plastic ? 'Проверим пластиковые карты' : 'Варианты по известным условиям'}</h2><span class="e-soft-tag">Тарифов: ${candidates.length}</span></div>
         ${
             t.plastic
@@ -288,7 +272,7 @@ function renderTravel(state, ui) {
                       .slice(0, 4)
                       .map(
                           ({ p, q }) =>
-                              `<article class="panel e-travel-card">${cardArt(p, ui, true)}<div class="e-travel-card-copy"><h3>${ui.esc(p.provider)}</h3><p>${ui.esc(p.plan)}</p><span class="e-status conditional">${p.walletSupport ? 'Оплата телефоном указана в тарифе' : 'Сценарий онлайн-покупок'}</span></div><div class="e-travel-price"><span>Известная часть расходов</span><strong>≈ ${ui.rub(q.cashTotalKop)}</strong><small>Покупки, выпуск и комиссии из снимка</small></div><button class="btn btn-secondary" type="button" data-explore-action="provider" data-id="${p.id}">Условия</button></article>`,
+                              `<article class="panel e-travel-card">${cardArt(p, ui, true)}<div class="e-travel-card-copy"><h3>${ui.esc(p.provider)}</h3><p>${ui.esc(p.plan)}</p><span class="e-status conditional">${p.walletSupport ? 'Оплата телефоном указана в тарифе' : 'Сценарий онлайн-покупок'}</span></div><div class="e-travel-price"><span>Известная часть расходов</span><strong>≈ ${ui.rub(q.cashTotalKop)}</strong><small>Покупки, выпуск и комиссии из снимка${q.requiresPhone ? '. Нужно подтвердить телефон' : ''}</small></div><button class="btn btn-secondary" type="button" data-explore-action="provider" data-id="${p.id}">Условия</button></article>`,
                       )
                       .join('')}</div>`
         }

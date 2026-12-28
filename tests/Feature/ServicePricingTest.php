@@ -76,8 +76,9 @@ class ServicePricingTest extends TestCase
         Assert::same($runner->check($parser, 'schedule')['status'], 'failed');
         Assert::same(Product::query()->where('slug', $service)->firstOrFail()->plans()->where('channel', 'feed')->count(), $count);
         $this->assertDatabaseHas('plan_terms', [
-            'product_id' => Product::query()->where('slug', $service)->value('id'), 'price_cents' => $cents, 'slug' => $path, 'is_published' => true,
+            'product_id' => Product::query()->where('slug', $service)->value('id'), 'slug' => $path, 'is_published' => true,
         ]);
+        Assert::same(Product::query()->where('slug', $service)->sole()->plans()->where('slug', $path)->sole()->price_cents, $cents);
         $this->page('/find/'.$service)->assertOk()->assertViewIs('plans')
             ->assertViewHas('services')->assertSee('/find/'.$service.'/'.$path);
         $this->page('/find/'.$service.'/'.$path)->assertOk()->assertViewHas('service', $service);

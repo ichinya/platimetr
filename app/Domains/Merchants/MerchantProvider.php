@@ -25,6 +25,11 @@ abstract class MerchantProvider implements MerchantContract
         return [];
     }
 
+    public function paymentMethods(): array
+    {
+        return [];
+    }
+
     public function prices(OfferData $item): array
     {
         /** @var array<string,int> */

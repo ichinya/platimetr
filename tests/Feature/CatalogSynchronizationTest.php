@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\Product;
 use App\Models\ProductPlan;
+use App\Models\Source;
 use App\Parsers\Services\ClaudeSubscriptionPricing;
 use Database\Seeders\Examples\ExampleCatalogSeeder;
 use Illuminate\Http\UploadedFile;
@@ -64,7 +65,7 @@ class CatalogSynchronizationTest extends TestCase
         $this->travel(1)->day();
         $this->post(self::CHECK)->assertRedirect();
         $this->assertDatabaseHas('plan_terms', [
-            'id' => $pro->id, 'name' => 'Личный Pro', 'price_cents' => 2250,
+            'id' => $pro->id, 'name' => 'Личный Pro',
             'note' => 'Сохранить текст', 'is_published' => true,
         ]);
         $this->page(self::HISTORY)->assertOk()->assertSeeText('Обновлено цен — 1');
@@ -79,10 +80,47 @@ class CatalogSynchronizationTest extends TestCase
         Assert::same($pro->price_cents, 2250);
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x']);
         $this->assertDatabaseMissing('product_plans', ['slug' => 'max-5x-1m']);
-        $this->assertDatabaseHas('plan_terms', ['slug' => 'max', 'product_id' => $pro->product_id, 'price_cents' => 10_000]);
+        Assert::same($pro->product->plans()->where('slug', 'max')->sole()->price_cents, 10_000);
         Assert::same(ProductPlan::query()->where('product_id', $pro->product_id)->where('channel', 'feed')->count(), 4);
         $this->page('/admin/resource/product-plan-resource/product-plan-index-page')->assertOk()
             ->assertSeeText('Личный Pro')->assertSeeText('Вручную')->assertSeeText('Парсер');
+    }
+
+    #[Test]
+    public function test_editor_override_survives_parser_updates_and_can_be_released_with_the_original_source(): void
+    {
+        Carbon::setTestNow('2026-12-10 10:00:00');
+        Product::factory()->create(['slug' => 'claude', 'is_published' => true]);
+        $source = Source::factory()->create();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        Http::fakeSequence(ClaudeSubscriptionPricing::SOURCE)->push($this->prices())->push($this->prices(2250));
+        $this->post(self::CHECK)->assertRedirect();
+        $plan = ProductPlan::query()->where('slug', 'pro')->sole();
+        $endpoint = '/admin/resource/product-plan-resource/crud/'.$plan->id;
+        $form = [
+            'name' => $plan->name, 'product_id' => $plan->product_id, 'period' => $plan->period,
+            'price_usd' => '19.99', 'source_id' => $source->id, 'verified_on' => '2026-12-08', 'is_published' => 1,
+        ];
+        $this->putJson($endpoint, $form)->assertOk();
+        $this->putJson($endpoint, $form + ['note' => 'Новое описание'])->assertOk();
+        $this->assertDatabaseHas('plan_prices', ['term_id' => $plan->id, 'channel' => 'feed', 'amount_minor' => 2000, 'closed_at' => null]);
+        $this->travel(1)->day();
+        $this->post(self::CHECK)->assertRedirect();
+        $catalog = $this->withoutVite()->page('/find')->assertOk()->products();
+        $shown = $catalog->firstOrFail('slug', 'claude')['plans']->firstOrFail('id', $plan->id);
+        Assert::same($shown['amount'], '19.99');
+        Assert::same($shown['url'], $source->url);
+        Assert::same($shown['verified'], '08.12.2026');
+        $this->page('/admin/resource/product-plan-resource/product-plan-form-page/'.$plan->id)->assertOk()
+            ->assertSeeText('Вернуть цену, источник и дату из парсера');
+
+        $this->putJson($endpoint, $form + ['use_feed_price' => 1])->assertOk();
+
+        $plan->refresh();
+        Assert::same($plan->price_usd, '22.50');
+        Assert::same($plan->usdPrice()?->source->url, ClaudeSubscriptionPricing::PRICING_PAGE);
+        Assert::same($plan->usdPrice()?->verified_on?->toDateString(), '2026-12-11');
+        Http::assertSentCount(2);
     }
 
     #[Test]

@@ -10,10 +10,10 @@ final class BolotoQuote
 
     public const array CHECKOUT = ['title' => 'Gemini Pro', 'priceKop' => 199_000, 'sbpKop' => 210_940, 'cardKop' => 212_930];
 
-    public const array FEES = [
-        'sbp' => (self::RECEIPT['paidKop'] - self::RECEIPT['priceKop']) * 100 / self::RECEIPT['priceKop'],
-        'card' => (self::CHECKOUT['cardKop'] - self::CHECKOUT['priceKop']) * 100 / self::CHECKOUT['priceKop'],
-        'crypto' => 3,
+    public const array METHODS = [
+        'sbp' => ['fee_bps' => (self::RECEIPT['paidKop'] - self::RECEIPT['priceKop']) * 10_000 / self::RECEIPT['priceKop'], 'fee_basis' => 'base'],
+        'card' => ['fee_bps' => (self::CHECKOUT['cardKop'] - self::CHECKOUT['priceKop']) * 10_000 / self::CHECKOUT['priceKop'], 'fee_basis' => 'base'],
+        'crypto' => ['fee_bps' => -300, 'fee_basis' => 'base'],
     ];
 
     /** @return array{sbpFee:int,cardFee:int,receipt:bool,checkout:bool,sbp:int,card:int,crypto:int}|null */
@@ -25,18 +25,15 @@ final class BolotoQuote
         $receipt = $service === 'chatgpt' && $title === self::RECEIPT['title'] && $price === self::RECEIPT['priceKop'];
         $checkout = $service === 'gemini' && $title === self::CHECKOUT['title'] && $price === self::CHECKOUT['priceKop'];
 
-        $charge = static fn (string $method): int => intdiv($price * self::FEES[$method] + 50, 100);
-        $sbp = match (true) {
-            $receipt => self::RECEIPT['paidKop'],
-            $checkout => self::CHECKOUT['sbpKop'],
-            default => $price + $charge('sbp'),
+        $observed = match (true) {
+            $receipt => ['sbp' => self::RECEIPT['paidKop']],
+            $checkout => ['sbp' => self::CHECKOUT['sbpKop'], 'card' => self::CHECKOUT['cardKop']],
+            default => [],
         };
-        $card = $checkout ? self::CHECKOUT['cardKop'] : $price + $charge('card');
 
-        return [
-            'sbpFee' => $sbp - $price, 'cardFee' => $card - $price,
-            'receipt' => $receipt, 'checkout' => $checkout,
-            'sbp' => $sbp, 'card' => $card, 'crypto' => $price - $charge('crypto'),
-        ];
+        /** @var array{sbp:int,card:int,crypto:int,sbpFee:int,cardFee:int} $quote */
+        $quote = MerchantPricing::quote($price, self::METHODS, $observed);
+
+        return $quote + ['receipt' => $receipt, 'checkout' => $checkout];
     }
 }

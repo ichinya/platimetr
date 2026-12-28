@@ -138,47 +138,65 @@ final class CardWriter
         ]);
     }
 
+    private static function minor(int|float $value): int
+    {
+        return (int) round($value * 100);
+    }
+
     private function writeConditions(int $id, int $sourceId, string $checked, CardData $plan): void
     {
         $fees = $plan->fees;
         $funding = $plan->funding;
-        $minor = static fn (int|float $value): int => (int) round($value * 100);
         $this->issue($id, $sourceId, $fees->issueRub, $fees->issueUsd);
 
-        if ($fees->purchaseFeeUsd !== null || $fees->purchasePercent !== null) {
-            $this->fee($id, $sourceId, 'purchase', 'USD', $minor($fees->purchaseFeeUsd ?? 0), $minor($fees->purchasePercent ?? 0));
-        }
-        if ($funding->topupPercent !== null) {
-            $this->fee($id, $sourceId, 'topup', 'RUB', 0, $minor($funding->topupPercent), minimum: $funding->minBankFeeRub !== null ? $minor($funding->minBankFeeRub) : null);
-        }
-        if ($funding->transferPercent !== null) {
-            $this->fee($id, $sourceId, 'transfer', 'USD', 0, $minor($funding->transferPercent));
-        }
+        $this->optionalFee($id, $sourceId, 'purchase', 'USD',
+            $fees->purchaseFeeUsd === null ? null : self::minor($fees->purchaseFeeUsd),
+            $fees->purchasePercent === null ? null : self::minor($fees->purchasePercent));
+        $this->optionalFee($id, $sourceId, 'topup', 'RUB', bps: $funding->topupPercent === null ? null : self::minor($funding->topupPercent),
+            minimum: $funding->minBankFeeRub === null ? null : self::minor($funding->minBankFeeRub));
+        $this->optionalFee($id, $sourceId, 'transfer', 'USD', bps: $funding->transferPercent === null ? null : self::minor($funding->transferPercent));
         foreach (['standard' => $fees->monthlyUsd, 'inactive' => $fees->inactiveMonthlyUsd, 'after_first_year' => $fees->afterFirstYearMonthlyUsd] as $condition => $amount) {
-            if ($amount === null) {
-                continue;
-            }
-
-            $this->fee($id, $sourceId, 'maintenance', 'USD', $minor($amount), condition: $condition);
+            $this->optionalFee($id, $sourceId, 'maintenance', 'USD', $amount === null ? null : self::minor($amount), condition: $condition);
         }
-        if ($fees->conversionBps !== null && $fees->conversionFeeUsd !== null) {
-            $this->fee($id, $sourceId, 'conversion', 'USD', $minor($fees->conversionFeeUsd), $fees->conversionBps);
-        }
+        $conversion = $fees->conversionBps !== null && $fees->conversionFeeUsd !== null;
+        $this->optionalFee($id, $sourceId, 'conversion', 'USD', $conversion ? self::minor($fees->conversionFeeUsd) : null, $conversion ? $fees->conversionBps : null);
         $this->writeLimits($id, $sourceId, $checked, $plan);
+    }
+
+    private function optionalFee(int $id, int $sourceId, string $operation, string $currency, ?int $fixed = null, ?int $bps = null, string $condition = 'standard', ?int $minimum = null): void
+    {
+        if ($fixed === null && $bps === null) {
+            $this->history->close(DB::table('card_fees')->where([
+                'card_plan_id' => $id, 'operation' => $operation, 'currency' => $currency, 'method' => '*', 'condition_code' => $condition,
+            ]));
+
+            return;
+        }
+        $this->fee($id, $sourceId, $operation, $currency, $fixed ?? 0, $bps ?? 0, $condition, $minimum);
     }
 
     private function writeLimits(int $id, int $sourceId, string $checked, CardData $plan): void
     {
-        $minor = static fn (int|float $value): int => (int) round($value * 100);
-        if ($plan->funding->minFundingRub !== null) {
-            $this->limit($id, $sourceId, $checked, 'topup', 'operation', 'RUB', $minor($plan->funding->minFundingRub), null);
+        foreach ([
+            ['topup', 'operation', 'RUB', $plan->funding->minFundingRub, null],
+            ['transfer', 'operation', 'USD', $plan->funding->minTransferUsd, null],
+            ['purchase', 'month', 'USD', null, $plan->fees->monthlyLimitUsd],
+        ] as [$operation, $period, $currency, $min, $max]) {
+            if ($min === null && $max === null) {
+                $this->removeLimit($id, $operation, $period, $currency);
+
+                continue;
+            }
+            $this->limit($id, $sourceId, $checked, $operation, $period, $currency,
+                $min === null ? null : self::minor($min), $max === null ? null : self::minor($max));
         }
-        if ($plan->funding->minTransferUsd !== null) {
-            $this->limit($id, $sourceId, $checked, 'transfer', 'operation', 'USD', $minor($plan->funding->minTransferUsd), null);
-        }
-        if ($plan->fees->monthlyLimitUsd !== null) {
-            $this->limit($id, $sourceId, $checked, 'purchase', 'month', 'USD', null, $minor($plan->fees->monthlyLimitUsd));
-        }
+    }
+
+    public function removeLimit(int $planId, string $operation, string $period, string $currency): void
+    {
+        DB::table('card_limits')->where([
+            'card_plan_id' => $planId, 'operation' => $operation, 'period' => $period, 'currency' => $currency, 'method' => '*',
+        ])->delete();
     }
 
     private function seedRate(int $id, int $sourceId, CardData $plan, string $checked): void
@@ -254,13 +272,14 @@ final class CardWriter
 
     public function issue(int $planId, int $sourceId, int|float|null $rubles, int|float|null $dollars): void
     {
-        if ($dollars !== null && ($rubles ?? 0) <= 0) {
-            $this->fee($planId, $sourceId, 'issue', 'USD', (int) round($dollars * 100));
-
-            return;
-        }
-        if ($rubles !== null) {
-            $this->fee($planId, $sourceId, 'issue', 'RUB', (int) round($rubles * 100));
+        $usd = $dollars !== null && ($rubles ?? 0) <= 0;
+        $amount = $usd ? $dollars : $rubles;
+        $currency = $usd ? 'USD' : 'RUB';
+        $this->history->close(DB::table('card_fees')->where([
+            'card_plan_id' => $planId, 'operation' => 'issue', 'method' => '*', 'condition_code' => 'standard',
+        ])->when($amount !== null, static fn ($query) => $query->where('currency', '!=', $currency)));
+        if ($amount !== null) {
+            $this->fee($planId, $sourceId, 'issue', $currency, self::minor($amount));
         }
     }
 }

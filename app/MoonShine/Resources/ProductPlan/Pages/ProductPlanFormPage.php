@@ -26,7 +26,9 @@ final class ProductPlanFormPage extends FormPage
             Box::make([
                 BelongsTo::make('Подписка', 'product', resource: ProductResource::class)->required()->searchable(),
                 Text::make('Название тарифа', 'name')->required(),
-                Text::make('Цена, USD', 'price_usd')->nullable()->customAttributes(['inputmode' => 'decimal'])->hint('До двух знаков после запятой. У связанных тарифов при проверке цена обновляется автоматически.'),
+                Text::make('Цена, USD', 'price_usd')->nullable()->customAttributes(['inputmode' => 'decimal'])->hint('До двух знаков после запятой. Ручная правка имеет приоритет над данными парсера.'),
+                Checkbox::make('Вернуть цену, источник и дату из парсера', 'use_feed_price')
+                    ->canSee(fn (): bool => $this->getResource()?->getItem()?->channel === 'feed'),
                 Text::make('Период', 'period')->required()->default('месяц'),
                 BelongsTo::make('Источник', 'source', resource: SourceResource::class)->required()->searchable(),
                 Date::make('Дата проверки', 'verified_on')->nullable()->hint('Укажите только дату фактической проверки цены.'),
@@ -49,6 +51,7 @@ final class ProductPlanFormPage extends FormPage
                 : ['nullable', 'regex:/^(?!0+(?:[.,]0{1,2})?$)\d{1,6}(?:[.,]\d{1,2})?$/D'],
             'period' => ['required', 'string', 'max:80'],
             'verified_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'use_feed_price' => ['boolean'],
             'note' => ['nullable', 'string', 'max:1000'],
             'is_published' => ['boolean'],
         ];

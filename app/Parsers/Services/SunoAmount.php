@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Pricing\PriceValues;
 use UnexpectedValueException;
 
 final class SunoAmount
@@ -15,6 +16,6 @@ final class SunoAmount
             throw new UnexpectedValueException('Некорректная цена Suno.');
         }
 
-        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+        return PriceValues::hundredths($parts[1], $parts[2] ?? '');
     }
 }

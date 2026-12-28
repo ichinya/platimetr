@@ -1,2 +1,6 @@
 User-agent: *
-Disallow:
+Disallow: /admin
+Disallow: /find.json
+Disallow: /up$
+
+Sitemap: https://platimetr.ru/sitemap.xml

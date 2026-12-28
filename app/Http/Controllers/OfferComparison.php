@@ -21,7 +21,7 @@ final class OfferComparison
         $variants = $items->where('service', 'chatgpt')->whereInStrict('plan', ['Pro 100', 'Pro 200', 'Pro 500'])
             ->sortBy('plan');
         $product = $item['productId'] === null ? null : Product::query()->where('is_published', true)->find($item['productId']);
-        $link = $item['plan'] === null ? null : collect($item['links'])->firstWhere('productId', '===', $item['productId']);
+        $link = collect($item['links'])->where('matchKind', 'direct')->firstWhere('productId', '===', $item['productId']);
         $terms = collect();
         if (isset($item['months'], $item['quote'])) {
             $terms = $items->whereStrict('service', $item['service'])->whereNotNull('months')

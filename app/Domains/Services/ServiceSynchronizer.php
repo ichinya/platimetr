@@ -9,6 +9,7 @@ use App\Domains\Services\Data\ManualPlanData;
 use App\Domains\Services\Data\PlanData;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Support\ManualPricing;
+use App\Parsers\Support\ParserHistory;
 use App\Parsers\SyncMode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -26,15 +27,12 @@ final class ServiceSynchronizer
      */
     public function syncLatest(CatalogParser $parser, SyncMode $mode = SyncMode::Immediate): array
     {
-        $runs = DB::table('parser_runs')
-            ->where('parser_key', $parser->key())
-            ->where('product_slug', $parser->productSlug());
         $runs = $parser instanceof ManualPricing
-            ? $runs->whereNull('source_url')->whereIn('origin', ['admin', 'schedule'])
-            : $runs->whereNotNull('source_url');
+            ? DB::table('parser_runs')->where('parser_key', $parser->key())->where('product_slug', $parser->productSlug())
+                ->whereNull('source_url')->whereIn('origin', ['admin', 'schedule'])
+            : ParserHistory::onlineRuns($parser);
 
-        /** @var object{id:int,checked_at:string,record_count:int}|null $run */
-        $run = (clone $runs)->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id')->first();
+        $run = ParserHistory::latestSuccessful($runs);
 
         if ($run === null) {
             return ['message' => $parser instanceof ManualPricing
@@ -43,9 +41,8 @@ final class ServiceSynchronizer
         }
 
         try {
-            return DB::transaction(function () use ($parser, $runs, $run, $mode): array {
-                $snapshot = $runs->where('id', '<=', $run->id)
-                    ->whereNotNull('snapshot')->latest('id')->value('snapshot');
+            return DB::transaction(function () use ($parser, $run, $mode): array {
+                $snapshot = $run->snapshot;
                 if (! is_string($snapshot)) {
                     throw new UnexpectedValueException('Снимок тарифов не найден.');
                 }
@@ -65,7 +62,8 @@ final class ServiceSynchronizer
                     $manual = $parser instanceof ManualPricing ? ManualPlanData::fromRecord($record, $name) : null;
                     $plans[] = PlanData::fromRecord($name, $record, $manual);
                 }
-                $result = $this->publication->apply($parser, $plans, Carbon::parse($run->checked_at, 'UTC')->toDateString());
+                $verifiedOn = self::verifiedOn($run->snapshot_on, $run->checked_at);
+                $result = $this->publication->apply($parser, $plans, $verifiedOn);
                 if ($mode === SyncMode::Immediate) {
                     $this->links->relink();
                 }
@@ -88,6 +86,11 @@ final class ServiceSynchronizer
 
             return $result;
         }
+    }
+
+    private static function verifiedOn(?string $snapshotOn, string $checkedAt): string
+    {
+        return $snapshotOn ?? Carbon::parse($checkedAt, 'UTC')->timezone('Asia/Yekaterinburg')->toDateString();
     }
 
     /** @param  array{message: string, error: bool}  $result */

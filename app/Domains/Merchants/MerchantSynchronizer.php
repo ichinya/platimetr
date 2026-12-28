@@ -26,7 +26,7 @@ final class MerchantSynchronizer
                 continue;
             }
 
-            $snapshot = $provider->snapshot() + $provider->metadata();
+            $snapshot = $provider->snapshot();
             if ($snapshot['items'] !== []) {
                 DB::transaction(fn () => $this->publish($provider, $snapshot));
             }
@@ -42,14 +42,15 @@ final class MerchantSynchronizer
         /** @var int $merchantId */
         $merchantId = DB::table('merchants')->where('slug', $shop)->value('id')
             ?? DB::table('merchants')->insertGetId(['slug' => $shop, 'name' => $name, 'url' => $snapshot['source'], 'is_published' => true]);
-        DB::table('merchants')->where('id', $merchantId)->update(['snapshot_date' => $snapshot['date']]);
+        DB::table('merchants')->where('id', $merchantId)->update(['snapshot_date' => $snapshot['date'], 'url' => $snapshot['source']]);
 
-        foreach ($snapshot['fees'] ?? [] as $method => $percent) {
+        $methods = $merchant->paymentMethods();
+        $this->history->close(DB::table('merchant_payment_methods')->where('merchant_id', $merchantId)
+            ->where('currency', 'RUB')->whereNotIn('method', array_keys($methods)));
+        foreach ($methods as $method => $rule) {
             $this->history->record('merchant_payment_methods', [
                 'merchant_id' => $merchantId, 'method' => $method, 'currency' => 'RUB',
-            ], [
-                'source_id' => $source->id, 'fee_bps' => (int) round($percent * ($method === 'crypto' ? -100 : 100)), 'is_estimate' => 1,
-            ]);
+            ], $rule + ['source_id' => $source->id, 'is_estimate' => 1, 'fixed_minor' => 0]);
         }
 
         $offers = DB::table('merchant_offers')->where('merchant_id', $merchantId);
@@ -58,8 +59,8 @@ final class MerchantSynchronizer
         $offers->update(['is_published' => false, 'available' => false, 'stock' => null]);
         $publication = new OfferPublication($merchantId, $source, $snapshot['source']);
         foreach ($snapshot['items'] as $position => $item) {
-            $id = $publication->save($ids->pull($item->key()), $position, $item);
             $prices = $merchant->prices($item);
+            $id = $publication->save($ids->pull($item->key()), $position, $item, $prices);
             $this->history->close(DB::table('merchant_offer_prices')->where('offer_id', $id)
                 ->whereNotIn('method', array_keys($prices)));
             foreach ($prices as $method => $amount) {

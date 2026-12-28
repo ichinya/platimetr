@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
+use App\Domains\Pricing\PriceValues;
 use App\Domains\Services\Data\PlanData;
 use App\Domains\Services\Data\PlanPriceData;
 use App\Parsers\Contracts\CatalogParser;
+use Dom\Element;
 use Dom\HTMLDocument;
 use Illuminate\Support\Str;
 use UnexpectedValueException;
@@ -76,13 +78,46 @@ abstract class ServicePricing implements CatalogParser
         return new ParserResultData($records);
     }
 
+    /** @return iterable<array{string,'free'|'month'|'year',int}> */
+    protected function tablePrices(HTMLDocument $page, string $monthlyHeading, string $nextHeading): iterable
+    {
+        $hasAnnual = $nextHeading === 'Annual';
+        /** @var Element $table */
+        foreach ($page->querySelectorAll('table') as $table) {
+            $columns = $table->querySelectorAll('thead th');
+            if ($columns->item(1)?->textContent !== $monthlyHeading || $columns->item(2)?->textContent !== $nextHeading) {
+                continue;
+            }
+
+            /** @var Element $row */
+            foreach ($table->querySelectorAll('tbody tr') as $row) {
+                $cells = $row->querySelectorAll('td');
+                $name = $cells->item(0)?->textContent;
+                $month = $cells->item(1)->textContent ?? '';
+                $year = $cells->item(2)->textContent ?? '';
+                if ($name === 'Free' && $month === '$0' && (! $hasAnnual || $year === '$0')) {
+                    yield ['Free', 'free', 0];
+
+                    continue;
+                }
+                if (! in_array($name, static::PLANS, true) || ! preg_match('~^\$([\d.]+)/mo$~D', $month, $monthly)) {
+                    continue;
+                }
+                yield [$name, 'month', $this->cents($monthly[1])];
+                if ($hasAnnual && preg_match('~^\$([\d.]+)/yr(?: \(\$[\d.]+/mo\))?$~D', $year, $annual)) {
+                    yield [$name, 'year', $this->cents($annual[1])];
+                }
+            }
+        }
+    }
+
     protected function cents(string $dollars): int
     {
         if (! preg_match('/^(0|[1-9]\d{0,5})(?:\.(\d{1,2}))?$/D', $dollars, $parts)) {
             throw new UnexpectedValueException('Некорректная цена в USD у '.static::SERVICE.'.');
         }
 
-        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+        return PriceValues::hundredths($parts[1], $parts[2] ?? '');
     }
 
     protected function document(string $html): HTMLDocument

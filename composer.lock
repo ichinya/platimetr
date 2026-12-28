@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c44b0ad4d3af6bfc0e57c8618b1d2f2e",
+    "content-hash": "ac96a0c2f473763e7526f5f5431753d8",
     "packages": [
         {
             "name": "brick/math",
@@ -1063,6 +1063,115 @@
             "time": "2026-08-24T17:13:02+00:00"
         },
         {
+            "name": "ichinya/laravel-sitemap",
+            "version": "1.0.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/ichinya/laravel-sitemap.git",
+                "reference": "6cda2ca7614d8ca196f4bc47e50cd5c5cdfb9abd"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/ichinya/laravel-sitemap/zipball/6cda2ca7614d8ca196f4bc47e50cd5c5cdfb9abd",
+                "reference": "6cda2ca7614d8ca196f4bc47e50cd5c5cdfb9abd",
+                "shasum": ""
+            },
+            "require": {
+                "ichinya/sitemap-generator": "^0.9.0",
+                "php": "^8.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Ichinya\\LaravelSitemap\\Providers\\SitemapServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Ichinya\\LaravelSitemap\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Ichi",
+                    "email": "info@ichiblog.ru",
+                    "homepage": "https://ichiblog.ru",
+                    "role": "Developer"
+                }
+            ],
+            "description": "Create and generate sitemaps with ease",
+            "homepage": "https://github.com/ichinya/laravel-sitemap",
+            "keywords": [
+                "Sitemap",
+                "laravel-sitemap"
+            ],
+            "support": {
+                "issues": "https://github.com/Ichinya/laravel-sitemap/issues",
+                "source": "https://github.com/Ichinya/laravel-sitemap/tree/1.0.2"
+            },
+            "funding": [
+                {
+                    "url": "https://donate.stream/ichi",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://sobe.ru/na/yandex_turbo_for_mediawiki",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/Ichinya",
+                    "type": "github"
+                }
+            ],
+            "time": "2022-04-30T06:31:28+00:00"
+        },
+        {
+            "name": "ichinya/sitemap-generator",
+            "version": "0.9.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/ichinya/sitemap-generator.git",
+                "reference": "7f60a1aa5311321b63cffc69eeeb1272983a9b21"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/ichinya/sitemap-generator/zipball/7f60a1aa5311321b63cffc69eeeb1272983a9b21",
+                "reference": "7f60a1aa5311321b63cffc69eeeb1272983a9b21",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.4.0"
+            },
+            "type": "package",
+            "autoload": {
+                "psr-4": {
+                    "Ichinya\\SitemapGenerator\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Ichi",
+                    "email": "info@ichiblog.ru"
+                }
+            ],
+            "description": "sitemap",
+            "support": {
+                "issues": "https://github.com/Ichinya/sitemap-generator/issues",
+                "source": "https://github.com/Ichinya/sitemap-generator/tree/0.9.0"
+            },
+            "time": "2021-09-17T05:51:46+00:00"
+        },
+        {
             "name": "laravel/framework",
             "version": "v13.48.0",
             "source": {
@@ -1484,16 +1593,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.15",
+            "version": "2.11.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9"
+                "reference": "e2a3df68b1ab87afda1929016432f63f9c429809"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6834fd5fd833f721fdfe2786b91a06516a47acd9",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/e2a3df68b1ab87afda1929016432f63f9c429809",
+                "reference": "e2a3df68b1ab87afda1929016432f63f9c429809",
                 "shasum": ""
             },
             "require": {
@@ -1530,7 +1639,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "2.11-dev"
+                    "dev-main": "2.12-dev"
                 }
             },
             "autoload": {
@@ -1583,7 +1692,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-18T04:09:16+00:00"
+            "time": "2026-12-25T14:33:09+00:00"
         },
         {
             "name": "league/config",
@@ -2354,16 +2463,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.16.0",
+            "version": "3.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c"
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
-                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/05dde16e4a413e72ac500454b4890fb5e4c27057",
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057",
                 "shasum": ""
             },
             "require": {
@@ -2452,7 +2561,7 @@
                     "type": "opencollective"
                 }
             ],
-            "time": "2026-12-17T21:43:21+00:00"
+            "time": "2026-12-26T11:48:04+00:00"
         },
         {
             "name": "nette/schema",
@@ -9267,7 +9376,8 @@
         "php": "^8.5",
         "ext-dom": "*",
         "ext-libxml": "*",
-        "ext-pdo_mysql": "*"
+        "ext-pdo_mysql": "*",
+        "ext-simplexml": "*"
     },
     "platform-dev": {},
     "plugin-api-version": "2.9.0"

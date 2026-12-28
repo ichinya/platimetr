@@ -30,11 +30,38 @@ export function taxPathSegment(mode, value = '') {
         if (/^\d+(?:\.\d{1,4})?$/.test(rate) && Number(rate) <= 100) return `tax-${Number(rate)}`;
         return mode === 'US' ? 'usa' : '';
     }
-    return TAX_REGIONS.find((region) => region.code === mode)?.slug ?? '';
+    return taxRegionByCode(mode)?.slug ?? '';
+}
+
+/** @param {string} code */
+export const taxRegionByCode = (code) => TAX_REGIONS.find((item) => item.code === code);
+
+/** @param {string} selected @param {'find'|'tools'} page */
+export function taxFields(selected, page) {
+    const options = page === 'find' ? [
+        ['estimate', 'Оценить по сервису и карте'],
+        ['included', 'Итог из счёта · ничего не добавлять'],
+        ['custom', 'Указать свой процент'],
+        ['fixed', 'Указать сумму налога в USD'],
+        ['US', 'США · указать ставку из счёта'],
+    ] : [
+        ['', 'Ввести процент вручную'],
+        ['estimate', 'Оценить по сервису и карте'],
+        ['fixed', 'Ввести сумму в USD'],
+    ];
+    const modes = options.map(([value, name]) =>
+        `<option value="${value}" ${selected === value ? 'selected' : ''}>${name}</option>`).join('');
+    const label = page === 'find' ? 'Оценка по стандартной ставке региона' : 'Стандартные ставки для оценки';
+    return {
+        options: `${modes}<optgroup label="${label}">${taxOptions(selected)}</optgroup>`,
+        manual: !['estimate', 'included'].includes(selected) && !taxRegionByCode(selected),
+        unit: selected === 'fixed' ? 'USD' : '%',
+        hint: selected === 'included' ? 'Укажите полную сумму. Налог повторно не добавляется.' : taxHint(selected),
+    };
 }
 
 /** @param {string} selected */
-export function taxOptions(selected) {
+function taxOptions(selected) {
     return TAX_REGIONS.map(
         ({ code, name, rate }) =>
             `<option value="${esc(code)}" ${code === selected ? 'selected' : ''}>${esc(name)} · ${rate.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}%</option>`,
@@ -47,7 +74,7 @@ export function taxHint(code) {
         return 'Оценим налог по сервису и карте. Если ставка неизвестна, покажем цену до налога. Точную сумму смотрите в счёте сервиса.';
     if (code === 'US')
         return 'В США ставка зависит от штата, города и услуги. Введите процент из счёта или выберите «США · Орегон» для адреса в Орегоне. <a href="https://www.usa.gov/state-taxes" target="_blank" rel="noopener noreferrer">Источник</a>';
-    const region = TAX_REGIONS.find((item) => item.code === code);
+    const region = taxRegionByCode(code);
     if (!region) return 'Укажите налог из счёта. В США он зависит от штата, местных правил и вида услуги.';
     /** @type {Record<string, string>} */
     const hints = {

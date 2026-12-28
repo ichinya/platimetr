@@ -9,9 +9,12 @@ use App\Models\ProductPlan;
 use App\Parsers\ParserRunner;
 use App\Parsers\Services\ClaudeSubscriptionPricing;
 use App\Parsers\Services\CodexPricing;
+use App\Parsers\Services\CursorPricing;
+use App\Parsers\Services\GrokPricing;
 use App\Parsers\Services\SunoUsagePlans;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
@@ -23,8 +26,82 @@ use Testo\Test;
 class PricingSourcesTest extends ParserTestCase
 {
     #[Test]
+    public function test_a_new_source_keeps_its_own_snapshot_even_if_the_prices_match(): void
+    {
+        Carbon::setTestNow('2027-01-03 08:00:00');
+        $parser = new GrokPricing;
+        $runner = app(ParserRunner::class);
+        Product::factory()->create(['slug' => 'grok']);
+        $page = $this->fixture('pricing-grok.html');
+        Http::fakeSequence(GrokPricing::SOURCE)->push($page)->push($page)->pushStatus(503);
+        $runner->check($parser, 'schedule');
+        DB::table('parser_runs')->where('parser_key', $parser->key())->update(['source_url' => 'https://example.org/old']);
+
+        Assert::true($runner->sync($parser)['error']);
+        Assert::same($runner->check($parser, 'schedule')['status'], 'baseline');
+        $this->travel(1)->day();
+        $backup = $runner->check($parser, 'schedule');
+
+        Assert::same($backup['status'], 'unchanged');
+        Assert::same($backup['snapshot_on'] ?? null, '2027-01-03');
+        Assert::false($backup['sync']['error'] ?? true);
+        Http::assertSentCount(3);
+    }
+
+    #[Test]
+    public function test_missing_or_damaged_online_payload_uses_the_bundled_verification_date(): void
+    {
+        Carbon::setTestNow('2027-01-03 08:00:00');
+        $parser = new GrokPricing;
+        $runner = app(ParserRunner::class);
+        Product::factory()->create(['slug' => 'grok']);
+        Http::fake([GrokPricing::SOURCE => Http::response('', 503)]);
+        foreach ([null, '{', '{}'] as $snapshot) {
+            DB::table('parser_runs')->insert([
+                'parser_key' => $parser->key(), 'product_slug' => 'grok', 'source_url' => GrokPricing::SOURCE,
+                'origin' => 'schedule', 'status' => 'unchanged', 'checked_at' => now(), 'record_count' => 9, 'snapshot' => $snapshot,
+            ]);
+
+            $result = $runner->check($parser, 'schedule');
+
+            Assert::same($result['snapshot_on'] ?? null, '2026-12-26');
+            Assert::false($result['sync']['error'] ?? true);
+            Assert::same(ProductPlan::query()->where('slug', 'plus')->sole()->verified_on?->toDateString(), '2026-12-26');
+        }
+        Http::assertSentCount(3);
+    }
+
+    #[Test]
+    public function test_unavailable_sites_publish_dated_bundled_plans_even_on_repeated_sync(): void
+    {
+        Carbon::setTestNow('2027-01-03 08:00:00');
+        Http::fake([
+            CodexPricing::SOURCE => Http::response('', 403),
+            CursorPricing::SOURCE => Http::failedConnection(),
+            GrokPricing::SOURCE => Http::response('', 503),
+        ]);
+        foreach ([new CodexPricing, new CursorPricing, new GrokPricing] as $parser) {
+            $product = Product::factory()->create(['slug' => $parser->productSlug()]);
+            $runner = app(ParserRunner::class);
+            $result = $runner->check($parser, 'schedule');
+            Assert::same($result['status'], 'baseline');
+            Assert::notBlank($result['fallback_reason']);
+            Assert::same($result['snapshot_on'] ?? null, '2026-12-26');
+            Assert::false($result['sync']['error'] ?? null);
+            Assert::same($runner->check($parser, 'schedule')['status'], 'unchanged');
+            Assert::false($runner->sync($parser)['error']);
+            $plans = ProductPlan::query()->where('product_id', $product->id)->get();
+            Assert::same($plans->count(), $parser instanceof CodexPricing ? 6 : 9);
+            foreach ($plans as $plan) {
+                Assert::same($plan->verified_on?->toDateString(), '2026-12-26');
+            }
+        }
+    }
+
+    #[Test]
     public function test_codex_checks_both_sources_and_keeps_regional_prices_separate_from_usd(): void
     {
+        Carbon::setTestNow('2027-01-02 20:00:00');
         Http::fakeSequence(CodexPricing::SOURCE)
             ->push(self::CODEX_PAGE, 200, ['Content-Type' => 'text/html; charset=utf-8'])
             ->push(self::CODEX_PAGE)
@@ -59,11 +136,13 @@ class PricingSourcesTest extends ParserTestCase
         Assert::true($prices['chatgpt.pro_100.month']['page_price']['is_minimum'] ?? null);
         Assert::null($prices['chatgpt.pro_200.month']['page_price']);
         Assert::same($prices['chatgpt.pro_500.month']['amount_minor'], 50_000);
+        Carbon::setTestNow('2027-01-06 07:00:00');
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
         $this->page($history)->assertOk()->assertSeeText('HTTP 503');
+        $this->assertDatabaseHas('parser_runs', ['parser_key' => 'codex.pricing', 'snapshot_on' => '2027-01-03']);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
         $this->post('/admin/parsers/codex.pricing/check')->assertRedirect($history);
-        Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'failed', 'unchanged', 'changed']);
+        Assert::same(DB::table('parser_runs')->orderBy('id')->pluck('status')->all(), ['baseline', 'unchanged', 'unchanged', 'changed']);
         Assert::same(DB::table('parser_runs')->whereNotNull('snapshot')->count(), 2);
         $this->page($history)->assertOk()->assertSeeText('chatgpt.plus.month')->assertSeeText('learn.chatgpt.com');
         Assert::same($plan->fresh()?->price_cents, 1900);

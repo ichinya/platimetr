@@ -35,6 +35,9 @@ interface MerchantContract
     /** @return array{fees?:array<string,int|float>,receipt?:array<string,string|int>} */
     public function metadata(): array;
 
+    /** @return array<string,array{fee_bps:int,fee_basis:string}> */
+    public function paymentMethods(): array;
+
     /**
      * @return array<string,int> Prices observed at the source, in kopecks, by payment method.
      */

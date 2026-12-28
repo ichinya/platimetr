@@ -34,7 +34,7 @@ final class IntermediaryController extends Controller
     public function store(Request $request, string $shop): View
     {
         $provider = $this->provider($shop);
-        $catalog = $this->catalog->get($provider);
+        $catalog = $this->catalog->get($provider) ?? abort(404);
         $type = $request->query('type');
         abort_if($type !== null && (! is_string($type) || ! OfferType::tryFrom($type)), 404);
         $items = collect($catalog['items']);
@@ -54,7 +54,7 @@ final class IntermediaryController extends Controller
     public function show(string $shop, string $offer): View
     {
         $provider = $this->provider($shop);
-        $catalog = $this->catalog->get($provider, OfferVisibility::AllPublished);
+        $catalog = $this->catalog->get($provider, OfferVisibility::AllPublished) ?? abort(404);
         $item = collect($catalog['items'])->firstWhere('slug', '===', $offer);
         abort_if($item === null, 404);
 
@@ -74,6 +74,7 @@ final class IntermediaryController extends Controller
 
     public function legacyOffer(BolotoStore $store, string $offer): RedirectResponse
     {
+        abort_if($this->catalog->get($this->provider('boloto'), OfferVisibility::AllPublished) === null, 404);
         foreach ($store->catalog()['items'] as $item) {
             if (BolotoStore::legacyOfferSlug($item['category'], $item['title']) === $offer) {
                 return redirect()->route('intermediaries.offer', [

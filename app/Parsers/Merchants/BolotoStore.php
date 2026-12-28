@@ -103,6 +103,9 @@ final class BolotoStore implements LocalParser, MerchantParser
         }
 
         $result = $this->parse($snapshot);
+        if ($origin === 'admin' && $result->snapshotOn !== null && $result->snapshotOn > now('Asia/Yekaterinburg')->toDateString()) {
+            throw new UnexpectedValueException('Дата проверки витрины не может быть в будущем.');
+        }
         if ($this->shouldSync($origin, null) && array_diff(array_keys(self::BUTTONS), array_column($result->records, 'category')) !== []) {
             throw new UnexpectedValueException('Для публикации нужны все категории. Текущая витрина сохранена.');
         }
@@ -133,7 +136,7 @@ final class BolotoStore implements LocalParser, MerchantParser
     /** @return ParserResultData<array<string, array{category: string, title: string, priceKop: ?int, stock: int}>> */
     public function parse(string $snapshot): ParserResultData
     {
-        $categories = BolotoSnapshot::categories($snapshot, array_keys(self::BUTTONS));
+        [$categories, $verifiedOn] = BolotoSnapshot::categories($snapshot, array_keys(self::BUTTONS));
         $records = [];
         $slugs = [];
         foreach ($categories as $category => $buttons) {
@@ -157,24 +160,24 @@ final class BolotoStore implements LocalParser, MerchantParser
             }
         }
 
-        return new ParserResultData($records);
+        return new ParserResultData($records, $verifiedOn);
     }
 
     /** @return array{date: string, items: list<array{category: string, title: string, priceKop: ?int, stock: int}>} */
     public function catalog(): array
     {
-        /** @var object{checked_at:string,snapshot:string,origin:string}|null $run */
+        /** @var object{checked_at:string,snapshot:string,origin:string,snapshot_on:?string}|null $run */
         $run = DB::table('parser_runs')->where('parser_key', self::KEY)->whereIn('origin', ['admin', 'schedule'])
-            ->whereIn('status', ['baseline', 'changed'])->whereNotNull('snapshot')->latest('id')->first();
+            ->whereNotNull('snapshot')->latest('id')->first();
         /** @var array<string,array{category:string,title:string,priceKop:?int,stock:int}> $items */
         $items = $run
             ? json_decode($run->snapshot, true, flags: JSON_THROW_ON_ERROR)
             : $this->parse($this->localSnapshot())->records;
-        $date = $run?->origin === 'admin'
-            ? Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->format('d.m.Y')
-            : Carbon::createFromFormat('!Y-m-d', self::VERIFIED_ON)?->format('d.m.Y');
+        $date = $run->snapshot_on ?? ($run?->origin === 'admin'
+            ? Carbon::parse($run->checked_at, 'UTC')->timezone('Asia/Yekaterinburg')->toDateString()
+            : self::VERIFIED_ON);
 
-        return ['date' => $date ?? 'Дата не указана', 'items' => array_values($items)];
+        return ['date' => Carbon::parse($date)->format('d.m.Y'), 'items' => array_values($items)];
     }
 
     public static function offerSlug(string $category, string $title): string
@@ -189,6 +192,8 @@ final class BolotoStore implements LocalParser, MerchantParser
 
     public function editableSnapshot(): string
     {
-        return BolotoSnapshot::encode($this->catalog()['items']);
+        $catalog = $this->catalog();
+
+        return BolotoSnapshot::encode($catalog['items'], Carbon::parse($catalog['date'])->toDateString());
     }
 }

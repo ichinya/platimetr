@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ProductPlan;
 use Database\Seeders\Examples\ExamplePlanSeeder;
 use Laratesto\Attribute\RefreshDatabase;
 use Testo\Test;
@@ -16,6 +17,13 @@ class HomePageTest extends TestCase
     }
 
     #[Test]
+    public function test_services_without_published_plans_offer_invoice_based_calculation(): void
+    {
+        ProductPlan::query()->update(['is_published' => false]);
+        $this->withoutVite()->page('/')->assertOk()->assertSeeText('Рассчитать по счёту')->assertDontSeeText('Смотреть тарифы');
+    }
+
+    #[Test]
     public function test_visitors_can_search_or_choose_a_subscription_from_the_home_page(): void
     {
         $response = $this->withoutVite()->page('/');
@@ -27,7 +35,7 @@ class HomePageTest extends TestCase
             ->assertSee('href="'.url('/find/suno').'"', false)
             ->assertDontSee(url('/find/suno/pro'))
             ->assertSee('href="'.url('/find/claude').'"', false)
-            ->assertSee('href="'.url('/find/chatgpt').'"', false)
+            ->assertSee('href="'.url('/find/chatgpt').'?invoice=1"', false)
             ->assertDontSee('/find?product=');
     }
 

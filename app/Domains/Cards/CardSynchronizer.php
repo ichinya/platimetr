@@ -87,21 +87,19 @@ final class CardSynchronizer
 
     private function syncOfficialRates(): void
     {
-        $rates = CbrRateSnapshot::latestRates();
-        if (! $rates) {
+        $snapshot = CbrRateSnapshot::lastCheck();
+        if ($snapshot === null) {
             return;
         }
 
         $source = Source::firstOrCreate(['url' => CbrUsdRate::SOURCE], ['name' => 'Курсы валют · Банк России']);
-        $checked = DB::table('parser_runs')->where('parser_key', CbrUsdRate::KEY)->whereNotNull('source_url')
-            ->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id')->value('checked_at');
-        foreach ($rates as $currency => $quote) {
+        foreach ($snapshot['rates'] as $currency => $quote) {
             $key = [
                 'currency' => $currency, 'source_id' => $source->id,
                 'effective_at' => (Carbon::createFromFormat('!d.m.Y', $quote['effective_on']) ?? throw new \UnexpectedValueException('Некорректная дата.'))->toDateString(),
             ];
             DB::table('exchange_rates')->updateOrInsert($key + ['kind' => 'official', 'card_plan_id' => null], [
-                'nominal' => $quote['nominal'], 'rub_ten_thousandths' => $quote['rub_ten_thousandths'], 'checked_at' => $checked,
+                'nominal' => $quote['nominal'], 'rub_ten_thousandths' => $quote['rub_ten_thousandths'], 'checked_at' => $snapshot['checked_at'],
             ]);
         }
     }

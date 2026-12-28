@@ -18,9 +18,9 @@ final class LachugaOffers
      * По двум расчётам «Карты / СБП» у Лачуги комиссия составляет 4,7% от итога.
      * В заказе от 04.12.2026 за 20 000 ₽ по СБП списали 20 833,34 ₽ при прежней ставке.
      */
-    private const int CASHERA_FEE_BPS = 470;
+    private const array CASHERA = ['fee_bps' => 470, 'fee_basis' => 'total'];
 
-    public const float CASHERA_MARKUP_PERCENT = 100 * self::CASHERA_FEE_BPS / (10_000 - self::CASHERA_FEE_BPS);
+    public const array METHODS = ['sbp' => self::CASHERA, 'card' => self::CASHERA];
 
     /** @var array<string, array{0: string, 1: string, 2: string, 3?: string}> */
     private const array PLANS = [
@@ -98,10 +98,9 @@ final class LachugaOffers
     /** @return array{sbp:int,sbpFee:int,card:int,cardFee:int,crypto:?int} */
     private static function quote(int $price, ?int $crypto): array
     {
-        $netBps = 10_000 - self::CASHERA_FEE_BPS;
-        $fee = intdiv($price * self::CASHERA_FEE_BPS + $netBps - 1, $netBps);
-        $total = $price + $fee;
+        /** @var array{sbp:int,card:int,sbpFee:int,cardFee:int} $quote */
+        $quote = MerchantPricing::quote($price, self::METHODS, []);
 
-        return ['sbp' => $total, 'sbpFee' => $fee, 'card' => $total, 'cardFee' => $fee, 'crypto' => $crypto];
+        return $quote + ['crypto' => $crypto];
     }
 }

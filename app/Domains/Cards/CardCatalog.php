@@ -149,20 +149,15 @@ final class CardCatalog
     /** @return array<string,array{effective_on:string,nominal:int,rub_ten_thousandths:int}> */
     private function officialRates(): array
     {
-        $quotes = DB::table('exchange_rates')->where('kind', 'official');
-        $date = (clone $quotes)->where('currency', 'USD')->max('effective_at');
-        if (! is_string($date)) {
-            return [];
-        }
-
-        $effectiveOn = Carbon::parse($date)->format('d.m.Y');
-        /** @var Collection<int,object{currency:string,nominal:int,rub_ten_thousandths:int}> $rows */
-        $rows = $quotes->where('effective_at', $date)->get();
+        $latest = DB::table('exchange_rates')->where('kind', 'official')->where('currency', 'USD')
+            ->select('effective_at')->latest('effective_at')->limit(1);
+        /** @var Collection<int,object{currency:string,nominal:int,rub_ten_thousandths:int,effective_at:string}> $rows */
+        $rows = DB::table('exchange_rates')->where('kind', 'official')->where('effective_at', '=', $latest)->get();
 
         $rates = [];
         foreach ($rows as $row) {
             $rates[$row->currency] = [
-                'effective_on' => $effectiveOn,
+                'effective_on' => Carbon::parse($row->effective_at)->format('d.m.Y'),
                 'nominal' => $row->nominal,
                 'rub_ten_thousandths' => $row->rub_ten_thousandths,
             ];

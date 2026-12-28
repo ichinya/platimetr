@@ -35,7 +35,10 @@
                                 <div @class(['plan-row', 'paired' => $annual !== null])>
                                     <a class="plan-option" href="{{ route('catalog.plan', ['service' => $product->slug, 'tariff' => $plan->slug]) }}">
                                         <span>{{ $name }}
-                                            @if ($legacyName = $plan->legacyName($product->slug))
+                                            @if ($verified = $plan->usdPrice()?->verified_on)
+                                                <small class="shop-note">Проверено {{ $verified->format('d.m.Y') }}</small>
+                                            @endif
+                                            @if ($legacyName = $plan->legacy_name)
                                                 <small class="shop-note">Ранее Kimi {{ $legacyName }}</small>
                                             @endif
                                             @if ($product->slug === 'kling' && $plan->note)
@@ -65,6 +68,9 @@
                                             </span>
                                             <strong>
                                                 <small class="term-label">На год<span class="visually-hidden"> · {{ $name }}</span></small>
+                                                @if (($annualVerified = $annual->usdPrice()?->verified_on) && $annualVerified->toDateString() !== $verified?->toDateString())
+                                                    <small class="shop-note">Проверено {{ $annualVerified->format('d.m.Y') }}</small>
+                                                @endif
                                                 ${{ number_format($annual->price_cents / 100, $annual->price_cents % 100 ? 2 : 0, ',', ' ') }}
                                             </strong>
                                             <span class="shop-arrow" aria-hidden="true">→</span>

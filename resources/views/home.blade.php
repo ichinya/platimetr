@@ -40,7 +40,7 @@
                 <h2 id="popular-title">Популярные сервисы</h2>
                 <div class="popular-grid">
                     @foreach ($products as $product)
-                        <a class="product-tile" href="{{ route('catalog.plan', ['service' => $product->slug]) }}">
+                        <a class="product-tile" href="{{ route('catalog.plan', ['service' => $product->slug, 'invoice' => $product->has_plans ? null : 1]) }}">
                             <x-service-icon :slug="$product->slug" :mark="$product->mark" />
                             <svg class="tile-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M5 19 19 5M6 5h13v13"/>
@@ -49,8 +49,10 @@
                             <span class="product-from">
                                 @if ($product->monthly_cents)
                                     от ${{ number_format($product->monthly_cents / 100, $product->monthly_cents % 100 ? 2 : 0, ',', ' ') }} / мес.
-                                @else
+                                @elseif ($product->has_plans)
                                     Смотреть тарифы
+                                @else
+                                    Рассчитать по счёту
                                 @endif
                             </span>
                         </a>

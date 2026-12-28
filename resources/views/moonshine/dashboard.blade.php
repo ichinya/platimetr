@@ -52,8 +52,8 @@
                         <tr>
                             <td><a href="{{ $planResource->getFormPageUrl($plan->id) }}">{{ $plan->product->name }} {{ $plan->name }}</a></td>
                             <td data-label="Цена, USD">{{ $plan->price_usd === null ? 'По счёту' : str_replace('.', ',', $plan->price_usd) }}</td>
-                            <td data-label="Источник">{{ $plan->source->name }}</td>
-                            <td data-label="Проверено">{{ $plan->verified_on?->format('d.m.Y') ?? 'Нет даты' }}</td>
+                            <td data-label="Источник">{{ $plan->usdPrice()?->source->name }}</td>
+                            <td data-label="Проверено">{{ $plan->usdPrice()?->verified_on?->format('d.m.Y') ?? 'Нет даты' }}</td>
                             <td data-label="На сайте">{{ $plan->is_published && $plan->product->is_published ? 'Да' : 'Нет' }}</td>
                         </tr>
                     @empty

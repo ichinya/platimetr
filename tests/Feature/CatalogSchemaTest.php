@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Cards\CardWriter;
+use App\Domains\Merchants\MerchantCatalog;
 use App\Domains\Pricing\PriceHistory;
 use App\Models\Product;
 use App\Models\ProductPlan;
@@ -83,10 +84,25 @@ class CatalogSchemaTest extends TestCase
     }
 
     #[Test]
+    public function test_only_a_real_price_change_advances_the_last_edit_time(): void
+    {
+        $plan = ProductPlan::factory()->create(['price_cents' => 900]);
+        $this->travel(1)->day();
+        $plan->update(['price_usd' => '10.00']);
+        $updated = now()->toDateString();
+        Assert::same($plan->refresh()->updated_at?->toDateString(), $updated);
+
+        $this->travel(1)->day();
+        $plan->update(['price_usd' => '10.00']);
+
+        Assert::same($plan->refresh()->updated_at?->toDateString(), $updated);
+    }
+
+    #[Test]
     public function test_a_manual_price_takes_priority_until_it_is_closed(): void
     {
         $this->seed();
-        $manual = DB::table('plan_prices')->where('channel', 'manual')->firstOrFail();
+        $manual = DB::table('plan_prices')->where('channel', 'manual')->where('currency', 'USD')->firstOrFail();
         $feed = (array) $manual;
         unset($feed['id'], $feed['price_type'], $feed['open_key']);
         $feed['channel'] = 'feed';
@@ -96,8 +112,48 @@ class CatalogSchemaTest extends TestCase
         $current = PriceHistory::currentPlanPrices()->where('term_id', $manual->term_id)
             ->where('currency', $manual->currency)->where('market', $manual->market);
         Assert::same((clone $current)->soleValue('id'), $manual->id);
+        $term = ProductPlan::query()->where('id', $manual->term_id)->sole();
+        Assert::same($term->price_cents, $manual->amount_minor);
+        $term->update(['note' => 'Описание']);
+        $this->assertDatabaseHas('plan_prices', ['id' => $feedId, 'closed_at' => null]);
         DB::table('plan_prices')->where('id', $manual->id)->update(['closed_at' => $manual->checked_at]);
         Assert::same($current->soleValue('id'), $feedId);
+        Assert::same($term->refresh()->price_cents, $feed['amount_minor']);
+    }
+
+    #[Test]
+    public function test_catalog_uses_current_method_and_confirmed_prices_instead_of_json_quotes(): void
+    {
+        $this->seed();
+        /** @var object{merchant_id:int,details:string} $row */
+        $row = DB::table('merchant_offers')->where('slug', 'chatgpt-pro')->firstOrFail();
+        /** @var array<string,mixed> $details */
+        $details = json_decode($row->details, true, flags: JSON_THROW_ON_ERROR);
+        Assert::same(array_intersect(['priceKop', 'quote', 'title', 'access', 'stock', 'months'], array_keys($details)), []);
+        DB::table('merchant_payment_methods')->where('merchant_id', $row->merchant_id)
+            ->whereIn('method', ['card', 'sbp'])->whereNull('closed_at')->update(['fee_bps' => 1000]);
+        $catalog = app(MerchantCatalog::class)->all()['boloto'];
+        $quote = collect($catalog['items'])->firstWhere('slug', 'chatgpt-pro')['quote'] ?? throw new \LogicException('Отсутствует цена предложения.');
+        Assert::same($quote['sbp'], 1_664_200);
+        Assert::same($quote['card'], 1_727_000);
+        Assert::same($catalog['fees']['card'] ?? null, 10);
+    }
+
+    #[Test]
+    public function test_estimated_replacements_for_closed_prices_are_not_marked_as_confirmed(): void
+    {
+        $this->seed();
+        $merchant = DB::table('merchants')->where('slug', 'boloto')->soleValue('id');
+        $offers = DB::table('merchant_offers')->where('merchant_id', $merchant)->select('id');
+        DB::table('merchant_offer_prices')->whereIn('offer_id', $offers)->where('method', 'sbp')->update(['closed_at' => now()]);
+        DB::table('merchant_payment_methods')->where('merchant_id', $merchant)->where('method', 'sbp')->update(['fee_bps' => 800]);
+
+        $items = collect(app(MerchantCatalog::class)->all()['boloto']['items']);
+        $quote = $items->firstWhere('slug', 'chatgpt-pro')['quote'] ?? throw new \LogicException('Отсутствует цена предложения.');
+
+        Assert::same($quote['sbp'], 1_695_600);
+        Assert::false($quote['receipt']);
+        Assert::false($items->contains('quote.checkout', true));
     }
 
     #[Test]
@@ -141,6 +197,21 @@ class CatalogSchemaTest extends TestCase
             $this->assertDatabaseCount('plan_prices', 1);
             $this->assertDatabaseHas('plan_prices', ['term_id' => $plan->id, 'amount_minor' => 900, 'closed_at' => null]);
         }
+    }
+
+    #[Test]
+    public function test_issue_fee_changes_currency_without_two_open_charges(): void
+    {
+        $this->seed(CardSeeder::class);
+        /** @var object{id:int,source_id:int} $plan */
+        $plan = DB::table('card_plans')->firstOrFail();
+        $writer = app(CardWriter::class);
+        $writer->issue($plan->id, $plan->source_id, 1500, null);
+        $writer->issue($plan->id, $plan->source_id, null, 19);
+
+        $fees = DB::table('card_fees')->where(['card_plan_id' => $plan->id, 'operation' => 'issue']);
+        Assert::same((clone $fees)->whereNull('closed_at')->soleValue('currency'), 'USD');
+        Assert::true($fees->where('currency', 'RUB')->whereNotNull('closed_at')->exists());
     }
 
     #[Test]

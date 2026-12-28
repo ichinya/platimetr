@@ -1,13 +1,14 @@
-import { readScenarios, scenarioKey } from '../scenarios.js';
+import { paymentTitle, readScenarios, scenarioKey } from '../scenarios.js';
 import { cardLabels, planCount } from '../cards/labels.js';
 import { esc } from '../escape.js';
 import '../../css/tools.css';
 import '../../css/explore.css';
-import { calculateTopup, simulateHorizon, invoiceCents, localMoney } from '../pricing/engine.js';
+import { calculateTopup, simulateHorizon, invoiceCents, localDate, localMoney } from '../pricing/engine.js';
 import {
     PROVIDERS, cardsByVerification, exchangeRates, invoiceCurrencies, updateVerificationQuery, verificationOptions,
 } from '../cards/providers.js';
-import { TAX_REGIONS, taxHint, taxOptions } from '../pricing/taxes.js';
+import { fmt, rub, usd } from '../pricing/money.js';
+import { taxFields as taxControls, taxRegionByCode } from '../pricing/taxes.js';
 import { renderExplore, bindExplore } from './explore.js';
 import { cardLinks, sourceLink } from './affiliate-links.js';
 
@@ -47,13 +48,6 @@ const PATHS = {
 export const icon = (name, size = 20) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[name] || PATHS.info}"/></svg>`;
 const number = (v) => Number(String(v ?? 0).replace(',', '.')) || 0;
-const fmt = (v) =>
-    new Intl.NumberFormat('ru-RU', {
-        minimumFractionDigits: Number.isInteger(v) ? 0 : 2,
-        maximumFractionDigits: 2,
-    }).format(v);
-const rub = (k) => (k == null ? '—' : `${fmt(k / 100)} ₽`);
-const usd = (c) => (c == null ? '—' : `$${fmt(c / 100)}`);
 const plural = (n, a, b, c) =>
     n % 100 > 10 && n % 100 < 20 ? c : n % 10 === 1 ? a : n % 10 >= 2 && n % 10 <= 4 ? b : c;
 const labels = {
@@ -96,7 +90,7 @@ const DEFAULT = {
     ],
     years: 1,
     basketNew: true,
-    startDate: '2026-12-06',
+    startDate: localDate(),
     selectedHorizon: PROVIDERS[0]?.id,
     renewalAssumption: false,
     timelineIndex: 0,
@@ -211,20 +205,26 @@ function homeResults(models) {
     const pinned = models.filter((x) => state.pins.includes(x.p.id) && !shown.includes(x));
     return `<div class="comparison-caption"><span>Сравнение за первый год <b>${planCount(models.length)}</b></span><span>${icon('shield', 15)} Без влияния партнёрского вознаграждения</span></div><div class="comparison-list panel"><div class="comparison-columns"><span>Карта и условия</span><span>Первый месяц</span><span>Второй месяц</span><span>За первый год</span><span></span></div>${[...shown, ...pinned].map((x) => comparisonRow(x, models.findIndex((y) => y.p.id === x.p.id) + 1)).join('')}</div><div class="comparison-foot"><span>Источники курсов и даты проверки указаны в условиях карт.</span><button class="text-button" data-action="sources">Посмотреть источники</button></div>`;
 }
+function pinButton(p) {
+    const pinned = state.pins.includes(p.id);
+    return `<button class="icon-btn ${pinned ? 'pinned' : ''}" data-action="pin" data-id="${p.id}" aria-label="${pinned ? 'Открепить' : 'Закрепить'} ${esc(p.provider)}" aria-pressed="${pinned}">${icon('pin', 17)}</button>`;
+}
+
+function noteItems(notes) {
+    return notes.map((note) => `<li>${esc(note)}</li>`).join('');
+}
+
 function comparisonRow({ p, r }, rank) {
-    return `<article class="compare-row ${rank === 1 ? 'winner' : ''}"><div class="compare-provider">${badge(p)}<div><strong>${esc(p.provider)}${rank === 1 ? '<span class="best-label">Меньше за год</span>' : ''}</strong><span>${esc(p.plan)}</span><small>${cardLabels(p).purchase} за покупку</small></div></div><div class="compare-number"><small>Первый месяц</small><strong>${rub(r.firstMonthKop)}</strong><span>с выпуском</span></div><div class="compare-number"><small>Второй месяц</small><strong>${rub(r.secondMonthKop)}</strong><span>с комиссиями</span></div><div class="compare-number year-number"><small>Первый год</small><strong>${rub(r.totalCashKop)}</strong><span>≈ ${rub(r.averageCashKop)} / мес.</span></div><div class="compare-actions"><button class="icon-btn ${state.pins.includes(p.id) ? 'pinned' : ''}" data-action="pin" data-id="${p.id}" aria-label="${state.pins.includes(p.id) ? 'Открепить' : 'Закрепить'} ${esc(p.provider)}" aria-pressed="${state.pins.includes(p.id)}">${icon('pin', 17)}</button><button class="btn btn-compact btn-secondary" data-action="quick-details" data-id="${p.id}">Расчёт</button></div></article>`;
+    return `<article class="compare-row ${rank === 1 ? 'winner' : ''}"><div class="compare-provider">${badge(p)}<div><strong>${esc(p.provider)}${rank === 1 ? '<span class="best-label">Меньше за год</span>' : ''}</strong><span>${esc(p.plan)}</span><small>${cardLabels(p).purchase} за покупку</small></div></div><div class="compare-number"><small>Первый месяц</small><strong>${rub(r.firstMonthKop)}</strong><span>с выпуском</span></div><div class="compare-number"><small>Второй месяц</small><strong>${rub(r.secondMonthKop)}</strong><span>с комиссиями</span></div><div class="compare-number year-number"><small>Первый год</small><strong>${rub(r.totalCashKop)}</strong><span>≈ ${rub(r.averageCashKop)} / мес.</span></div><div class="compare-actions">${pinButton(p)}<button class="btn btn-compact btn-secondary" data-action="quick-details" data-id="${p.id}">Расчёт</button></div></article>`;
 }
 function taxFields() {
     if (state.taxMode !== 'add') return '<p class="field-hint">Налог уже включён в указанную сумму</p>';
-    const taxRegion = state.taxRegion || '';
+    const { options, manual, unit, hint } = taxControls(state.taxRegion || '', 'tools');
     return `<label class="field"><span>Налог по адресу счёта</span>
         <select name="taxRegion" class="select">
-        <option value="">Ввести процент вручную</option>
-        <option value="estimate" ${taxRegion === 'estimate' ? 'selected' : ''}>Оценить по сервису и карте</option>
-        <option value="fixed" ${taxRegion === 'fixed' ? 'selected' : ''}>Ввести сумму в USD</option>
-        <optgroup label="Стандартные ставки для оценки">${taxOptions(taxRegion)}</optgroup></select></label>
-        ${taxRegion === 'estimate' || TAX_REGIONS.some((item) => item.code === taxRegion) ? '' : `<label class="field"><span>Налог из счёта, ${taxRegion === 'fixed' ? 'USD' : '%'}</span><input class="field-input" type="text" inputmode="decimal" maxlength="12" name="taxPercent" value="${esc(state.taxPercent)}" placeholder="Введите значение"></label>`}
-        <p class="field-hint">${taxHint(taxRegion)}</p>`;
+        ${options}</select></label>
+        ${!manual ? '' : `<label class="field"><span>Налог из счёта, ${unit}</span><input class="field-input" type="text" inputmode="decimal" maxlength="12" name="taxPercent" value="${esc(state.taxPercent)}" placeholder="Введите значение"></label>`}
+        <p class="field-hint">${hint}</p>`;
 }
 
 function topup() {
@@ -243,11 +243,11 @@ function getTopups(cards) {
                 amount: state.amount,
                 currency: state.taxMode === 'included' ? state.currency : 'USD',
                 rates: exchangeRates,
-                region: state.taxMode === 'add' ? TAX_REGIONS.find((item) => item.code === state.taxRegion) : null,
+                region: state.taxMode === 'add' ? taxRegionByCode(state.taxRegion) : null,
                 taxMode: state.taxMode === 'add' && ['fixed', 'estimate'].includes(state.taxRegion)
                     ? state.taxRegion : state.taxMode,
                 taxPercent:
-                    TAX_REGIONS.find((item) => item.code === state.taxRegion)?.rate ?? state.taxPercent,
+                    taxRegionByCode(state.taxRegion)?.rate ?? state.taxPercent,
                 purchaseCount: state.purchaseCount,
                 method: state.method,
                 newCard: state.newCard,
@@ -275,7 +275,7 @@ function topupResults(cards) {
             invoiceCents(
                 state.amount,
                 state.taxRegion === 'fixed' ? 'fixed' : 'add',
-                TAX_REGIONS.find((item) => item.code === state.taxRegion)?.rate ?? state.taxPercent,
+                taxRegionByCode(state.taxRegion)?.rate ?? state.taxPercent,
             );
         } catch (error) {
             return `<div class="empty-state panel"><h3>Уточните сумму и налог</h3><p>${esc(error.message)}</p></div>`;
@@ -288,7 +288,7 @@ function topupResults(cards) {
     const best = ranked[0],
         shown = ranked.slice(0, state.topN),
         pinned = all.filter((x) => state.pins.includes(x.p.id) && !shown.some((y) => y.p.id === x.p.id));
-    return `<div class="result-toolbar"><h2>Ваши варианты <span class="count-tag">${ranked.length}</span></h2><select class="select sort-select" name="sort" aria-label="Сортировка"><option value="cash" ${state.sort === 'cash' ? 'selected' : ''}>Меньше внести сейчас</option><option value="economic" ${state.sort === 'economic' ? 'selected' : ''}>Меньше расходов</option></select></div><div class="recommended-card"><div><span class="recommended-eyebrow">${icon('sparkles', 17)} ${state.sort === 'cash' ? 'Минимальный взнос в модели' : 'Меньше расходов в модели'}</span><h3>${esc(best.p.provider)} <span>· ${esc(best.p.plan)}</span></h3><p>${state.newCard ? 'Стоимость выпуска включена' : 'Для уже оформленной карты'}</p></div><div class="recommended-price"><strong>${rub(state.sort === 'cash' ? best.r.cashTotalKop : best.r.economicCostKop)}</strong><small>${state.sort === 'cash' ? 'всего новых денег' : 'расход с учётом остатков'}</small></div></div><div class="funding-list">${shown.map((x, i) => fundingRow(x, i + 1)).join('')}</div>${pinned.length ? `<div class="pinned-heading">${icon('pin', 16)} Всегда под рукой · закреплённые</div><div class="funding-list">${pinned.map((x) => fundingRow(x, ranked.findIndex((y) => y.p.id === x.p.id) + 1)).join('')}</div>` : ''}<div class="comparison-foot"><span>Закрепление не меняет место в рейтинге.</span><div class="segmented compact"><button data-action="top-n" data-value="5" class="${state.topN === 5 ? 'active' : ''}">Топ-5</button><button data-action="top-n" data-value="10" class="${state.topN === 10 ? 'active' : ''}">Топ-10</button></div></div><div class="flow-preview panel"><div class="section-head"><h3>Куда пойдут деньги</h3><button class="text-button" data-action="topup-details" data-id="${best.p.id}">Полный расчёт</button></div><div class="money-flow"><div><span class="flow-symbol">${icon('bank', 21)}</span><small>Из вашего банка</small><strong>${rub(best.r.bankTotalKop)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol">${icon('wallet', 21)}</span><small>На карту</small><strong>${usd(best.r.cardCreditCents)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol green">${icon('check', 21)}</span><small>Оплата сервиса</small><strong>${usd(best.r.invoiceCents)}</strong></div></div>${best.r.issueSeparateRubKop > 0 ? `<p class="field-hint">Выпуск оплачивается отдельно: ${rub(best.r.issueSeparateRubKop)}.</p>` : ''}</div>`;
+    return `<div class="result-toolbar"><h2>Ваши варианты <span class="count-tag">${ranked.length}</span></h2><select class="select sort-select" name="sort" aria-label="Сортировка"><option value="cash" ${state.sort === 'cash' ? 'selected' : ''}>Меньше внести сейчас</option><option value="economic" ${state.sort === 'economic' ? 'selected' : ''}>Меньше расходов</option></select></div><div class="recommended-card"><div><span class="recommended-eyebrow">${icon('sparkles', 17)} ${state.sort === 'cash' ? 'Минимальный взнос в модели' : 'Меньше расходов в модели'}</span><h3>${esc(best.p.provider)} <span>· ${esc(best.p.plan)}</span></h3><p>${state.newCard ? 'Стоимость выпуска включена' : 'Для уже оформленной карты'}</p>${best.r.requiresPhone ? '<p>Для пополнения за день нужно подтвердить телефон.</p>' : ''}</div><div class="recommended-price"><strong>${rub(state.sort === 'cash' ? best.r.cashTotalKop : best.r.economicCostKop)}</strong><small>${state.sort === 'cash' ? 'всего новых денег' : 'расход с учётом остатков'}</small></div></div><div class="funding-list">${shown.map((x, i) => fundingRow(x, i + 1)).join('')}</div>${pinned.length ? `<div class="pinned-heading">${icon('pin', 16)} Всегда под рукой · закреплённые</div><div class="funding-list">${pinned.map((x) => fundingRow(x, ranked.findIndex((y) => y.p.id === x.p.id) + 1)).join('')}</div>` : ''}<div class="comparison-foot"><span>Закрепление не меняет место в рейтинге.</span><div class="segmented compact"><button data-action="top-n" data-value="5" class="${state.topN === 5 ? 'active' : ''}">Топ-5</button><button data-action="top-n" data-value="10" class="${state.topN === 10 ? 'active' : ''}">Топ-10</button></div></div><div class="flow-preview panel"><div class="section-head"><h3>Куда пойдут деньги</h3><button class="text-button" data-action="topup-details" data-id="${best.p.id}">Полный расчёт</button></div><div class="money-flow"><div><span class="flow-symbol">${icon('bank', 21)}</span><small>Из вашего банка</small><strong>${rub(best.r.bankTotalKop)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol">${icon('wallet', 21)}</span><small>На карту</small><strong>${usd(best.r.cardCreditCents)}</strong></div><span class="flow-connector"></span><div><span class="flow-symbol green">${icon('check', 21)}</span><small>Оплата сервиса</small><strong>${usd(best.r.invoiceCents)}</strong></div></div>${best.r.issueSeparateRubKop > 0 ? `<p class="field-hint">Выпуск оплачивается отдельно: ${rub(best.r.issueSeparateRubKop)}.</p>` : ''}</div>`;
 }
 function fundingRow({ p, r, filtered }, rank) {
     const minimumLabel = r.minimumTransferAppliedCents
@@ -299,8 +299,8 @@ function fundingRow({ p, r, filtered }, rank) {
     const fx = r.conversion;
     const conversion = fx ? `<span>${fx.kind === 'estimate' ? 'Эквивалент ≈ ' : ''}${esc(localMoney(fx.gross, fx.currency))} → ≈ ${usd(r.invoiceCents)}</span>` : '';
     if (r.status === 'unavailable' || filtered)
-        return `<article class="funding-row panel unavailable">${badge(p)}<div class="funding-name"><strong>${esc(p.provider)}</strong><p>${esc(filtered ? 'Поддержка оплаты телефоном не подтверждена' : r.failureReason)}</p></div><button class="icon-btn pinned" data-action="pin" data-id="${p.id}" aria-label="Открепить ${esc(p.provider)}">${icon('pin')}</button></article>`;
-    return `<article class="funding-row panel"><div class="funding-provider">${badge(p)}<div><h3>${esc(p.provider)} <small>#${rank}</small></h3><span>${esc(p.plan)}</span>${r.estimatedTax ? `<span>${esc(taxLabel)}</span>` : ''}${conversion}${r.minApplied ? `<small class="min-label">${minimumLabel}</small>` : ''}</div></div><div class="funding-number"><small>Спишется из банка</small><strong>${rub(r.bankTotalKop)}</strong>${r.issueSeparateRubKop > 0 ? `<span>+ ${rub(r.issueSeparateRubKop)} выпуск</span>` : `<span>все комиссии пополнения</span>`}</div><div class="funding-number field-value"><small>Введите в форме</small><strong>${rub(r.fieldRubKop)}</strong><span>остаток карты ${usd(r.cardRemainderCents)}</span></div><div class="funding-actions"><button class="icon-btn ${state.pins.includes(p.id) ? 'pinned' : ''}" data-action="pin" data-id="${p.id}" aria-label="${state.pins.includes(p.id) ? 'Открепить' : 'Закрепить'} ${esc(p.provider)}">${icon('pin', 17)}</button><button class="text-button" data-action="topup-details" data-id="${p.id}">Как рассчитано</button></div></article>`;
+        return `<article class="funding-row panel unavailable">${badge(p)}<div class="funding-name"><strong>${esc(p.provider)}</strong><p>${esc(filtered ? 'Поддержка оплаты телефоном не подтверждена' : r.failureReason)}</p></div>${pinButton(p)}</article>`;
+    return `<article class="funding-row panel"><div class="funding-provider">${badge(p)}<div><h3>${esc(p.provider)} <small>#${rank}</small></h3><span>${esc(p.plan)}</span>${r.estimatedTax ? `<span>${esc(taxLabel)} ${esc(p.taxEstimateNote ?? '')}</span>` : ''}${conversion}${r.requiresPhone ? '<small class="min-label">Нужно подтвердить телефон</small>' : ''}${r.minApplied ? `<small class="min-label">${minimumLabel}</small>` : ''}</div></div><div class="funding-number"><small>Спишется из банка</small><strong>${rub(r.bankTotalKop)}</strong>${r.issueSeparateRubKop > 0 ? `<span>+ ${rub(r.issueSeparateRubKop)} выпуск</span>` : `<span>все комиссии пополнения</span>`}</div><div class="funding-number field-value"><small>Введите в форме</small><strong>${rub(r.fieldRubKop)}</strong><span>остаток карты ${usd(r.cardRemainderCents)}</span></div><div class="funding-actions">${pinButton(p)}<button class="text-button" data-action="topup-details" data-id="${p.id}">Как рассчитано</button></div></article>`;
 }
 function subscriptions() {
     return `${pageHeading('КАЛЬКУЛЯТОР ПОДПИСОК', 'Все подписки. Один понятный бюджет.', 'Добавьте сервисы и посмотрите, как меняется стоимость карты со временем.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить</button>`)}<div class="basket-layout"><aside><div class="panel basket-panel"><div class="section-head"><h2>Мой набор</h2><span class="count-tag">${state.basket.length}</span></div><div class="basket-items">${state.basket.map((s, i) => `<div class="basket-item"><div class="basket-item-head"><span class="service-avatar service-${i % 4}">${esc(s.name.slice(0, 1).toUpperCase())}</span><input data-basket="${esc(s.id)}" name="name" value="${esc(s.name)}" aria-label="Название подписки ${i + 1}"><button class="icon-btn" data-action="remove-sub" data-id="${esc(s.id)}" aria-label="Удалить ${esc(s.name)}">${icon('close', 16)}</button></div><div class="basket-item-fields"><label class="field"><span>Сумма, $</span><input class="field-input" data-basket="${esc(s.id)}" name="amount" type="number" min="0" step="0.01" value="${esc(s.amount)}"></label><label class="field"><span>Период</span><select class="select" data-basket="${esc(s.id)}" name="period"><option value="monthly" ${s.period === 'monthly' ? 'selected' : ''}>Месяц</option><option value="yearly" ${s.period === 'yearly' ? 'selected' : ''}>Год</option></select></label></div><label class="basket-count">Платежей на эту сумму <input type="number" min="1" max="1000" data-basket="${esc(s.id)}" name="count" value="${s.count}"></label></div>`).join('')}</div><button class="btn btn-dashed btn-full" data-action="add-sub">${icon('plus', 17)} Добавить подписку</button><div class="basket-total"><span>В среднем в месяц</span><strong>${usd(basketMonthly())}</strong></div><label class="check-line"><input type="checkbox" name="basketNew" ${state.basketNew ? 'checked' : ''}> Учесть выпуск новой карты</label><details class="advanced"><summary>Допущения и начало ${icon('chevron', 15)}</summary><label class="field"><span>Дата начала</span><input class="field-input" name="startDate" type="date" value="${esc(state.startDate)}"></label><label class="check-line"><input type="checkbox" name="renewalAssumption" ${state.renewalAssumption ? 'checked' : ''}> Перевыпуск по цене выпуска</label><p class="field-hint">Для карт с известным сроком. Будущая цена — допущение.</p></details></div><div class="basket-presets"><span>Попробовать сценарий</span>${[25, 100, 200, 500].map((v) => `<button class="chip" data-action="basket-preset" data-value="${v}">$${v}</button>`).join('')}</div></aside><section id="subscription-results">${subscriptionResults()}</section></div>`;
@@ -417,7 +417,7 @@ function showProvider(id) {
             .map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`)
             .join(
                 '',
-            )}</div><h3>Что учтено в модели</h3><ul class="notes-list">${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${sourceLink(p.sourceUrl, 'Открыть источник условий', 'source-link')}<button class="btn btn-primary btn-full" data-action="use-card" data-id="${p.id}">Рассчитать мой платёж</button>${cardLinks(p.service, 'Перейти в ' + p.provider, 'btn btn-secondary btn-full')}`,
+            )}</div><h3>Что учтено в модели</h3><ul class="notes-list">${noteItems(p.notes)}</ul>${sourceLink(p.sourceUrl, 'Открыть источник условий', 'source-link')}<button class="btn btn-primary btn-full" data-action="use-card" data-id="${p.id}">Рассчитать мой платёж</button>${cardLinks(p.service, 'Перейти в ' + p.provider, 'btn btn-secondary btn-full')}`,
     );
 }
 function methodology() {
@@ -429,7 +429,7 @@ function methodology() {
 function sources() {
     openModal(
         'Откуда взяты данные',
-        `<p class="dialog-intro">Для каждой карты указаны источник и дата проверки. Для ряда карт используются исторические курсы. Фактический курс уточните перед оплатой.</p><div class="source-provider-list">${PROVIDERS.map((p) => `<div class="source-provider">${badge(p)}<div><h3>${esc(p.provider)} · ${esc(p.plan)}</h3><p>${esc(p.dateLabel)} · ${esc(p.sourceLabel)}</p><ul>${p.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${sourceLink(p.sourceUrl, 'Проверить условия у провайдера')}${p.referenceUrl ? ' · ' + sourceLink(p.referenceUrl, 'Комиссии в FAQ') : ''}${p.rulesUrl ? ' · ' + sourceLink(p.rulesUrl, 'Правила подписок') : ''}${p.rateSourceUrl ? ' · ' + sourceLink(p.rateSourceUrl, 'Курс ЦБ') : ''}</div></div>`).join('')}</div><p class="field-hint">Совместимость входящих выплат раскрыта отдельно в разделе «Получать деньги».</p>`,
+        `<p class="dialog-intro">Для каждой карты указаны источник и дата проверки. Для ряда карт используются исторические курсы. Фактический курс уточните перед оплатой.</p><div class="source-provider-list">${PROVIDERS.map((p) => `<div class="source-provider">${badge(p)}<div><h3>${esc(p.provider)} · ${esc(p.plan)}</h3><p>${esc(p.dateLabel)} · ${esc(p.sourceLabel)}</p><ul>${noteItems(p.notes)}</ul>${sourceLink(p.sourceUrl, 'Проверить условия у провайдера')}${p.referenceUrl ? ' · ' + sourceLink(p.referenceUrl, 'Комиссии в FAQ') : ''}${p.rulesUrl ? ' · ' + sourceLink(p.rulesUrl, 'Правила подписок') : ''}${p.rateSourceUrl ? ' · ' + sourceLink(p.rateSourceUrl, 'Курс ЦБ') : ''}</div></div>`).join('')}</div><p class="field-hint">Совместимость входящих выплат раскрыта отдельно в разделе «Получать деньги».</p>`,
     );
 }
 function cardApplication(service) {
@@ -447,7 +447,7 @@ function snapshot() {
             state.page === 'subscriptions'
                 ? `Подписки ${usd(basketMonthly())} / мес.`
                 : state.page === 'topup'
-                  ? `Оплата ${usd(Math.round(number(state.amount) * 100))}`
+                  ? paymentTitle(Math.round(number(state.amount) * 100), state.taxMode, state.currency)
                   : `Бюджет ${usd(Math.round(number(state.quickAmount) * 100))} / мес.`,
     };
 }

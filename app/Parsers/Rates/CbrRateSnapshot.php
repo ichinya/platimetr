@@ -4,27 +4,22 @@ declare(strict_types=1);
 
 namespace App\Parsers\Rates;
 
-use Illuminate\Support\Facades\DB;
+use App\Parsers\Support\ParserHistory;
 
 final class CbrRateSnapshot
 {
-    /** @return array<string, array{effective_on: string, rub_ten_thousandths: int, nominal: int}> */
-    public static function latestRates(): array
+    /** @return array{checked_at:string,rates:array<string, array{effective_on: string, rub_ten_thousandths: int, nominal: int}>}|null */
+    public static function lastCheck(): ?array
     {
-        $snapshot = DB::table('parser_runs')
-            ->where('parser_key', CbrUsdRate::KEY)
-            ->whereNotNull('source_url')
-            ->whereNotNull('snapshot')
-            ->whereIn('status', ['baseline', 'changed'])
-            ->latest('id')->value('snapshot');
-        if (! is_string($snapshot)) {
-            return [];
+        $run = ParserHistory::latestSuccessful(ParserHistory::onlineRuns(new CbrUsdRate));
+        if ($run === null || $run->snapshot === null) {
+            return null;
         }
 
         /** @var array<string,array{effective_on:string,rub_ten_thousandths:int,nominal:int}> $rates */
-        $rates = json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR);
+        $rates = json_decode($run->snapshot, true, flags: JSON_THROW_ON_ERROR);
         $rates['USD']['nominal'] ??= 1;
 
-        return $rates;
+        return ['checked_at' => $run->checked_at, 'rates' => $rates];
     }
 }

@@ -9,10 +9,14 @@ use App\MoonShine\Resources\Product\Pages\ProductDetailPage;
 use App\MoonShine\Resources\Product\Pages\ProductFormPage;
 use App\MoonShine\Resources\Product\Pages\ProductIndexPage;
 use Illuminate\Contracts\Database\Eloquent\Builder;
+use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Resources\ModelResource;
 use MoonShine\Support\Enums\Ability;
 use MoonShine\Support\Enums\Action;
 use MoonShine\Support\ListOf;
+use MoonShine\UI\Fields\Checkbox;
+use MoonShine\UI\Fields\Number;
+use MoonShine\UI\Fields\Text;
 
 /** @extends ModelResource<Product, ProductIndexPage, ProductFormPage, ProductDetailPage> */
 final class ProductResource extends ModelResource
@@ -31,6 +35,17 @@ final class ProductResource extends ModelResource
     protected string $title = 'Подписки';
 
     protected string $column = 'name';
+
+    /** @return list<ComponentContract> */
+    public static function listingFields(): array
+    {
+        return [
+            Text::make('Сервис', 'name')->sortable(),
+            Text::make('Код', 'slug'),
+            Number::make('Порядок', 'sort_order')->sortable(),
+            Checkbox::make('На сайте', 'is_published')->sortable(),
+        ];
+    }
 
     protected function pages(): array
     {

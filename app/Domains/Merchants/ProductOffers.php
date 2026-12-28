@@ -6,6 +6,8 @@ namespace App\Domains\Merchants;
 
 use App\Models\Product;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * @phpstan-import-type LinkedOffer from MerchantOfferLinks
@@ -15,11 +17,52 @@ final class ProductOffers
 {
     /**
      * @param  array<string,Catalog>  $catalogs
+     * @return Collection<string, Collection<int, array<string, mixed>>>
+     */
+    public static function services(Product $product, array $catalogs): Collection
+    {
+        $groups = [];
+        foreach ($catalogs as $catalog) {
+            $name = $catalog['name'];
+            foreach ($catalog['items'] as $item) {
+                if ($item['productId'] !== $product->id) {
+                    continue;
+                }
+                $kind = MerchantService::forOffer($item);
+                if ($kind === null) {
+                    continue;
+                }
+                if ($kind === MerchantService::Kyc) {
+                    $item['label'] = Str::of($item['title'])->replaceStart($item['category'].' Верификация личности ', 'KYC · ')->toString();
+                }
+                $groups[$kind->value][] = $item + ['merchant' => $name, 'checked' => $catalog['date']];
+            }
+        }
+
+        /** @var Collection<string,Collection<int,array<string,mixed>>> $services */
+        $services = collect();
+        foreach (MerchantService::cases() as $kind) {
+            if (! isset($groups[$kind->value])) {
+                continue;
+            }
+
+            $services->put($kind->value, collect($groups[$kind->value])
+                ->sortBy('quote.sbp')->values());
+        }
+
+        return $services;
+    }
+
+    /**
+     * @param  array<string,Catalog>  $catalogs
      * @return array{merchants: array<string, array{items:list<LinkedOffer>,renewals:array<int,list<LinkedOffer>>,...}>, related: array<int, list<array<string, mixed>>>}
      */
-    public static function group(Product $product, array $catalogs): array
+    public static function group(?Product $product, array $catalogs): array
     {
         $result = ['merchants' => [], 'related' => []];
+        if ($product === null) {
+            return $result;
+        }
         foreach ($catalogs as $shop => $data) {
             $offers = [];
             $renewals = [];
@@ -29,8 +72,7 @@ final class ProductOffers
                     continue;
                 }
 
-                $direct = $item['plan'] !== null && $item['productId'] === $product->id;
-                if (! $direct) {
+                if ($link['matchKind'] !== 'direct') {
                     $result['related'][$link['planId']][] = [
                         'merchant' => $data['name'],
                         'title' => $item['title'], 'format' => $item['format'], 'path' => $item['path'],

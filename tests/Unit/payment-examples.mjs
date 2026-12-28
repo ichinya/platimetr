@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { calculateTopup, billingInvoice, invoiceCents, simulateHorizon } from '../../resources/js/pricing/engine.js';
+import { calculateTopup, billingInvoice, invoiceCents, localDate, simulateHorizon } from '../../resources/js/pricing/engine.js';
+import { travelQuote } from '../../resources/js/pricing/travel.js';
+import { paymentTitle } from '../../resources/js/scenarios.js';
 import regions from '../../resources/js/pricing/tax-regions.json' with { type: 'json' };
 import { cardLabels, planCount } from '../../resources/js/cards/labels.js';
-import { cardOffers, cardsByVerification, cardUrl } from '../../resources/js/cards/providers.js';
+import { cardOffers, cardsByVerification, cardUrl, nextPayment } from '../../resources/js/cards/providers.js';
 import { planPeriods, renewalOptions } from '../../resources/js/pricing/renewals.js';
-import { filterOffers, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
+import { filterOffers, matchesPlanAmount, merchantOffers, storeListing } from '../../resources/js/merchants/offers.js';
 import { sourceLink } from '../../resources/js/pages/affiliate-links.js';
 import { TAX_REGIONS, taxPathSegment } from '../../resources/js/pricing/taxes.js';
 
@@ -24,7 +26,7 @@ const examples = {
     'kartli-premium': { ...noFees, rate: 95.75, country: 'Сингапур', directToCard: true },
     zarub: {
         ...noFees, estimatedTaxRegion: 'SG', rate: 101.94, issueUsd: 19, purchaseFeeUsd: 0.35, topupPercent: 7, minBankFeeRub: 1,
-        transferPercent: 1.5, minTransferUsd: 10, minTransferBasis: 'net', minFundingRub: 100, fieldStepKop: 100, bankFeeStepKop: 100,
+        transferPercent: 1.5, minTransferUsd: 10, minTransferBasis: 'net', minFundingRub: null, fieldStepKop: 100, bankFeeStepKop: 100,
     },
 };
 const byId = (id) => examples[id];
@@ -563,6 +565,8 @@ scenarios.set('Zarub applies the net minimum to each required card deposit', () 
         assert.equal(quote.walletDepositNeededCents, newCard ? 2916 : 1016);
     }
     assert.equal(calculateTopup(card, { amount: 0, newCard: true }).cardCreditCents, 1000);
+    const partiallyCovered = calculateTopup(card, { amount: 5, walletBalance: 10 });
+    assert.equal(partiallyCovered.bankTotalKop, 1900);
     const covered = calculateTopup(card, { amount: 5, cardBalance: 5.35 });
     assert.equal(covered.transferGrossCents, 0);
     assert.equal(covered.cashTotalKop, 0);
@@ -642,6 +646,81 @@ scenarios.set('Non-partner sources stay direct and cannot inherit a referral cod
         assert.doesNotMatch(link, /sponsored|ref=demo/);
     }
     assert.equal(sourceLink('javascript:void(0)', 'Источник'), '');
+});
+
+scenarios.set('Kartli compares limits against the actual ruble deposit after balances', () => {
+    const card = { ...noFees, rate: 100, fundingWarningRub: 10000, dailyFundingRub: 100000, monthlyFundingRub: 600000 };
+    assert.equal(calculateTopup(card, { amount: 100 }).requiresPhone, false);
+    assert.equal(calculateTopup(card, { amount: 1000 }).requiresPhone, true);
+    assert.equal(calculateTopup(card, { amount: 1000.01 }).status, 'unavailable');
+    assert.match(calculateTopup(card, { amount: 6000.01 }).failureReason, /месячный/);
+    assert.equal(calculateTopup(card, { amount: 6000.01, cardBalance: 5000.01 }).fieldRubKop, 10000000);
+});
+
+scenarios.set('Kartli Travel includes second year maintenance at annual renewal', () => {
+    const card = { ...byId('kartli-travel'), rate: 95.01 };
+    const first = calculateTopup(card, { amount: 96, newCard: true });
+    assert.equal(nextPayment(card, { amount: 96 }, first, 1).cashTotalKop, 914472);
+    assert.equal(nextPayment(card, { amount: 96 }, first, 12).cashTotalKop, 923973);
+});
+
+scenarios.set('Annual comparisons include inactive months and carry the final balance into renewal', () => {
+    const basic = { ...byId('kartli-basic'), rate: 100, lifeMonths: 36, compareSubscriptions: true, service: 'kartli' };
+    const travel = { ...basic, issueRub: 2990, inactiveMonthlyUsd: 1, freeActiveFirstYear: true, afterFirstYearMonthlyUsd: 1 };
+    const options = { amount: '96' };
+    const [a, b] = cardOffers('suno', options, false, [basic, travel], 12);
+    assert.equal(a.first, 1361500);
+    assert.equal(a.calc.cashTotalKop, 1061500);
+    assert.equal(a.calc.annual.maintenanceCents, 2200);
+    assert.equal(a.calc.annual.cardRemainderCents, 800);
+    assert.equal(nextPayment(basic, options, a.calc, 12).cashTotalKop, 892500);
+    assert.equal(b.first, 1411500);
+    assert.equal(b.calc.annual.cardRemainderCents, 400);
+    assert.equal(nextPayment(travel, options, b.calc, 12).cashTotalKop, 932500);
+    assert.equal(a.withoutIssue.annual.totalCashKop, 1272500);
+    assert.deepEqual(cardOffers('suno', options, false, [{ ...basic, lifeMonths: 6 }], 12), []);
+});
+
+scenarios.set('Annual projections preserve local conversion fees and the tax exemption of a selected service', () => {
+    const card = { ...byId('kartli-basic'), compareSubscriptions: true, service: 'kartli' };
+    const invoice = { amount: '96', currency: 'EUR', rates };
+    const [offer] = cardOffers('suno', invoice, false, [card], 12);
+    const first = calculateTopup(card, { ...invoice, newCard: true });
+    assert.equal(offer.calc.invoiceCents, first.invoiceCents);
+    assert.equal(offer.calc.conversionFeeCents, first.conversionFeeCents);
+    assert.ok(offer.calc.conversionFeeCents > 0);
+    const altyn = { ...byId('altyn'), compareSubscriptions: true, service: 'altyn' };
+    const [exempt] = cardOffers('suno', { amount: 96, taxMode: 'estimate', rates }, false, [altyn], 12);
+    assert.equal(exempt.calc.invoiceCents, 9600);
+    assert.equal(exempt.calc.estimatedTax.cents, 0);
+});
+
+scenarios.set('Trip payments respect monthly limits and carry minimum deposits into inactive months', () => {
+    const card = { ...noFees, directToCard: true, rate: 100, monthlyLimitUsd: 100, purchaseFeeUsd: 0.25, issueRub: 30 };
+    const trip = { months: 3, purchases: 7, budget: 299.99 };
+    assert.equal(travelQuote(card, trip).cashTotalKop, 3020400);
+    assert.equal(travelQuote(card, { ...trip, budget: 300.01 }).cashTotalKop, null);
+    const minimum = { ...card, minFundingRub: 1500, inactiveMonthlyUsd: 2 };
+    assert.equal(travelQuote(minimum, { ...trip, budget: 10, purchases: 1 }).cashTotalKop, 153000);
+    assert.equal(travelQuote(minimum, { ...trip, budget: 11, purchases: 1 }).cashTotalKop, 303000);
+});
+
+scenarios.set('Merchant prices apply only to the same catalogue amount and currency', () => {
+    const plan = { amount: '10.00' };
+    assert.equal(matchesPlanAmount(plan, '10,0', 'USD'), true);
+    assert.equal(matchesPlanAmount(plan, '100', 'USD'), false);
+    assert.equal(matchesPlanAmount(plan, '10', 'EUR'), false);
+    assert.equal(matchesPlanAmount(null, '10', 'USD'), false);
+});
+
+scenarios.set('The default horizon starts on the local calendar day', () => {
+    assert.equal(localDate(new Date(2027, 0, 2, 0, 5)), '2027-01-02');
+    assert.equal(simulateHorizon(byId('kartli-basic'), { months: 1, subscriptions: [{ amount: 10, count: 1 }] }).startDate, localDate());
+});
+
+scenarios.set('Saved invoices retain their own currency and tax estimates use dollars', () => {
+    assert.equal(paymentTitle(2350, 'included', 'EUR'), 'Оплата 23,50 EUR');
+    assert.equal(paymentTitle(2350, 'add', 'EUR'), 'Оплата 23,50 USD');
 });
 
 const name = process.argv[2];

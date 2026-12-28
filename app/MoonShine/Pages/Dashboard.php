@@ -46,7 +46,7 @@ final class Dashboard extends Page
                     ['Парсеры', count(app(ParserRegistry::class)->all()), route('moonshine.page', ['pageUri' => 'parsers'])],
                     ['Вопросы и ответы', Faq::count(), $faqs->getIndexPageUrl()],
                 ],
-                'plans' => ProductPlan::query()->with(['product', 'source'])->latest('updated_at')->orderByDesc('id')->limit(8)->get(),
+                'plans' => ProductPlan::query()->with(['product', 'currentPrices.source'])->latest('updated_at')->orderByDesc('id')->limit(8)->get(),
                 'planResource' => $plans,
             ])),
         ];

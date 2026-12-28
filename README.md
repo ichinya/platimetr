@@ -1,58 +1,30 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Платиметр
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Сервис сравнивает стоимость оплаты зарубежных подписок и карт в рублях. На `/find` можно выбрать тариф или ввести свой счёт, на `/tools` — рассчитать пополнение, несколько подписок или поездку. Условия карт доступны на `/cards`, предложения магазинов — на `/shops`.
 
-## About Laravel
+## Локальный запуск
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Нужны PHP 8.5 с расширениями из `composer.json`, Composer 2, Node.js 24 с npm и Docker Compose. В проекте используются Laravel 13, MoonShine и MySQL 8.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+В новом локальном окружении запустите `composer setup`. Команда устанавливает зависимости, создаёт `.env` при его отсутствии, генерирует ключ приложения, поднимает MySQL, применяет миграции, заполняет локальный каталог и собирает фронтенд. Для существующей установки сохраняйте прежние `APP_KEY` и `DB_PASSWORD`. Пароль нужно задать до первого запуска контейнеров, если вы запускаете их вручную.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+При работающем Flock адрес приложения покажет `flock sites`. Для разработки интерфейса доступна команда `npm run dev`. Без Flock для локальной проверки можно запустить `php -S 127.0.0.1:8000 -t public` после сборки.
 
-## Learning Laravel
+## Обновление каталога
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- `php artisan migrate --no-interaction` применяет миграции. Для учёта даты резервных снимков нужна колонка `parser_runs.snapshot_on`.
+- `php artisan parsers:refresh --manual --no-interaction` загружает локальные данные без обращений к сайтам.
+- `php artisan parsers:refresh --no-interaction` проверяет внешние источники и публикует данные. Задание запланировано ежедневно на 08:00 по Екатеринбургу. На сервере должен работать планировщик Laravel.
+- `php artisan parsers:check codex.pricing --no-interaction` сохраняет результат проверки в историю. Для публикации последней успешной проверки этого сервиса выполните `php artisan parsers:sync codex.pricing --no-interaction`.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Для ChatGPT, Cursor и Grok в [каталоге парсеров](app/Parsers/Services) хранятся JSON-снимки. При недоступности сайта или обязательного источника сверки парсер использует последний успешно полученный набор с сайта, если его дата не старше встроенного снимка. В остальных случаях берёт JSON из проекта. Дата проверки цены сохраняется в `verified_on`, время попытки загрузки — в `checked_at`. Неполные тарифы в полученном документе считаются ошибкой разбора.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+При замене JSON сверяйте ключ парсера, адреса источников, дату фактической проверки и все записи с успешным онлайн-ответом. Цены хранятся в минимальных денежных единицах. Причину перехода на снимок и дату последнего успешного ответа сайта показывает история в `/admin/page/parsers`.
 
-## Agentic Development
+## Проверки
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
-```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- `composer check` запускает линтер и статический анализ Mago.
+- `composer test -- --no-progress` запускает Testo и JavaScript-сценарии через Node.js. Для тестов требуется доступ к Docker. Сервис `mysql-test` использует отдельную базу на порту 13307, локальный MySQL по умолчанию слушает порт 13306.
+- `npm ci --ignore-scripts` и `npm run build` устанавливают зафиксированные зависимости и собирают фронтенд.
+- `composer audit --locked` и `npm audit` проверяют зависимости.
+- Браузерный сценарий в [tests/Browser/payments.cjs](tests/Browser/payments.cjs) работает с тестовым каталогом и Chromium. Как подготовить отдельное окружение, показано в [конфигурации CI](.github/workflows/checks.yml). Примерные данные из `ExampleCatalogSeeder` предназначены только для тестовой базы.

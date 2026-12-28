@@ -9,10 +9,13 @@ use App\MoonShine\Resources\Source\Pages\SourceDetailPage;
 use App\MoonShine\Resources\Source\Pages\SourceFormPage;
 use App\MoonShine\Resources\Source\Pages\SourceIndexPage;
 use Illuminate\Contracts\Database\Eloquent\Builder;
+use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Resources\ModelResource;
 use MoonShine\Support\Enums\Ability;
 use MoonShine\Support\Enums\Action;
 use MoonShine\Support\ListOf;
+use MoonShine\UI\Fields\Date;
+use MoonShine\UI\Fields\Text;
 
 /** @extends ModelResource<Source, SourceIndexPage, SourceFormPage, SourceDetailPage> */
 final class SourceResource extends ModelResource
@@ -47,6 +50,16 @@ final class SourceResource extends ModelResource
     protected string $title = 'Источники';
 
     protected string $column = 'name';
+
+    /** @return list<ComponentContract> */
+    public static function listingFields(): array
+    {
+        return [
+            Text::make('Источник', 'name')->sortable(),
+            Text::make('Ссылка', 'url'),
+            Date::make('Изменён', 'updated_at')->format('d.m.Y')->sortable(),
+        ];
+    }
 
     protected function pages(): array
     {

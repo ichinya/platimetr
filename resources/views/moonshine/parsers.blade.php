@@ -124,7 +124,11 @@
                     <tbody>
                         @foreach ($history as $entry)
                             <tr>
-                                <td data-label="Проверка">{{ $time($entry->checked_at) }}</td>
+                                <td data-label="Проверка">{{ $time($entry->checked_at) }}
+                                    @if ($entry->snapshot_on)
+                                        <small>Снимок от {{ \Illuminate\Support\Carbon::parse($entry->snapshot_on)->format('d.m.Y') }}</small>
+                                    @endif
+                                </td>
                                 <td data-label="Запуск">{{ match ($entry->origin) { 'admin' => 'Админка', 'schedule' => 'По расписанию', default => 'Консоль' } }}</td>
                                 <td data-label="Источник">
                                     @if ($entry->source_url)

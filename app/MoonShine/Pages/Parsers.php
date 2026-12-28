@@ -36,17 +36,17 @@ final class Parsers extends Page
             ->select('parser_key')
             ->selectRaw('MAX(id) AS last_id')
             ->selectRaw("MAX(CASE WHEN status != 'failed' THEN checked_at END) AS succeeded_at")
-            ->selectRaw("MAX(CASE WHEN status != 'failed' AND source_url IS NOT NULL THEN checked_at END) AS online_at")
+            ->selectRaw("MAX(CASE WHEN status != 'failed' AND source_url IS NOT NULL AND snapshot_on IS NULL THEN checked_at END) AS online_at")
             ->selectRaw("MAX(CASE WHEN status = 'changed' THEN checked_at END) AS changed_at")
             ->selectRaw("MIN(CASE WHEN status = 'baseline' THEN checked_at END) AS baseline_at")
             ->get()->keyBy('parser_key');
         $lastRuns = DB::table('parser_runs')->whereIn('id', $summary->pluck('last_id'))
-            ->get(['parser_key', 'status', 'record_count', 'checked_at', 'error', 'source_url', 'fallback_reason', 'catalog_sync'])->keyBy('parser_key');
+            ->get(['parser_key', 'status', 'record_count', 'checked_at', 'snapshot_on', 'error', 'source_url', 'fallback_reason', 'catalog_sync'])->keyBy('parser_key');
 
         $selected = $registry->find(request()->string('history')->toString());
         $history = $selected === null ? null : DB::table('parser_runs')
             ->where('parser_key', $selected->key())->latest('id')
-            ->simplePaginate(10, ['status', 'origin', 'checked_at', 'record_count', 'changed_keys', 'error', 'source_url', 'reference_url', 'fallback_reason', 'catalog_sync'])
+            ->simplePaginate(10, ['status', 'origin', 'checked_at', 'snapshot_on', 'record_count', 'changed_keys', 'error', 'source_url', 'reference_url', 'fallback_reason', 'catalog_sync'])
             ->withQueryString();
 
         $plans = moonshine()->getResources()->findByClass(ProductPlanResource::class);

@@ -25,35 +25,24 @@ final class ParserInput
     public function read(Parser $parser, string $origin, ?string $snapshot, ?string $reference, array &$source): SnapshotData
     {
         if ($source['source_url'] !== null) {
-            try {
-                $snapshot = $this->downloader->download(
-                    $parser->sourceUrl(),
-                    $parser::ACCEPT,
-                    $parser instanceof HasJsonRequest ? $parser->jsonRequest() : null,
-                );
-            } catch (UnexpectedValueException $exception) {
-                if (! $parser instanceof HasHtmlFallback) {
-                    throw $exception;
-                }
-
-                $source['source_url'] = $parser->fallbackUrl();
-                $source['fallback_reason'] = $exception->getMessage();
-                $snapshot = $this->downloader->download($parser->fallbackUrl(), 'text/html');
+            $snapshot = $this->download($parser, $source);
+            if ($snapshot instanceof ParserResultData) {
+                return $snapshot;
             }
         }
 
-        $result = match (true) {
-            $parser instanceof LocalParser => $parser->parseLocal($snapshot, $origin),
-            $snapshot === null => throw new UnexpectedValueException('Не получен ответ источника.'),
-            $parser instanceof HasHtmlFallback && $source['fallback_reason'] !== null => $parser->parseFallback($snapshot),
-            default => $parser->parse($snapshot),
-        };
+        $result = $this->parse($parser, $snapshot, $origin, $source['fallback_reason'] !== null);
         if ($parser instanceof HasPricingReference) {
             if ($source['source_url'] !== null) {
                 $source['reference_url'] = $parser->referenceUrl();
                 try {
                     $reference = $this->downloader->download($parser->referenceUrl(), $parser::REFERENCE_ACCEPT);
                 } catch (UnexpectedValueException $exception) {
+                    if (PricingSnapshot::supports($parser)) {
+                        $source['fallback_reason'] = 'Недоступен источник для сверки. '.$exception->getMessage();
+
+                        return PricingSnapshot::load($parser);
+                    }
                     throw new UnexpectedValueException('Не удалось сверить тарифы. '.$exception->getMessage(), previous: $exception);
                 }
             }
@@ -67,5 +56,46 @@ final class ParserInput
         }
 
         return $result;
+    }
+
+    /**
+     * @param  array{source_url:?string,reference_url:?string,fallback_reason:?string}  $source
+     * @return string|ParserResultData<array<string,PlanData>>
+     */
+    private function download(Parser $parser, array &$source): string|ParserResultData
+    {
+        try {
+            return $this->downloader->download(
+                $parser->sourceUrl(),
+                $parser::ACCEPT,
+                $parser instanceof HasJsonRequest ? $parser->jsonRequest() : null,
+            );
+        } catch (UnexpectedValueException $exception) {
+            if (PricingSnapshot::supports($parser)) {
+                $source['fallback_reason'] = $exception->getMessage();
+                $source['reference_url'] = $parser instanceof HasPricingReference ? $parser->referenceUrl() : null;
+
+                return PricingSnapshot::load($parser);
+            }
+            if (! $parser instanceof HasHtmlFallback) {
+                throw $exception;
+            }
+
+            $source['source_url'] = $parser->fallbackUrl();
+            $source['fallback_reason'] = $exception->getMessage();
+
+            return $this->downloader->download($parser->fallbackUrl(), 'text/html');
+        }
+    }
+
+    /** @return SnapshotData<array<string,array<string,mixed>|PlanData>> */
+    private function parse(Parser $parser, ?string $snapshot, string $origin, bool $fallback): SnapshotData
+    {
+        return match (true) {
+            $parser instanceof LocalParser => $parser->parseLocal($snapshot, $origin),
+            $snapshot === null => throw new UnexpectedValueException('Не получен ответ источника.'),
+            $parser instanceof HasHtmlFallback && $fallback => $parser->parseFallback($snapshot),
+            default => $parser->parse($snapshot),
+        };
     }
 }

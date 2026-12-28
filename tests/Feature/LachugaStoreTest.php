@@ -71,7 +71,7 @@ class LachugaStoreTest extends TestCase
         $this->assertDatabaseHas('merchant_offer_prices', ['offer_id' => $offerId, 'method' => 'base', 'amount_minor' => 2_000_000, 'closed_at' => null]);
         foreach (['sbp', 'card'] as $method) {
             $this->assertDatabaseMissing('merchant_offer_prices', ['offer_id' => $offerId, 'method' => $method, 'closed_at' => null]);
-            $this->assertDatabaseHas('merchant_payment_methods', ['method' => $method, 'fee_bps' => 493, 'is_estimate' => true, 'closed_at' => null]);
+            $this->assertDatabaseHas('merchant_payment_methods', ['method' => $method, 'fee_bps' => 470, 'fee_basis' => 'total', 'is_estimate' => true, 'closed_at' => null]);
         }
         $this->page(self::STORE.'/unknown')->assertNotFound();
         $this->page('/shops/unknown')->assertNotFound();

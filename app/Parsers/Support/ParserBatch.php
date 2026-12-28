@@ -8,6 +8,7 @@ use App\Parsers\Contracts\Parser;
 use App\Parsers\ParserRunner;
 use App\Parsers\SyncMode;
 use Closure;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final class ParserBatch
@@ -28,7 +29,15 @@ final class ParserBatch
                 $error = $result['error'] !== null || ($result['sync']['error'] ?? false);
                 $message = $result['error'] ?? $result['status'].' '.($result['sync']['message'] ?? count($result['records']));
                 $line = $parser->key().' — '.$message;
+                if ($result['fallback_reason'] !== null) {
+                    $line .= ' · '.$result['fallback_reason'];
+                    if (isset($result['snapshot_on'])) {
+                        $line .= ' Снимок от '.$result['snapshot_on'];
+                    }
+                    Log::warning($line);
+                }
                 if ($error) {
+                    Log::error($line);
                     $onError($line);
                     $success = false;
 

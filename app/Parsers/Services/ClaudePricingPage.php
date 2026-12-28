@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Pricing\PriceValues;
 use Dom\Element;
 use Dom\HTMLDocument;
 use UnexpectedValueException;
@@ -31,7 +32,7 @@ final class ClaudePricingPage
                 throw new UnexpectedValueException("Неоднозначная цена на странице Claude для {$key}.");
             }
 
-            $amounts[$key] = (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+            $amounts[$key] = PriceValues::hundredths($parts[1], $parts[2] ?? '');
         }
 
         return $amounts;

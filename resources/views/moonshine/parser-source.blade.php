@@ -67,6 +67,16 @@
         <dt>Последняя успешная</dt>
         <dd>{{ $time($stats?->succeeded_at) }}</dd>
     </div>
+    @if (! $parser instanceof \App\Parsers\Contracts\LocalParser)
+        <div>
+            <dt>Последний ответ сайта с данными</dt>
+            <dd>{{ $time($stats?->online_at) }}
+                @if (! $stats?->online_at || \Illuminate\Support\Carbon::parse($stats->online_at)->lt(now()->subDays(2)))
+                    <small class="issue">За последние двое суток нет подтверждения от сайта.</small>
+                @endif
+            </dd>
+        </div>
+    @endif
     <div>
         <dt>Изменение данных</dt>
         <dd>{{ $stats?->changed_at ? $time($stats->changed_at) : ($stats?->baseline_at ? 'Изменений не было' : '—') }}
@@ -82,7 +92,11 @@
 @if ($run?->fallback_reason)
     <p class="hint source-note">
         {{ $run->fallback_reason }}
-        {{ $run->error ? 'Не удалось проверить и резервный источник' : 'Цены получены с резервной страницы' }}
+        @if ($run->snapshot_on)
+            Резервный снимок от {{ \Illuminate\Support\Carbon::parse($run->snapshot_on)->format('d.m.Y') }}.
+        @else
+            {{ $run->error ? 'Не удалось проверить и резервный источник' : 'Цены получены с резервной страницы' }}
+        @endif
         <a href="{{ $run->source_url }}" target="_blank" rel="noopener noreferrer">{{ parse_url($run->source_url, PHP_URL_HOST) }} ↗</a>
     </p>
 @endif
@@ -303,6 +317,7 @@
         <form action="{{ route('parsers.check', ['key' => $key]) }}" method="POST">
             @csrf
             <label for="boloto-buttons">Подписи кнопок по категориям в JSON</label>
+            <p class="hint">В поле verified_on укажите дату фактической проверки витрины в формате ГГГГ-ММ-ДД.</p>
             <p class="hint">Измените цены и остатки в списке. Сохраните все категории. Для отсутствующих товаров укажите «нет в наличии» вместо количества. Последнюю цену можно оставить. Персональные данные и ссылки на оплату не нужны.</p>
             <textarea id="boloto-buttons" name="buttons" rows="16" maxlength="262144" required spellcheck="false"
                       style="width:100%;font-family:monospace;padding:12px;background:transparent;color:inherit">{{ $parser->editableSnapshot() }}</textarea>

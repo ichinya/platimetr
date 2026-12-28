@@ -140,14 +140,17 @@ final class Pipl extends CardTerms implements HasPricingReference
         $box = self::one($document, '.mw640');
         $text = self::text($box);
         if (self::text(self::one($box, '.h2')) !== 'SG | USD'
-            || ! preg_match('/Поддерживается привязка к:\s*🍎?\s*Apple Pay\s*🤖?\s*Google Pay/u', $text)
-            || ! preg_match('/Карта не предназначена для использования в следующих странах: *([^.\d]+)\./u', $text, $countries)) {
+            || ! preg_match('/(?:Поддерживается привязка к:|Поддерживаемые кошельки)\s*🍎?\s*Apple Pay\.?\s*🤖?\s*Google Pay\b/u', $text)
+            || ! preg_match('/(?:Карта не предназначена для использования в следующих странах:|Где действуют ограничения на оплату)\s+([\p{L} ,\-]+)\./u', $text, $countries)) {
             throw new UnexpectedValueException('Проверьте регион, кошельки и ограничения универсальной Visa Пипл.');
         }
         $records['rules'] = [
             'wallets' => true,
-            'restricted_countries' => array_map('trim', explode(',', $countries[1])),
+            'restricted_countries' => preg_split('/,\s*| и /u', trim($countries[1]), flags: PREG_SPLIT_NO_EMPTY),
         ];
+        if (str_contains($text, 'При выпуске и последующих пополнениях минимальная сумма')) {
+            $records['rules']['minimum_cents'] = self::positiveAmount($text, '/При выпуске и последующих пополнениях минимальная сумма — ([\d.,]+) *\$/u');
+        }
 
         return new ParserResultData($records);
     }

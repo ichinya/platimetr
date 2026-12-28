@@ -13,13 +13,14 @@ use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\Parser;
 use App\Parsers\Support\ParserHistory;
 use App\Parsers\Support\ParserInput;
+use App\Parsers\Support\ParserResultData;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use JsonException;
 use Throwable;
 use UnexpectedValueException;
 
-/** @phpstan-type CheckResult array{status:string,records:array<string,array<string,mixed>>,error:?string,source_url:?string,reference_url:?string,fallback_reason:?string,sync?:array{message:string,error:bool}} */
+/** @phpstan-type CheckResult array{status:string,records:array<string,array<string,mixed>>,error:?string,source_url:?string,reference_url:?string,fallback_reason:?string,snapshot_on?:?string,sync?:array{message:string,error:bool}} */
 final class ParserRunner
 {
     public function __construct(
@@ -90,8 +91,9 @@ final class ParserRunner
             return $source + ['status' => 'failed', 'records' => [], 'error' => $error];
         }
 
-        $status = $this->history->save($parser, $context, $source, $records, $json, $mode);
-        $result = $source + ['status' => $status, 'records' => $records, 'error' => null];
+        $snapshotOn = $result instanceof ParserResultData ? $result->snapshotOn : null;
+        $status = $this->history->save($parser, $context, $source, $records, $json, $mode, $snapshotOn);
+        $result = $source + ['status' => $status, 'records' => $records, 'error' => null, 'snapshot_on' => $snapshotOn];
         if ($parser instanceof CatalogParser && ($source['source_url'] !== null || $parser instanceof LocalParser)
             && in_array($origin, ['admin', 'schedule'], true)) {
             $result['sync'] = $this->services->syncLatest($parser, $mode);

@@ -13,6 +13,7 @@ use App\Parsers\ParserRunner;
 use App\Parsers\Services\KimiPricing;
 use Database\Seeders\Examples\ExampleCatalogSeeder;
 use Database\Seeders\MerchantSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
@@ -47,6 +48,17 @@ class MerchantOfferLinksTest extends TestCase
         $plan->product->update(['is_published' => false]);
         $this->page('/shops/boloto/chatgpt-pro')->assertDontSee('/find/chatgpt');
         Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function test_disabling_the_group_hides_all_its_terms_and_links(): void
+    {
+        $plan = ProductPlan::query()->where('slug', 'pro-200')->firstOrFail();
+        DB::table('product_plans')->where('id', $plan->plan_id)->update(['is_published' => false]);
+
+        $this->page('/find/chatgpt/pro-200')->assertNotFound();
+        $this->page('/shops/boloto/chatgpt-pro')->assertOk()->assertViewHas('comparison', null);
+        Assert::true($plan->refresh()->is_published);
     }
 
     #[Test]

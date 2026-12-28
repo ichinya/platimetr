@@ -23,56 +23,76 @@ final class PriceHistory
             });
     }
 
-    public function plan(ProductPlan $term): void
+    /**
+     * @param  array<string,?int>  $prices
+     * @param  array<string,int>|null  $regional
+     */
+    public function plan(ProductPlan $term, array $prices, ?array $regional, ?string $previous): bool
     {
-        $prices = ['USD' => $term->price_cents] + ($term->regional_prices ?? []);
         $key = ['term_id' => $term->id, 'market' => '*'];
-
-        $obsolete = DB::table('plan_prices')->where($key)
-            ->where(static function (Builder $query) use ($prices, $term): void {
-                $query->whereNotIn('currency', array_keys($prices))->orWhere('channel', '!=', $term->channel);
-            });
-        $this->close($obsolete);
+        $changed = false;
+        if ($previous !== null && $previous !== $term->channel) {
+            $changed = $this->close(DB::table('plan_prices')->where($key)->where('channel', $previous));
+        }
+        if ($term->price_type !== 'fixed') {
+            $regional = [];
+        }
+        if ($regional !== null) {
+            $prices += $regional;
+            $changed = $this->close(DB::table('plan_prices')->where($key)->where('channel', $term->channel)
+                ->whereNotIn('currency', ['USD', ...array_keys($prices)])) || $changed;
+        }
 
         foreach ($prices as $currency => $amount) {
-            $this->record('plan_prices', $key + ['currency' => $currency, 'channel' => $term->channel], [
+            $changed = $this->record('plan_prices', $key + ['currency' => $currency, 'channel' => $term->channel], [
                 'amount_minor' => $amount, 'source_id' => $term->source_id,
-            ]);
+                'verified_on' => $term->verified_on?->toDateString(),
+            ]) || $changed;
         }
+
+        return $changed;
     }
 
-    public function close(Builder $prices): void
+    public function close(Builder $prices): bool
     {
         $prices->whereNull('closed_at');
         $latest = $prices->max($prices->from === 'plan_prices' ? 'checked_at' : 'observed_at');
         if ($latest !== null) {
-            $prices->update(['closed_at' => max(now()->toDateTimeString(), $latest)]);
+            return $prices->update(['closed_at' => max(now()->toDateTimeString(), $latest)]) > 0;
         }
+
+        return false;
     }
 
     /**
      * @param  array<string,int|string>  $key
      * @param  array<string,int|float|string|null>  $values
      */
-    public function record(string $table, array $key, array $values): void
+    public function record(string $table, array $key, array $values): bool
     {
         PriceValues::validate($table, $key, $values);
 
         $current = DB::table($table)->where($key)->whereNull('closed_at')->first();
         $now = max(now()->toDateTimeString(), $current->checked_at ?? '', $current->observed_at ?? '');
         $check = $table === 'plan_prices' ? ['checked_at' => $now] : [];
+        if ($table === 'plan_prices' && array_key_exists('verified_on', $values)) {
+            $check['verified_on'] = $values['verified_on'];
+            unset($values['verified_on']);
+        }
         if ($current !== null) {
             if (array_replace((array) $current, $values) === (array) $current) {
                 if ($check !== []) {
                     DB::table($table)->where('id', $current->id)->update($check);
                 }
 
-                return;
+                return array_key_exists('verified_on', $check) && $check['verified_on'] !== $current->verified_on;
             }
 
             DB::table($table)->where('id', $current->id)->update(['closed_at' => $now]);
         }
 
         DB::table($table)->insert($key + $values + $check + ['observed_at' => $now]);
+
+        return true;
     }
 }

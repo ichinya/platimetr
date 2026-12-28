@@ -26,7 +26,7 @@ if (featured) {
         const amount = (quote.cashTotalKop / 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
         return `<div class="example-row ${index === 0 ? 'example-row-first' : ''}">
             <span class="provider-mark ${esc(card.service)}" aria-hidden="true">${esc(card.provider[0])}</span>
-            <div><strong>Через ${esc(card.provider)}</strong><span>${esc(label)}</span></div>
+            <div><strong>Через ${esc(card.provider)}</strong><span>${esc(label)} ${esc(card.taxEstimateNote ?? '')}</span></div>
             <b>≈ ${amount} ₽</b>
         </div>`;
     }).join('') || '<p>Нет доступных карт для расчёта.</p>';

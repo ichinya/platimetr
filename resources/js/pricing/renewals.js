@@ -4,11 +4,7 @@
  * @typedef {'sbp'|'card'|'crypto'} Method
  * @typedef {{planId:number,months:number}} PlanPeriod
  */
-/** @param {number} kop */
-const rub = (kop) => new Intl.NumberFormat('ru-RU', {
-    minimumFractionDigits: kop % 100 ? 2 : 0,
-    maximumFractionDigits: 2,
-}).format(kop / 100) + ' ₽';
+import { rub } from './money.js';
 
 /** @param {number} value */
 const validMonths = (value) => Number.isSafeInteger(value) && value > 0;

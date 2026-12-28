@@ -12,7 +12,8 @@ final class OfferPublication
 {
     public function __construct(private readonly int $merchantId, private readonly Source $source, private readonly string $url) {}
 
-    public function save(?int $id, int $position, OfferData $item): int
+    /** @param array<string,int> $prices */
+    public function save(?int $id, int $position, OfferData $item, array $prices): int
     {
         $terms = $item->terms;
         $attributes = [
@@ -29,7 +30,7 @@ final class OfferPublication
             },
             'available' => $terms->quote !== null, 'is_published' => true,
             'source_id' => $this->source->id, 'checked_at' => now(),
-            'details' => json_encode($item->toArray(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'details' => json_encode(StoredOffer::details($item->toArray(), $prices), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
         ];
         if ($id === null) {
             return DB::table('merchant_offers')->insertGetId($attributes);

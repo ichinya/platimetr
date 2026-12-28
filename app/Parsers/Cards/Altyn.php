@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Cards;
 
+use App\Domains\Pricing\PriceValues;
 use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Contracts\HasSourceComparison;
@@ -442,7 +443,7 @@ final class Altyn implements HasPricingReference, HasSourceComparison
     {
         [$integer, $fraction] = array_pad(explode('.', str_replace([' ', ','], ['', '.'], $value)), 2, '');
 
-        return (int) $integer * 100 + (int) str_pad($fraction, 2, '0');
+        return PriceValues::hundredths($integer, $fraction);
     }
 
     private static function rubles(string $value, string $suffix = ''): int

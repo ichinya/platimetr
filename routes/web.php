@@ -6,6 +6,7 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckParserController;
 use App\Http\Controllers\CheckParserGroupController;
 use App\Http\Controllers\IntermediaryController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\SyncParserController;
 use App\Http\Controllers\UpdateCardPlanController;
 use App\Models\Product;
@@ -15,6 +16,7 @@ use MoonShine\Laravel\Http\Middleware\Authenticate;
 $router = app(Router::class);
 
 $router->get('/', [CatalogController::class, 'home'])->name('home');
+$router->get('/sitemap.xml', SitemapController::class)->name('sitemap');
 $router->get('/find', [CatalogController::class, 'find'])->name('find');
 $router->get('/find.json', [CatalogController::class, 'suggestions'])->name('catalog.suggestions');
 $router->view('/tools', 'tools')->name('tools');

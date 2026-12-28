@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Domains\Services;
 
-use Illuminate\Support\Str;
-
 final class Kimi
 {
     public const array LEGACY_NAMES = [
@@ -15,18 +13,20 @@ final class Kimi
         'Ultra' => 'VIVACE',
     ];
 
-    public static function forAccountOffer(string $title): ?string
+    /** @param array<string,string> $aliases */
+    public static function forAccountOffer(string $title, array $aliases = self::LEGACY_NAMES): ?string
     {
         $label = self::offerLabel($title);
 
-        return $label === null ? null : self::planName(explode(' ', $label, 2)[0]);
+        return $label === null ? null : self::planName(explode(' ', $label, 2)[0], $aliases);
     }
 
-    public static function forOffer(string $title): ?string
+    /** @param array<string,string> $aliases */
+    public static function forOffer(string $title, array $aliases): ?string
     {
         $label = self::offerLabel($title);
 
-        return $label === null ? null : self::planName($label);
+        return $label === null ? null : self::planName($label, $aliases);
     }
 
     private static function offerLabel(string $title): ?string
@@ -38,9 +38,11 @@ final class Kimi
         return strtoupper(preg_replace('~\s*/\s*~', '/', $match[1]));
     }
 
-    private static function planName(string $label): ?string
+    /** @param array<string,string> $aliases */
+    private static function planName(string $label, array $aliases): ?string
     {
-        foreach (self::LEGACY_NAMES as $current => $legacy) {
+        foreach ($aliases as $current => $legacy) {
+            $legacy = strtoupper($legacy);
             $name = strtoupper($current);
             if (in_array($label, [$name, $legacy, $legacy.'/'.$name, $name.'/'.$legacy], true)) {
                 return $current;
@@ -48,10 +50,5 @@ final class Kimi
         }
 
         return null;
-    }
-
-    public static function legacyName(string $name): ?string
-    {
-        return self::LEGACY_NAMES[Str::chopEnd($name, ' (год)')] ?? null;
     }
 }

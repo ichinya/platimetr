@@ -1,0 +1,62 @@
+{
+    "parser_key": "grok.pricing",
+    "verified_on": "2026-12-26",
+    "source_url": "https://docs.grok.com/x-subscription/pricing",
+    "reference_url": null,
+    "records": {
+        "grok.free.free": {
+            "slug": "free",
+            "amount_minor": 0,
+            "currency": "USD",
+            "period": null
+        },
+        "grok.plus.month": {
+            "slug": "plus",
+            "amount_minor": 800,
+            "currency": "USD",
+            "period": "P1M"
+        },
+        "grok.plus.year": {
+            "slug": "plus-1y",
+            "amount_minor": 8000,
+            "currency": "USD",
+            "period": "P1Y"
+        },
+        "grok.premium.month": {
+            "slug": "premium",
+            "amount_minor": 3000,
+            "currency": "USD",
+            "period": "P1M"
+        },
+        "grok.premium.year": {
+            "slug": "premium-1y",
+            "amount_minor": 30000,
+            "currency": "USD",
+            "period": "P1Y"
+        },
+        "grok.super.month": {
+            "slug": "super",
+            "amount_minor": 10000,
+            "currency": "USD",
+            "period": "P1M"
+        },
+        "grok.super.year": {
+            "slug": "super-1y",
+            "amount_minor": 100000,
+            "currency": "USD",
+            "period": "P1Y"
+        },
+        "grok.ultra.month": {
+            "slug": "ultra",
+            "amount_minor": 20000,
+            "currency": "USD",
+            "period": "P1M"
+        },
+        "grok.ultra.year": {
+            "slug": "ultra-1y",
+            "amount_minor": 200000,
+            "currency": "USD",
+            "period": "P1Y"
+        }
+    }
+}

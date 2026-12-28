@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Services;
 
+use App\Domains\Pricing\PriceValues;
 use UnexpectedValueException;
 
 final class CodexPrice
@@ -21,7 +22,7 @@ final class CodexPrice
                 '€' => 'EUR',
                 default => throw new UnexpectedValueException('Неоднозначная валюта Codex.'),
             },
-            'amount_minor' => (int) $parts[2] * 100 + (int) str_pad($parts[3] ?? '', 2, '0'),
+            'amount_minor' => PriceValues::hundredths($parts[2], $parts[3] ?? ''),
         ];
     }
 

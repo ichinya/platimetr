@@ -4,15 +4,17 @@ namespace App\Models;
 
 use App\Domains\Pricing\PriceHistory;
 use App\Domains\Pricing\PriceValues;
-use App\Domains\Services\Kimi;
 use App\Domains\Services\PlanSlug;
 use Database\Factories\ProductPlanFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use UnexpectedValueException;
@@ -20,6 +22,10 @@ use UnexpectedValueException;
 /**
  * @property-read Product $product
  * @property-read Source $source
+ * @property-read Collection<int,PlanPrice> $currentPrices
+ * @property int|null $price_cents
+ * @property-read string $price_type
+ * @property-read string|null $legacy_name
  * @property string|null $price_usd
  * @property array<string, int>|null $regional_prices
  */
@@ -33,27 +39,133 @@ class ProductPlan extends Model
 
     protected $attributes = ['channel' => 'manual'];
 
+    protected $with = ['currentPrices'];
+
+    /** @var array<string,?int> */
+    private array $pendingPrices = [];
+
+    /** @var array<string,int>|null */
+    private ?array $pendingRegionalPrices = null;
+
+    private bool $editingUsd = false;
+
+    private bool $restoreFeed = false;
+
+    public function usdPrice(): ?PlanPrice
+    {
+        return $this->currentPrices->firstWhere('currency', 'USD');
+    }
+
+    public function setUseFeedPriceAttribute(bool $value): void
+    {
+        $this->restoreFeed = $value;
+    }
+
+    /** @return HasMany<PlanPrice, $this> */
+    public function currentPrices(): HasMany
+    {
+        return $this->hasMany(PlanPrice::class, 'term_id')
+            ->whereIn('id', PriceHistory::currentPlanPrices()->where('market', '*')->select('price.id'))
+            ->orderBy('currency');
+    }
+
+    /**
+     * @return Builder<ProductPlan>
+     */
+    public static function published(Relation $plans): Builder
+    {
+        /** @var Builder<ProductPlan> $query */
+        $query = $plans->getQuery();
+
+        $legacy = DB::table('plan_aliases')->whereColumn('plan_aliases.plan_id', 'plan_terms.plan_id')
+            ->where('kind', 'legacy')->orderBy('alias_key')->limit(1)->select('alias');
+
+        return $query->join('product_plans as plan', 'plan.id', '=', 'plan_terms.plan_id')
+            ->where('plan_terms.is_published', true)->where('plan.is_published', true)
+            ->select('plan_terms.*')->selectSub($legacy, 'legacy_name')
+            ->orderBy('plan.sort_order')->orderBy('plan_terms.id');
+    }
+
     public function save(array $options = []): bool
     {
         return DB::transaction(function () use ($options): bool {
+            /** @var string|null $previous */
+            $previous = $this->exists ? $this->getRawOriginal('channel') : null;
+            $creating = ! $this->exists;
+            if ($creating) {
+                $this->pendingPrices += ['USD' => null];
+            }
+            $history = app(PriceHistory::class);
+            $changed = false;
+            if ($previous === 'feed' && ($this->editingUsd || $this->restoreFeed)) {
+                $changed = $this->saveManualPrice($history);
+            }
+            if (! $creating && ($this->pendingPrices !== [] || $this->pendingRegionalPrices !== null)) {
+                $changed = $this->writePrices($history, $previous);
+            }
             $this->prepareTerm();
+            if ($changed) {
+                $this->updated_at = now();
+            }
             if (! parent::save($options)) {
                 return false;
             }
 
-            app(PriceHistory::class)->plan($this);
+            if ($creating) {
+                $this->writePrices($history, null);
+            }
+            $this->editingUsd = false;
+            $this->restoreFeed = false;
 
             return true;
         });
     }
 
+    private function writePrices(PriceHistory $history, ?string $previous): bool
+    {
+        $changed = $history->plan($this, $this->pendingPrices, $this->pendingRegionalPrices, $previous);
+        $this->pendingPrices = [];
+        $this->pendingRegionalPrices = null;
+        $this->unsetRelation('currentPrices');
+
+        return $changed;
+    }
+
+    /** The editor submits the displayed USD amount. The parser owns the term's source and verification date. */
+    private function saveManualPrice(PriceHistory $history): bool
+    {
+        $price = $this->usdPrice();
+        $key = ['term_id' => $this->id, 'market' => '*', 'channel' => 'manual'];
+        $values = [
+            'amount_minor' => $this->price_cents,
+            'source_id' => (int) $this->source_id,
+            'verified_on' => $this->verified_on?->toDateString(),
+        ];
+        $metadataEdited = $this->isDirty(['source_id', 'verified_on']);
+        $this->source_id = (int) $this->getRawOriginal('source_id');
+        /** @var string|null $verified */
+        $verified = $this->getRawOriginal('verified_on');
+        $this->verified_on = $verified;
+        $this->unsetRelation('source');
+        $this->pendingPrices = [];
+        $this->unsetRelation('currentPrices');
+        if ($this->restoreFeed) {
+            return $history->close(DB::table('plan_prices')->where($key));
+        }
+        if ($price !== null && $price->amount_minor === $values['amount_minor']
+            && (! $metadataEdited || ($price->source_id === $values['source_id'] && $price->verified_on?->toDateString() === $values['verified_on']))) {
+            return false;
+        }
+
+        if ($values['amount_minor'] === null || $values['amount_minor'] === 0) {
+            $history->close(DB::table('plan_prices')->where($key)->where('currency', '!=', 'USD'));
+        }
+
+        return $history->record('plan_prices', $key + ['currency' => 'USD'], $values);
+    }
+
     private function prepareTerm(): void
     {
-        $this->price_type = match ($this->price_cents) {
-            null => 'topup',
-            0 => 'free',
-            default => 'fixed',
-        };
         $duration = PlanSlug::durationSlug(mb_strtolower(trim($this->period)));
         $this->months = match (true) {
             $this->price_type !== 'fixed' => 0,
@@ -99,17 +211,64 @@ class ProductPlan extends Model
         return implode('', PlanSlug::slugParts($name, $period));
     }
 
-    public function legacyName(string $service): ?string
+    public function billingMonths(): int
     {
-        return $service === 'kimi' ? Kimi::legacyName($this->name) : null;
+        if ($this->months !== 1) {
+            return $this->months;
+        }
+
+        $period = mb_strtolower(trim($this->period));
+
+        return $period !== 'бессрочно' && PlanSlug::durationSlug($period) === '' ? 1 : 0;
+    }
+
+    public function getPriceCentsAttribute(): ?int
+    {
+        return array_key_exists('USD', $this->pendingPrices)
+            ? $this->pendingPrices['USD'] : $this->usdPrice()?->amount_minor;
+    }
+
+    public function setPriceCentsAttribute(?int $cents): void
+    {
+        $this->pendingPrices['USD'] = $cents;
+    }
+
+    public function getPriceTypeAttribute(): string
+    {
+        if (! array_key_exists('USD', $this->pendingPrices)) {
+            return $this->usdPrice()->price_type ?? 'topup';
+        }
+
+        return match ($this->pendingPrices['USD']) {
+            null => 'topup',
+            0 => 'free',
+            default => 'fixed',
+        };
+    }
+
+    /** @return array<string,int>|null */
+    public function getRegionalPricesAttribute(): ?array
+    {
+        if ($this->price_type !== 'fixed') {
+            return null;
+        }
+        /** @var array<string,int> $prices */
+        $prices = $this->pendingRegionalPrices ?? $this->currentPrices->where('channel', $this->usdPrice()?->channel)
+            ->where('currency', '!=', 'USD')->pluck('amount_minor', 'currency')->all();
+
+        return $prices ?: null;
+    }
+
+    /** @param array<string,int>|null $prices */
+    public function setRegionalPricesAttribute(?array $prices): void
+    {
+        $this->pendingRegionalPrices = $prices ?? [];
     }
 
     protected function casts(): array
     {
         return [
             'is_published' => 'boolean',
-            'price_cents' => 'integer',
-            'regional_prices' => 'array',
             'verified_on' => 'date',
         ];
     }
@@ -128,7 +287,7 @@ class ProductPlan extends Model
 
     protected function syncMode(): Attribute
     {
-        return Attribute::make(get: fn (): string => $this->channel === 'feed' ? 'Парсер' : 'Вручную');
+        return Attribute::make(get: fn (): string => ($this->usdPrice()->channel ?? $this->channel) === 'feed' ? 'Парсер' : 'Вручную');
     }
 
     protected function priceUsd(): Attribute
@@ -137,7 +296,12 @@ class ProductPlan extends Model
             get: fn (): ?string => $this->price_cents === null
                 ? null
                 : sprintf('%d.%02d', intdiv($this->price_cents, 100), $this->price_cents % 100),
-            set: static fn (?string $value): array => ['price_cents' => PriceValues::usdCents($value)]
+            set: function (?string $value): array {
+                $this->price_cents = PriceValues::usdCents($value);
+                $this->editingUsd = true;
+
+                return [];
+            }
         );
     }
 }

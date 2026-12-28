@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Support;
 
+use App\Domains\Pricing\PriceValues;
 use App\Parsers\Contracts\Parser;
 use Dom\Element;
 use Dom\HTMLDocument;
@@ -53,7 +54,7 @@ abstract class CardTerms implements Parser
             throw new UnexpectedValueException('Не удалось однозначно определить сумму или ставку '.static::KEY.'.');
         }
 
-        return (int) str_replace(' ', '', $parts[1]) * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+        return PriceValues::hundredths(str_replace(' ', '', $parts[1]), $parts[2] ?? '');
     }
 
     protected static function positiveAmount(string $text, string $pattern): int

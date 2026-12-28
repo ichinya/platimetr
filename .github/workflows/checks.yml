@@ -1,0 +1,54 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_URL: http://127.0.0.1:8080
+      COMPOSER_PROCESS_TIMEOUT: 900
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, intl, mbstring, pdo_mysql, simplexml, zip
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install and check dependencies
+        run: |
+          cp .env.example .env
+          composer validate --no-check-publish
+          composer install --prefer-dist --no-interaction --no-progress
+          composer audit --locked
+          php artisan key:generate --no-interaction
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+      - name: Build and verify
+        run: |
+          npm run build
+          composer check
+          composer setup-database
+          composer test -- --no-progress
+      - name: Browser regression tests
+        run: |
+          php artisan db:seed --class='Database\Seeders\Examples\ExampleCatalogSeeder' --no-interaction
+          php artisan db:seed --class='Database\Seeders\CardSeeder' --no-interaction
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts playwright-core@1.65.2
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install --with-deps chromium
+          php -S 127.0.0.1:8080 -t public > "$RUNNER_TEMP/server.log" 2>&1 &
+          trap 'kill "$!"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$APP_URL/" -o /dev/null
+          node --test tests/Browser/payments.cjs

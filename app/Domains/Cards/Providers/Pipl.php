@@ -23,7 +23,7 @@ use UnexpectedValueException;
  *     issue: array{rub_kop:int,usd_cents:int,usdt_hundredths:int,months:int,verification_required?:bool},
  *     fees: array{maintenance_cents:int,purchase_from_cents:int,decline_from_cents:int,topup_from_bps:int},
  *     limits: array{operation_cents:int,day_cents:int,lifetime_cents:int,first_deposit_cents:int,usdt_minimum_cents:int},
- *     rules: array{wallets:bool,restricted_countries:list<string>}
+ *     rules: array{wallets:bool,restricted_countries:list<string>,minimum_cents?:int}
  * }
  */
 final class Pipl extends CardProvider
@@ -86,7 +86,13 @@ final class Pipl extends CardProvider
                 purchaseFeeUsd: $fees['purchase_from_cents'] / 100,
                 monthlyUsd: $fees['maintenance_cents'] / 100,
             ),
-            funding: new CardFundingData(topupPercent: 0, transferPercent: 0, rate: 97.6, rateDate: '2026-11'),
+            funding: new CardFundingData(
+                topupPercent: 0,
+                transferPercent: 0,
+                rate: 97.6,
+                rateDate: '2026-11',
+                minTransferUsd: isset($terms['rules']['minimum_cents']) ? $terms['rules']['minimum_cents'] / 100 : null,
+            ),
             options: new CardOptionsData(
                 color: '#7852df',
                 source: new CardSourceData(
@@ -107,7 +113,7 @@ final class Pipl extends CardProvider
         $writer->limit($plan->id, $plan->source_id, $checked, 'topup_usdt', 'operation', 'USD', $limits['usdt_minimum_cents'], null);
         $writer->limit($plan->id, $plan->source_id, $checked, 'first_deposit', 'operation', 'USD', $limits['first_deposit_cents'], null);
         DB::table('card_plans')->where('id', $plan->id)->update([
-            'rules' => json_encode($terms['rules'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'rules' => json_encode(['restricted_countries' => $terms['rules']['restricted_countries']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             'details' => json_encode([
                 'lifetime_cents' => $limits['lifetime_cents'],
                 'usd_cents' => $terms['issue']['usd_cents'],
@@ -192,9 +198,40 @@ final class Pipl extends CardProvider
             'Комиссия за пополнение' => 'от '.$this->charge($plan->fees['topup.published_minimum']).' в зависимости от способа. Учтена в курсе',
             'За весь срок действия' => 'до '.$this->number($details['lifetime_cents'] / 100).' $',
             'Страны с ограничениями' => implode(', ', $rules['restricted_countries']),
-        ] + $page['details'];
+        ] + $this->depositDetails($plan) + $page['details'];
 
         return $page;
+    }
+
+    /**
+     * @param  Plan  $plan
+     * @return array<string,string>
+     */
+    private function depositDetails(object $plan): array
+    {
+        $details = [];
+        $minimum = $plan->limits['transfer.operation']->minimum_minor ?? null;
+        if ($minimum !== null) {
+            $details['Повторное пополнение по справке Visa'] = 'от '.$this->number($minimum / 100).' $';
+        }
+        $warning = $this->minimumWarning($plan);
+        if ($warning !== null) {
+            $details['Разные минимумы'] = $warning;
+        }
+
+        return $details;
+    }
+
+    /** @param Plan $plan */
+    private function minimumWarning(object $plan): ?string
+    {
+        $minimum = $plan->limits['first_deposit.operation']->minimum_minor ?? null;
+        $reference = $plan->limits['transfer.operation']->minimum_minor ?? null;
+        if ($minimum === null || $reference === null || $reference === $minimum) {
+            return null;
+        }
+
+        return 'В справке указано '.$this->number($reference / 100).' $, в форме выпуска — '.$this->number($minimum / 100).' $. Первое пополнение считаем по форме выпуска.';
     }
 
     /** @param Plan $plan */
@@ -216,7 +253,12 @@ final class Pipl extends CardProvider
             $data['topupFromPercent'] = $plan->fees['topup.published_minimum']->percent();
         }
 
-        return ['purchaseFrom' => true] + $data;
+        $warning = $this->minimumWarning($plan);
+        if ($warning !== null) {
+            $data['notes'][] = $warning;
+        }
+
+        return ['purchaseFrom' => true, 'availableForCalculator' => $plan->options->source->termsCheckedOn !== null] + $data;
     }
 
     /** @param Plan $plan */

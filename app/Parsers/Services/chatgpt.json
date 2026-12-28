@@ -1,0 +1,78 @@
+{
+    "parser_key": "codex.pricing",
+    "verified_on": "2026-12-26",
+    "source_url": "https://chatgpt.com/ru-RU/codex/pricing/",
+    "reference_url": "https://learn.chatgpt.com/docs/pricing.md",
+    "records": {
+        "chatgpt.free.free": {
+            "slug": "free",
+            "amount_minor": 0,
+            "currency": "USD",
+            "period": null,
+            "source_key": "chatgpt.free",
+            "tax_behavior": "not_applicable",
+            "page_price": {
+                "currency": "EUR",
+                "amount_minor": 0,
+                "is_minimum": false
+            }
+        },
+        "chatgpt.go.month": {
+            "slug": "go",
+            "amount_minor": 800,
+            "currency": "USD",
+            "period": "P1M",
+            "source_key": "chatgpt.go",
+            "tax_behavior": "unknown",
+            "page_price": {
+                "currency": "EUR",
+                "amount_minor": 800,
+                "is_minimum": false
+            }
+        },
+        "chatgpt.plus.month": {
+            "slug": "plus",
+            "amount_minor": 2000,
+            "currency": "USD",
+            "period": "P1M",
+            "source_key": "chatgpt.plus",
+            "tax_behavior": "unknown",
+            "page_price": {
+                "currency": "EUR",
+                "amount_minor": 2300,
+                "is_minimum": false
+            }
+        },
+        "chatgpt.pro_100.month": {
+            "slug": "pro-100",
+            "amount_minor": 10000,
+            "currency": "USD",
+            "period": "P1M",
+            "source_key": "pro_100",
+            "tax_behavior": "unknown",
+            "page_price": {
+                "currency": "EUR",
+                "amount_minor": 10300,
+                "is_minimum": true
+            }
+        },
+        "chatgpt.pro_200.month": {
+            "slug": "pro-200",
+            "amount_minor": 20000,
+            "currency": "USD",
+            "period": "P1M",
+            "source_key": "pro_200",
+            "tax_behavior": "unknown",
+            "page_price": null
+        },
+        "chatgpt.pro_500.month": {
+            "slug": "pro-500",
+            "amount_minor": 50000,
+            "currency": "USD",
+            "period": "P1M",
+            "source_key": "pro_500",
+            "tax_behavior": "unknown",
+            "page_price": null
+        }
+    }
+}

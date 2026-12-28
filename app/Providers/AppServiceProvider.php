@@ -26,6 +26,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // The package provider also schedules a static sitemap that would shadow our live route.
+        $this->loadViewsFrom(base_path('vendor/ichinya/laravel-sitemap/src/resources/views'), 'ichi-sitemap');
+
         View::composer('tools', static function (Template $view): void {
             $view->with('offerTypes', array_map(static fn (OfferType $type): array => [
                 'id' => $type->value, 'label' => $type->label(), 'description' => $type->description(),
@@ -33,7 +36,7 @@ class AppServiceProvider extends ServiceProvider
             $view->with('merchants', app(MerchantCatalog::class)->all());
         });
 
-        View::composer(['home', 'find', 'tools'], static function (Template $view): void {
+        View::composer(['home', 'tools'], static function (Template $view): void {
             $view->with('taxRegions', TaxRegions::all());
         });
 

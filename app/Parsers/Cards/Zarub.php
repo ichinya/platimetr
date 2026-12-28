@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Cards;
 
+use App\Domains\Pricing\PriceValues;
 use App\Domains\SnapshotData;
 use App\Parsers\Contracts\HasPricingReference;
 use App\Parsers\Contracts\HasSourceComparison;
@@ -381,7 +382,7 @@ final class Zarub implements HasPricingReference, HasSourceComparison
             throw new UnexpectedValueException('Не удалось однозначно определить сумму или комиссию Zarub.');
         }
 
-        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+        return PriceValues::hundredths($parts[1], $parts[2] ?? '');
     }
 
     private static function usdRate(HTMLDocument $document): int

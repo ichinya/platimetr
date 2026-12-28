@@ -154,7 +154,7 @@ final class Zarub extends CardProvider
     /** @param Plan $plan */
     protected function calculatorPlan(object $plan): array
     {
-        return ['estimatedTaxRegion' => 'SG'] + parent::calculatorPlan($plan);
+        return ['estimatedTaxRegion' => 'SG', 'taxEstimateNote' => 'Регион определён по одной оплате. Сверьте налог со счётом.'] + parent::calculatorPlan($plan);
     }
 
     protected function verificationLabel(?bool $required): ?string

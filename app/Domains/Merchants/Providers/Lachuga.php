@@ -8,6 +8,7 @@ use App\Domains\Merchants\Data\OfferData;
 use App\Domains\Merchants\LachugaOffers;
 use App\Domains\Merchants\MerchantProvider;
 use App\Parsers\Merchants\LachugaStore;
+use App\Parsers\Support\ParserHistory;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -29,12 +30,9 @@ final class Lachuga extends MerchantProvider
         return 'Лачуги';
     }
 
-    public function metadata(): array
+    public function paymentMethods(): array
     {
-        return ['fees' => [
-            'sbp' => LachugaOffers::CASHERA_MARKUP_PERCENT,
-            'card' => LachugaOffers::CASHERA_MARKUP_PERCENT,
-        ]];
+        return LachugaOffers::METHODS;
     }
 
     public function prices(OfferData $item): array
@@ -49,14 +47,12 @@ final class Lachuga extends MerchantProvider
     public function snapshot(): array
     {
         $runs = DB::table('parser_runs')->where('parser_key', LachugaStore::KEY)
-            ->where('source_url', LachugaStore::SOURCE)
-            ->whereIn('status', ['baseline', 'changed', 'unchanged'])->latest('id');
-        /** @var object{id:int,checked_at:string,snapshot:?string}|null $run */
-        $run = (clone $runs)->first(['id', 'checked_at', 'snapshot']);
+            ->where('source_url', LachugaStore::SOURCE);
+        $run = ParserHistory::latestSuccessful($runs);
         if ($run === null) {
             return ['date' => null, 'items' => [], 'source' => LachugaStore::SOURCE];
         }
-        $snapshot = $run->snapshot ?? $runs->where('id', '<', $run->id)->whereNotNull('snapshot')->value('snapshot');
+        $snapshot = $run->snapshot;
         /** @var array<string,Variant> $records */
         $records = is_string($snapshot) ? json_decode($snapshot, true, flags: JSON_THROW_ON_ERROR) : [];
         $items = array_map(LachugaOffers::offer(...), array_values($records));

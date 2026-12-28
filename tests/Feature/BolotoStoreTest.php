@@ -86,6 +86,21 @@ class BolotoStoreTest extends TestCase
     }
 
     #[Test]
+    public function test_only_changing_the_verification_date_updates_the_store_without_touching_prices(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $parser = new BolotoStore;
+        $buttons = $parser->editableSnapshot();
+        $this->post(self::CHECK, ['buttons' => $buttons])->assertRedirect();
+        $buttons = $parser->editableSnapshot();
+        Assert::same($parser->catalog()['date'], '21.12.2026');
+        $this->post(self::CHECK, ['buttons' => str_replace('2026-12-21', '2026-12-23', $buttons)])->assertRedirect();
+        Assert::same($parser->catalog()['date'], '23.12.2026');
+        Assert::same($this->page('/tools')->merchants()['boloto']['date'], '23.12.2026');
+        Assert::same($parser->editableSnapshot(), str_replace('2026-12-21', '2026-12-23', $buttons));
+    }
+
+    #[Test]
     public function test_only_complete_admin_snapshots_can_replace_the_store_and_no_remote_call_is_made(): void
     {
         $this->post(self::CHECK)->assertRedirect(route('moonshine.login'));

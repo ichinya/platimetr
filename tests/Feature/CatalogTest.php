@@ -25,6 +25,7 @@ class CatalogTest extends TestCase
             ProductPlan::factory()->for($product)->create(['period' => 'месяц', 'price_cents' => $price]);
         }
         ProductPlan::factory()->for($product)->create(['period' => 'год', 'price_cents' => 999]);
+        ProductPlan::factory()->for($product)->create(['period' => 'неделя', 'price_cents' => 399]);
         ProductPlan::factory()->for($product)->create(['period' => 'месяц', 'price_cents' => 499, 'is_published' => false]);
 
         $this->withoutVite()->page('/')->assertOk()->assertSeeTextInOrder(['Music', 'от $10,99', '/ мес.']);
@@ -120,12 +121,13 @@ class CatalogTest extends TestCase
         $suno = Product::query()->where('slug', 'suno')->firstOrFail();
         Assert::same($chatgpt->plans()->where('name', 'Pro 200')->firstOrFail()->price_cents, 20_000);
         Assert::same($suno->plans()->where('name', 'Platinum')->firstOrFail()->price_cents, 12_000);
-        $chatgpt->plans()->where('name', 'Plus')->update(['is_published' => false, 'price_cents' => 1900]);
+        $chatgpt->plans()->where('name', 'Plus')->sole()->update(['is_published' => false, 'price_cents' => 1900]);
         $this->seed(PaymentExampleSeeder::class);
 
         Assert::same($chatgpt->plans()->count(), 5);
         Assert::same($suno->plans()->count(), 3);
-        $this->assertDatabaseHas('plan_terms', ['name' => 'Plus', 'price_cents' => 1900, 'is_published' => false]);
+        $this->assertDatabaseHas('plan_terms', ['name' => 'Plus', 'is_published' => false]);
+        Assert::same($chatgpt->plans()->where('name', 'Plus')->sole()->price_cents, 1900);
         $this->withoutVite()->page('/find')->assertSee('Pro 200')->assertSee('Platinum')->assertDontSee('Plus');
     }
 }

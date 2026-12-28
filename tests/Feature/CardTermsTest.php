@@ -69,6 +69,8 @@ class CardTermsTest extends ParserTestCase
         $plans = collect($this->page('/find')->assertOk()->cardPlans())->keyBy('id');
         Assert::same($plans['kartli-basic']['walletSupport'], false);
         Assert::same($plans['kartli-basic']['fundingWarningRub'], 9000);
+        Assert::same($plans['kartli-basic']['dailyFundingRub'], 110_000);
+        Assert::same($plans['kartli-basic']['monthlyFundingRub'], 620_000);
         Assert::same($plans['kartli-travel']['purchaseFeeUsd'], 0.2);
         Assert::same($plans['kartli-travel']['conversionBps'], 120);
         Assert::same($plans['kartli-premium']['monthlyLimitUsd'], 200_000.0);
@@ -114,6 +116,27 @@ class CardTermsTest extends ParserTestCase
             ->assertSee('id="kartli-basic"', false)->assertDontSee('id="kartli-travel"', false)->assertDontSee('id="kartli-premium"', false);
         $this->page('/cards/kartli?verification=with')->assertOk()
             ->assertSee('id="kartli-premium"', false)->assertDontSee('id="kartli-travel"', false)->assertDontSee('id="kartli-basic"', false);
+    }
+
+    #[Test]
+    public function test_pipl_distinguishes_the_order_form_from_the_lower_minimum_in_the_new_help_page(): void
+    {
+        $this->withoutVite();
+        Http::fake([
+            Pipl::SOURCE => Http::response($this->fixture('pipl-cards.html')),
+            Pipl::REFERENCE => Http::response('<div class="mw640"><div class="h2">SG | USD</div>
+                <p>Поддерживаемые кошельки 🍎 Apple Pay. 🤖 Google Pay. 💬 WeChat Pay.</p>
+                <p>При выпуске и последующих пополнениях минимальная сумма — 10 $.</p>
+                <p>Где действуют ограничения на оплату Куба, Иран и Южный Судан.</p></div>'),
+        ]);
+        $result = app(ParserRunner::class)->check(app(Pipl::class), 'schedule');
+        Assert::same($result['status'], 'baseline');
+        $this->page('/cards/pipl')->assertOk()->assertSeeText('Куба, Иран, Южный Судан')
+            ->assertSeeText('В справке указано 10 $, в форме выпуска — 25 $');
+        $plan = collect($this->page('/tools')->cardPlans())->sole('id', 'pipl');
+        Assert::same($plan['firstDepositUsd'], 25);
+        Assert::same($plan['minTransferUsd'], 10.0);
+        Assert::true($plan['availableForCalculator']);
     }
 
     #[Test]

@@ -39,6 +39,11 @@ final class PriceValues
             throw new \InvalidArgumentException('Укажите цену в долларах с точностью до цента.');
         }
 
-        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+        return self::hundredths($parts[1], $parts[2] ?? '');
+    }
+
+    public static function hundredths(string $whole, string $fraction = ''): int
+    {
+        return (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
     }
 }

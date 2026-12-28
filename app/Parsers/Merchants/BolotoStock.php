@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Parsers\Merchants;
 
+use App\Domains\Pricing\PriceValues;
 use UnexpectedValueException;
 
 final class BolotoStock
@@ -31,7 +32,7 @@ final class BolotoStock
             throw new UnexpectedValueException("Проверьте цену и остаток в категории {$category}.");
         }
 
-        $priceKop = (int) str_replace(' ', '', $price[1]) * 100 + (int) str_pad($price[2] ?? '', 2, '0');
+        $priceKop = PriceValues::hundredths(str_replace(' ', '', $price[1]), $price[2] ?? '');
         $stock = (int) ($quantity[1] ?? 0);
         if ($priceKop <= 0) {
             throw new UnexpectedValueException("Нулевая цена в категории {$category}.");

@@ -158,7 +158,7 @@ final class Altyn extends CardProvider
     {
         foreach (self::LIMITS as $field => $period) {
             if (! array_key_exists($field, $limits)) {
-                DB::table('card_limits')->where(['card_plan_id' => $plan->id, 'operation' => 'purchase', 'period' => $period, 'currency' => 'USD', 'method' => '*'])->delete();
+                $writer->removeLimit($plan->id, 'purchase', $period, 'USD');
 
                 continue;
             }
@@ -295,6 +295,7 @@ final class Altyn extends CardProvider
         $card = $this->calculatorPlan($this->plans[0]);
         unset($card['promoIssueRub'], $card['promoCode']);
         $card['availableForCalculator'] = $snapshot !== null;
+        // Личный опыт оплаты Suno через Алтын. После запуска отзывов брать такие наблюдения из них.
         $card['taxExemptions'] = ['suno' => 'Suno через Алтын — без налога'];
         $card['transferPercent'] = 0;
         $card['directToCard'] = true;

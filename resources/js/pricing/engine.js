@@ -1,4 +1,7 @@
-import { taxExemptionForCard, taxRegionForCard } from './taxes.js';
+import { ceilDiv, cents, decimal, dedupe, halfUp, integerCount, max, moneyString, num, pct, priceKop, roundStep, splitCents, usdString } from './money.js';
+import { cardInvoice, invoiceCents, invoiceSteps } from './invoice.js';
+export { billingInvoice, invoiceCents, localMoney } from './invoice.js';
+export { splitCents } from './money.js';
 
 /**
  * @typedef {import('../cards/providers.js').CardPlan} CardPlan
@@ -6,7 +9,6 @@ import { taxExemptionForCard, taxRegionForCard } from './taxes.js';
  * @typedef {{effective_on: string, rub_ten_thousandths: number, nominal: number}} ExchangeRate
  * @typedef {Record<string, ExchangeRate>} Rates
  * @typedef {number|string} Amount
- * @typedef {{n: bigint, d: bigint}} Ratio
  * @typedef {{amount?:Amount, taxMode?:string, taxPercent?:Amount, currency?:string,
  *   region?:TaxRegion|null, rates?:Rates, regionalPrices?:Record<string,number>|null}} Invoice
  * @typedef {Invoice & {productSlug?:string, method?:string, rateOverride?:Amount|null,
@@ -16,185 +18,10 @@ import { taxExemptionForCard, taxRegionForCard } from './taxes.js';
  * @typedef {PaymentOptions & {startDate?:string, months?:number, lifeMonthsOverride?:Amount|null,
  *   renewalAssumption?:boolean, subscriptions?:Array<Invoice & {name?:string, count?:number, period?:string}>}} Horizon
  */
-export const DATA_VERSION = 'scenario-2026-12-18-v3';
+export const DATA_VERSION = 'scenario-2026-12-26-v4';
 
-/** @type {(a:bigint, b:bigint) => bigint} */
-const max = (a, b) => (a > b ? a : b);
-/** @type {(a:bigint, b:bigint) => bigint} */
-const ceilDiv = (a, b) => {
-    if (b <= 0n || a < 0n) throw new Error('Некорректная дробь');
-    return (a + b - 1n) / b;
-};
-/** @type {(a:bigint, b:bigint) => bigint} */
-const halfUp = (a, b) => (a < 0n ? -halfUp(-a, b) : (2n * a + b) / (2n * b));
-/** @type {(amount:bigint, step:bigint) => bigint} */
-const roundStep = (amount, step) => ceilDiv(amount, step) * step;
-/** @param {bigint} n */
-const num = (n) => {
-    const v = Number(n);
-    if (!Number.isSafeInteger(v)) throw new Error('Сумма слишком велика для этого прототипа');
-    return v;
-};
-
-/** @param {unknown} value */
-function decimal(value, name = 'Сумма') {
-    const s = String(value ?? 0)
-        .trim()
-        .replace(/\s/g, '')
-        .replace(',', '.');
-    if (!/^\d+(?:\.\d{0,10})?$/.test(s)) throw new Error(`${name}: введите неотрицательное число`);
-    const [whole, fractional = ''] = s.split('.');
-    return { n: BigInt(whole + fractional), d: 10n ** BigInt(fractional.length) };
-}
-/** @param {Amount} value @param {string} [name] */
-function cents(value, name) {
-    const v = decimal(value, name);
-    return halfUp(v.n * 100n, v.d);
-}
-/** @param {Amount} value */
-function pct(value, name = 'Процент') {
-    const v = decimal(value, name);
-    return { n: v.n, d: v.d * 100n };
-}
-/** @param {bigint} usdCents @param {Ratio} rate */
-function priceKop(usdCents, rate, rounding = 'ceil') {
-    const n = usdCents * rate.n;
-    return rounding === 'half' ? halfUp(n, rate.d) : ceilDiv(n, rate.d);
-}
-/** @param {unknown} value */
-function integerCount(value, name = 'Число платежей', allowZero = true) {
-    const n = Number(value);
-    if (!Number.isInteger(n) || n < (allowZero ? 0 : 1) || n > 100000)
-        throw new Error(`${name}: укажите целое число от ${allowZero ? 0 : 1} до 100 000`);
-    return n;
-}
-/** @param {number} v */
-const moneyString = (v, sign = '$') =>
-    sign === '$'
-        ? `$${(v / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-        : `${(v / 100).toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₽`;
-/** @param {number} value */
-const usdString = (value) => `${value / 100}`;
-/** @param {string[]} arr */
-const dedupe = (arr) => [...new Set(arr.filter(Boolean))];
-
-/** Return the merchant invoice in cents for the specified tax rule. */
-/** @param {Amount} amount @param {string} [taxMode] @param {Amount} [taxPercent] */
-export function invoiceCents(amount, taxMode = 'included', taxPercent) {
-    const base = cents(amount, 'Сумма счёта');
-    if (taxMode === 'included') return num(base);
-    if (!['add', 'fixed'].includes(taxMode)) throw new Error('Выберите режим расчёта налога.');
-    const input = String(taxPercent ?? '').trim();
-    if (taxMode === 'fixed') {
-        if (!/^\d+(?:[.,]\d{1,2})?$/.test(input))
-            throw new Error('Введите сумму налога в USD с точностью до цента.');
-        return num(base + cents(input, 'Налог'));
-    }
-    if (!/^\d+(?:[.,]\d{1,4})?$/.test(input))
-        throw new Error('Укажите ставку налога или выберите итог из счёта.');
-    const tax = pct(input, 'Налог');
-    if (tax.n > tax.d) throw new Error('Ставка налога должна быть от 0 до 100%.');
-    return num(base + halfUp(base * tax.n, tax.d));
-}
-
-/** @param {number} amount @param {ExchangeRate} from @param {ExchangeRate} to */
-function convertCents(amount, from, to) {
-    if (!from || !to || from.effective_on !== to.effective_on)
-        throw new Error('Нет курсов на одну дату. Укажите итог в USD.');
-    const numerator = BigInt(from.rub_ten_thousandths) * BigInt(to.nominal);
-    const denominator = BigInt(to.rub_ten_thousandths) * BigInt(from.nominal);
-    if (numerator <= 0n || denominator <= 0n) throw new Error('Курс должен быть больше нуля.');
-    return num(halfUp(BigInt(amount) * numerator, denominator));
-}
-
-/** @param {number} cents @param {string} currency */
-export function localMoney(cents, currency) {
-    return `${(cents / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2 })} ${currency}`;
-}
-
-/** Amounts entered as a final invoice take precedence over catalogue prices and tax rules. */
-/** @param {Invoice} options */
-export function billingInvoice({
-    amount = 0, taxMode = 'included', taxPercent, region = null,
-    currency = 'USD', rates = {}, regionalPrices = null,
-}) {
-    const estimate = taxMode === 'estimate';
-    const mode = estimate ? (region ? 'add' : 'included') : taxMode;
-    const rate = region?.rate ?? taxPercent;
-    const local = mode === 'add' ? region?.currency ?? 'USD' : 'USD';
-    const hasRate = local !== 'USD' && rates[local] && rates.USD;
-    const price = hasRate ? regionalPrices?.[local] : null;
-    const billed = mode === 'included' && !estimate ? currency : price ? local : 'USD';
-    const base = price ?? invoiceCents(amount);
-    const gross = invoiceCents(base / 100, mode, rate);
-    const total = billed === 'USD' ? gross : convertCents(gross, rates[billed], rates.USD);
-    if (gross > 0 && total === 0) throw new Error('После пересчёта сумма меньше одного цента.');
-
-    // For a USD-only price the local equivalent is indicative. Do not round-trip it or charge an FX fee.
-    let conversion = null;
-    if (billed !== 'USD') {
-        conversion = { currency: billed, base, gross, kind: price ? 'catalog' : 'invoice' };
-    } else if (hasRate) {
-        conversion = {
-            currency: local, kind: 'estimate',
-            base: convertCents(base, rates.USD, rates[local]),
-            gross: convertCents(gross, rates.USD, rates[local]),
-        };
-    }
-
-    const tax = billed === 'USD' ? gross - base : total - convertCents(base, rates[billed], rates.USD);
-    const estimatedTax = estimate ? { region, cents: region ? tax : null } : null;
-    let detail = 'Итог счёта, налог уже учтён';
-    if (estimate && !region) detail = 'Ставка неизвестна. Сумма до налога.';
-    else if (mode === 'fixed') detail = 'Включая налог ' + moneyString(tax);
-    else if (mode === 'add') {
-        const label = region ? region.name + ' · ' : '';
-        const taxAmount = price ? localMoney(gross - base, billed) : moneyString(tax);
-        detail = `${label}налог ${String(rate).replace('.', ',')}% ≈ ${taxAmount}`;
-    }
-    return { total, base, gross, billed, conversion, estimatedTax, detail };
-}
-
-/** @param {CardPlan} card @param {PaymentOptions} options */
-function cardInvoice(card, options) {
-    if (options.taxMode !== 'estimate') return billingInvoice(options);
-
-    const exemption = taxExemptionForCard(card, options.productSlug);
-    if (exemption) {
-        return { ...billingInvoice({ amount: options.amount }), estimatedTax: exemption, detail: exemption.label };
-    }
-    return billingInvoice({ ...options, region: taxRegionForCard(card) });
-}
-
-/** @param {ReturnType<typeof billingInvoice>} bill @param {Rates} rates */
-function invoiceSteps(bill, rates) {
-    const { conversion, total, detail } = bill;
-    const usd = moneyString(total);
-    if (!conversion) return [{ label: 'Счёт сервиса', value: usd, detail }];
-
-    const { currency, gross, kind } = conversion;
-    const local = localMoney(gross, currency);
-    const equivalent = kind === 'estimate';
-    const [from, to] = equivalent ? ['USD', currency] : [currency, 'USD'];
-    const rate = convertCents(1000000, rates[from], rates[to]) / 1000000;
-    return [
-        { label: 'Счёт сервиса', value: equivalent ? usd : local, detail },
-        {
-            label: equivalent ? 'Местный эквивалент' : 'Пересчёт в USD',
-            value: '≈ ' + (equivalent ? local : usd),
-            detail: `1 ${from} ≈ ${rate.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${to} · ЦБ РФ на ${rates.USD.effective_on}`,
-        },
-    ];
-}
-
-/** Distribute whole cents without inflating a budget (50000 / 3 = 16667,16667,16666). */
-/** @param {number} total @param {number} count */
-export function splitCents(total, count) {
-    if (!Number.isSafeInteger(total) || total < 0) throw new Error('Бюджет должен быть целым числом центов');
-    const n = integerCount(count, 'Число частей', false);
-    const base = Math.floor(total / n),
-        remainder = total % n;
-    return Array.from({ length: n }, (_, i) => base + (i < remainder ? 1 : 0));
+export function localDate(date = new Date()) {
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 /** @param {CardPlan} card @param {PaymentOptions} [options] */
@@ -370,7 +197,14 @@ export function calculateTopup(card, options = {}) {
                 bankMinimumApplied = true;
             }
         }
-        if (card.fundingWarning && card.fundingWarningRub != null && field > cents(card.fundingWarningRub)) {
+        if (card.monthlyFundingRub != null && field > cents(card.monthlyFundingRub)) {
+            return unavailable(card, 'Превышен месячный лимит пополнения.', notes);
+        }
+        if (card.dailyFundingRub != null && field > cents(card.dailyFundingRub)) {
+            return unavailable(card, 'За один день внести такую сумму нельзя даже с подтверждённым телефоном.', notes);
+        }
+        const requiresPhone = card.fundingWarningRub != null && field > cents(card.fundingWarningRub);
+        if (requiresPhone && card.fundingWarning) {
             notes.push(card.fundingWarning);
         }
         const bankFee =
@@ -524,6 +358,7 @@ export function calculateTopup(card, options = {}) {
             walletDepositCents: num(deposited),
             walletDepositNeededCents: num(depositNeeded),
             fieldRubKop: num(field),
+            requiresPhone,
             bankFeeKop: num(bankFee),
             bankTotalKop: num(bankTotal),
             issueRubKop: num(issueEstimate),
@@ -555,7 +390,7 @@ export function calculateTopup(card, options = {}) {
 
 /** @param {string} [input] */
 function parseDate(input) {
-    const s = String(input ?? '2026-12-01');
+    const s = String(input ?? localDate());
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error('Дата должна быть в формате ГГГГ-ММ-ДД');
     const d = new Date(`${s}T00:00:00Z`);
     if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== s)
@@ -616,7 +451,7 @@ export function simulateHorizon(card, options = {}) {
         if (!card) throw new Error('Тариф не найден');
         if (!Number.isInteger(requestedMonths) || requestedMonths < 1 || requestedMonths > 120)
             throw new Error('Горизонт должен быть от 1 до 120 месяцев');
-        const start = parseDate(options.startDate ?? '2026-12-01');
+        const start = parseDate(options.startDate);
         const subscriptions = Array.isArray(options.subscriptions) ? options.subscriptions : [];
         for (const sub of subscriptions) {
             cents(sub.amount ?? 0, 'Сумма подписки');
@@ -686,10 +521,15 @@ export function simulateHorizon(card, options = {}) {
             let purchases = 0,
                 purchaseCount = 0;
             const dueSubscriptions = [];
+            let singleInvoice = null;
             for (const sub of subscriptions) {
                 if ((sub.period ?? 'monthly') === 'yearly' && index % 12 !== 0) continue;
-                const amount = invoiceCents(sub.amount ?? 0, sub.taxMode ?? 'included', sub.taxPercent);
                 const count = integerCount(sub.count ?? 1, 'Количество покупок', false);
+                if (subscriptions.length === 1 && count === 1) {
+                    singleInvoice = { ...sub, productSlug: options.productSlug };
+                }
+                const amount = singleInvoice ? cardInvoice(card, singleInvoice).total
+                    : invoiceCents(sub.amount ?? 0, sub.taxMode ?? 'included', sub.taxPercent);
                 if (amount === 0) continue;
                 const pieces = splitCents(amount, count);
                 // Rows represent distinct subscriptions. An average across rows can conceal an oversized charge.
@@ -719,8 +559,7 @@ export function simulateHorizon(card, options = {}) {
                 issueUsd: card.renewalUsd ?? (options.renewalAssumption ? card.issueUsd : 0),
             } : card;
             const result = calculateTopup(periodCard, {
-                amount: usdString(purchases),
-                taxMode: 'included',
+                ...(singleInvoice ?? { amount: usdString(purchases), taxMode: 'included' }),
                 method: options.method ?? 'sbp',
                 purchaseCount,
                 newCard: index === 0 ? newCard : isRenewal,
@@ -745,7 +584,7 @@ export function simulateHorizon(card, options = {}) {
                 economicCostKop: result.economicCostKop,
                 purchaseCents: purchases,
                 purchaseCount,
-                feeCents: result.purchaseFeeCents + maintenanceTotal,
+                feeCents: result.purchaseFeeCents + (result.conversionFeeCents ?? 0) + maintenanceTotal,
                 purchaseFeeCents: result.purchaseFeeCents,
                 maintenanceCents: maintenanceTotal,
                 cardBalanceCents: cardRemaining,

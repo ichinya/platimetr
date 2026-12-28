@@ -29,7 +29,12 @@ final class Boloto extends MerchantProvider
 
     public function metadata(): array
     {
-        return ['fees' => BolotoQuote::FEES, 'receipt' => BolotoQuote::RECEIPT];
+        return ['receipt' => BolotoQuote::RECEIPT];
+    }
+
+    public function paymentMethods(): array
+    {
+        return BolotoQuote::METHODS;
     }
 
     public function prices(OfferData $item): array

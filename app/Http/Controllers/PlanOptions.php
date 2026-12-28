@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Domains\Services\PlanSlug;
 use App\Models\Product;
 use App\Models\ProductPlan;
 
@@ -27,7 +26,7 @@ final class PlanOptions
             if ($plan->months === 12) {
                 continue;
             }
-            $monthly = $plan->months === 1 && PlanSlug::durationSlug(mb_strtolower(trim($plan->period))) === '';
+            $monthly = $plan->billingMonths() === 1;
             $period = $monthly ? 'месяц' : $plan->period;
             $year = $monthly ? $annual->pull($plan->plan_id) : null;
             $hasPairs = $hasPairs || $year !== null;

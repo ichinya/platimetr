@@ -1,4 +1,4 @@
-import { calculateTopup } from '../pricing/engine.js';
+import { calculateTopup, localDate, simulateHorizon } from '../pricing/engine.js';
 
 /**
  * @typedef {object} CardPlan
@@ -11,6 +11,7 @@ import { calculateTopup } from '../pricing/engine.js';
  * @property {string|null} country
  * @property {string|null} billingCountry
  * @property {string} [estimatedTaxRegion]
+ * @property {string} [taxEstimateNote]
  * @property {Record<string, string>} [taxExemptions]
  * @property {boolean} compareSubscriptions
  * @property {boolean} [availableForCalculator]
@@ -40,6 +41,8 @@ import { calculateTopup } from '../pricing/engine.js';
  * @property {number|null} paymentLimitUsd
  * @property {number|null} dailyLimitUsd
  * @property {number} [fundingWarningRub]
+ * @property {number|null} [dailyFundingRub]
+ * @property {number|null} [monthlyFundingRub]
  * @property {string} [fundingWarning]
  * @property {number|null} monthlyLimitUsd
  * @property {string[]} unlimitedPeriods
@@ -94,17 +97,62 @@ export function updateVerificationQuery(value) {
     history.replaceState(null, '', url);
 }
 
+/** @param {CardPlan} card @param {import('../pricing/engine.js').PaymentOptions} options */
+function annualQuote(card, options) {
+    const year = simulateHorizon(card, {
+        ...options,
+        startDate: localDate().slice(0, 7) + '-01',
+        months: 12,
+        subscriptions: [{ ...options, period: 'yearly' }],
+    });
+    if (year.status !== 'estimate' || year.coverageMonths !== 12) return null;
+    return {
+        ...year.months[0].result,
+        annual: {
+            totalCashKop: year.totalCashKop,
+            cardRemainderCents: year.cardRemainderCents,
+            walletRemainderCents: year.walletRemainderCents,
+            maintenanceCents: year.months.reduce((sum, month) => sum + month.maintenanceCents, 0),
+        },
+    };
+}
+
+/**
+ * @param {CardPlan} card
+ * @param {import('../pricing/engine.js').PaymentOptions} options
+ * @param {{walletRemainderCents:number,cardRemainderCents:number,newCard?:boolean,annual?:NonNullable<ReturnType<typeof annualQuote>>['annual']}} previous
+ */
+export function nextPayment(card, options, previous, months = 1) {
+    const balances = months === 12
+        ? previous.annual ?? annualQuote(card, { ...options, newCard: previous.newCard })?.annual
+        : previous;
+    if (!balances || (card.lifeMonths != null && card.lifeMonths <= months)) return { cashTotalKop: null };
+    return calculateTopup(card, {
+        ...options,
+        newCard: false,
+        cardAgeMonths: months,
+        walletBalance: balances.walletRemainderCents / 100,
+        cardBalance: balances.cardRemainderCents / 100,
+    });
+}
+
 /**
  * @param {string} productSlug
  * @param {import('../pricing/engine.js').PaymentOptions} options
  */
-export function cardOffers(productSlug, options, excludeIssue = false, providers = PROVIDERS) {
+export function cardOffers(productSlug, options, excludeIssue = false, providers = PROVIDERS, months = 1) {
     const offers = [];
     const payment = { ...options, productSlug, purchaseCount: 1, method: 'sbp', includeMaintenance: true };
     for (const provider of providers) {
         if (!provider.compareSubscriptions) continue;
-        const withoutIssue = calculateTopup(provider, { ...payment, newCard: false });
-        const withIssue = calculateTopup(provider, { ...payment, newCard: true });
+        /** @param {boolean} newCard */
+        const quote = (newCard) => {
+            const scenario = { ...payment, newCard };
+            if (months !== 12) return { ...calculateTopup(provider, scenario), annual: null };
+            return annualQuote(provider, scenario) ?? { status: 'unavailable', issuePriceKop: null };
+        };
+        const withoutIssue = quote(false);
+        const withIssue = quote(true);
         const calc = excludeIssue ? withoutIssue : withIssue;
         if (calc.status === 'unavailable') continue;
         offers.push({
@@ -113,7 +161,7 @@ export function cardOffers(productSlug, options, excludeIssue = false, providers
             name: provider.provider + ' · ' + provider.plan,
             mark: provider.service[0].toUpperCase(),
             kind: 'card',
-            first: calc.cashTotalKop,
+            first: calc.annual?.totalCashKop ?? calc.cashTotalKop,
             calc,
             withoutIssue,
             withIssue,

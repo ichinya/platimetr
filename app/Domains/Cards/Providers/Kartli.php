@@ -137,6 +137,10 @@ final class Kartli extends CardProvider
             }
         }
         $day = $plan->limits['topup.day']->maximum_minor ?? null;
+        $verifiedDay = $plan->limits['topup_verified.day']->maximum_minor ?? null;
+        $month = $plan->limits['topup.month']->maximum_minor ?? null;
+        $data['dailyFundingRub'] = $verifiedDay === null ? null : $verifiedDay / 100;
+        $data['monthlyFundingRub'] = $month === null ? null : $month / 100;
         if ($day !== null) {
             $data['fundingWarningRub'] = $day / 100;
             $data['fundingWarning'] = 'Лимиты пополнения Kartli. '.implode('. ', $this->fundingLimits($plan)).'.';

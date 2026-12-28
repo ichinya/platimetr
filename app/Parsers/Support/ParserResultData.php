@@ -16,7 +16,7 @@ use UnexpectedValueException;
 final readonly class ParserResultData implements SnapshotData
 {
     /** @param T $records */
-    public function __construct(public array $records)
+    public function __construct(public array $records, public ?string $snapshotOn = null)
     {
         if ($records === []) {
             throw new UnexpectedValueException('Парсер вернул пустой набор данных.');

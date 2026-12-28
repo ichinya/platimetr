@@ -11,8 +11,11 @@ use Illuminate\Http\Request;
 
 final class CatalogSelection
 {
-    /** @return array{mode: string, value?: string} */
-    public static function resolveTax(string $segment): array
+    /**
+     * @param  list<array{slug:string,code:string,name:string,aliases?:list<string>,...}>|null  $regions
+     * @return array{mode: string, value?: string}
+     */
+    public static function resolveTax(string $segment, ?array $regions = null): array
     {
         $segment = mb_strtolower($segment);
         if (preg_match('/^(?:(?:tax|nalog|налог)[- ]?)?([0-9]{1,3}(?:[.,][0-9]{1,4})?)$/D', $segment, $matches)) {
@@ -26,7 +29,7 @@ final class CatalogSelection
             return ['mode' => 'US'];
         }
 
-        foreach (TaxRegions::all() as $region) {
+        foreach ($regions ?? TaxRegions::all() as $region) {
             $names = [$region['slug'], strtolower($region['code']), mb_strtolower($region['name']), ...($region['aliases'] ?? [])];
             if (in_array($segment, $names, true)) {
                 return ['mode' => $region['code']];

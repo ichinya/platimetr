@@ -11,13 +11,15 @@ final class BolotoSnapshot
 {
     /**
      * @param  list<string>  $allowed
-     * @return array<string,mixed>
+     * @return array{array<string,mixed>,?string}
      */
     public static function categories(string $snapshot, array $allowed): array
     {
         $categories = json_decode($snapshot, true, 16, JSON_THROW_ON_ERROR);
-        if (isset($categories['verified_on'])) {
-            if (! is_string($categories['verified_on']) || ! Carbon::hasFormat($categories['verified_on'], 'Y-m-d')) {
+        $date = null;
+        if (is_array($categories) && array_key_exists('verified_on', $categories)) {
+            $date = $categories['verified_on'];
+            if (! is_string($date) || ! Carbon::hasFormat($date, 'Y-m-d') || Carbon::parse($date)->toDateString() !== $date) {
                 throw new UnexpectedValueException('Укажите дату снимка в формате ГГГГ-ММ-ДД.');
             }
             unset($categories['verified_on']);
@@ -26,12 +28,12 @@ final class BolotoSnapshot
             throw new UnexpectedValueException('Ожидается JSON с названиями категорий и кнопками товаров.');
         }
 
-        /** @var array<string,mixed> */
-        return $categories;
+        /** @var array<string,mixed> $categories */
+        return [$categories, $date];
     }
 
     /** @param list<array{category:string,title:string,stock:int,priceKop:?int}> $items */
-    public static function encode(array $items): string
+    public static function encode(array $items, string $verifiedOn): string
     {
         $categories = [];
         foreach ($items as $item) {
@@ -41,6 +43,6 @@ final class BolotoSnapshot
             $categories[$item['category']][] = $item['title'].' • '.$amount.$availability;
         }
 
-        return json_encode($categories, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        return json_encode(['verified_on' => $verifiedOn] + $categories, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     }
 }

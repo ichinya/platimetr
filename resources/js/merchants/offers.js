@@ -1,5 +1,12 @@
+import { invoiceCents } from '../pricing/engine.js';
+
+/** @param {{amount?:string}|null} plan @param {string} amount @param {string} currency */
+export function matchesPlanAmount(plan, amount, currency) {
+    return Boolean(plan?.amount && currency === 'USD' && invoiceCents(amount) === invoiceCents(plan.amount));
+}
+
 /**
- * @typedef {{id:number, name:string, period:string}} Plan
+ * @typedef {{id:number, name:string, period:string, months?:number}} Plan
  * @typedef {{sbp:number, card?:number, crypto?:number|null, receipt?:boolean, checkout?:boolean}} Quote
  * @typedef {{category:string, service?:string, planId?:number|null, plan?:string|null, months?:number|null,
  *   access?:string, available?:boolean, stock?:number|null, priceKop:number|null, quote:Quote|null, source?:string}} Listing
@@ -26,7 +33,9 @@ export function filterOffers(items, { filter, category }) {
 
 /** @param {string} slug @param {Plan|null} plan */
 export function storeListing(slug, plan, items = BOLOTO) {
-    if (!plan || !['месяц', 'календарный месяц'].includes(plan.period)) return null;
+    if (!plan) return null;
+    const monthly = plan.months == null ? ['месяц', 'календарный месяц'].includes(plan.period) : plan.months === 1;
+    if (!monthly) return null;
     const matches = items.filter((offer) => (offer.service ?? offer.category.toLowerCase()) === slug
         && ('planId' in offer ? offer.planId != null && offer.planId === plan.id : offer.plan === plan.name)
         && (offer.months ?? 1) === 1

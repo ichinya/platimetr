@@ -61,7 +61,13 @@ class ZarubCardTermsTest extends ParserTestCase
 
         Assert::same($runner->check($parser, 'cli')['status'], 'baseline');
         $planId = DB::table('card_plans')->where('slug', 'zarub')->soleValue('id');
+        $stale = ['card_plan_id' => $planId, 'operation' => 'topup', 'period' => 'operation', 'currency' => 'RUB', 'method' => '*'];
+        DB::table('card_limits')->insert($stale + [
+            'minimum_minor' => 10_000, 'checked_at' => '2026-11-25',
+            'source_id' => DB::table('card_plans')->where('id', $planId)->value('source_id'),
+        ]);
         Assert::same($runner->check($parser, 'cli')['status'], 'unchanged');
+        $this->assertDatabaseMissing('card_limits', $stale);
         $cards->sync();
         Assert::same(DB::table('card_plans')->where('slug', 'zarub')->soleValue('id'), $planId);
         Assert::same(DB::table('card_plans')->where('provider_id', $providerId)->count(), 3);

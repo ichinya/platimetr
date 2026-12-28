@@ -10,16 +10,17 @@ use App\Domains\Services\Kimi;
 final class OfferTargets
 {
     /**
-     * @param  Offer  $item
+     * @param  array{title:string,access:string,service:string,plan:?string,baseTitle?:string,...}  $item
+     * @param  array<string,string>  $kimiAliases
      * @return array<string, ?string>
      */
-    public static function resolve(array $item): array
+    public static function resolve(array $item, array $kimiAliases): array
     {
         $service = $item['service'];
         $title = $item['title'];
         if ($item['access'] === OfferType::AccountWithSubscription->value) {
             if ($service === 'kimi') {
-                return ['kimi' => Kimi::forAccountOffer($title)];
+                return ['kimi' => Kimi::forAccountOffer($title, $kimiAliases)];
             }
             if ($service === 'cursor' && preg_match('/^Cursor (Super|Ultra) \+ Grok \1\b/iu', $title, $match)) {
                 return ['cursor' => $match[1], 'grok' => $match[1]];
@@ -30,7 +31,7 @@ final class OfferTargets
         }
         if ($item['access'] === OfferType::Unknown->value) {
             if ($service === 'kimi') {
-                return ['kimi' => $item['plan'] ?? Kimi::forOffer($item['baseTitle'] ?? $title)];
+                return ['kimi' => $item['plan'] ?? Kimi::forOffer($item['baseTitle'] ?? $title, $kimiAliases)];
             }
             if ($service === 'perplexity' && $title === 'Perplexity Pro Trial') {
                 return ['perplexity' => 'Pro'];

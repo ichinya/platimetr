@@ -26,7 +26,8 @@ button:disabled { cursor: not-allowed }
 :focus-visible { outline: 3px solid #377ef2; outline-offset: 4px }
 main:focus { outline: none }
 .wrap { width: min(1192px, calc(100% - 112px)); margin-inline: auto }
-.sr-only {
+.sr-only,
+.visually-hidden {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -8,6 +8,7 @@ use App\Parsers\ParserRunner;
 use App\Parsers\RefreshScope;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -57,6 +58,7 @@ Artisan::command('parsers:check {key} {snapshot?} {reference? : Файл для 
         'source' => $result['source_url'] ?? 'local',
         'reference' => $result['reference_url'],
         'fallback_reason' => $result['fallback_reason'],
+        'snapshot_on' => $result['snapshot_on'] ?? null,
         'variants' => $result['records'],
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
@@ -96,4 +98,7 @@ Artisan::command('parsers:refresh {--manual : Только встроенные 
     return $ok ? 0 : 1;
 })->purpose('Загрузить сервисы, предложения посредников, карты и курсы');
 
-Schedule::command('parsers:refresh')->timezone('Asia/Yekaterinburg')->dailyAt('08:00')->withoutOverlapping(30);
+Schedule::command('parsers:refresh')->timezone('Asia/Yekaterinburg')->dailyAt('08:00')->withoutOverlapping(30)
+    ->onFailure(static function (): void {
+        Log::error('Плановое обновление каталога завершилось с ошибками. Проверьте историю парсеров.');
+    });

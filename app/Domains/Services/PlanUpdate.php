@@ -64,7 +64,11 @@ final class PlanUpdate
         if ($data->manual === null && $plan->channel !== 'feed') {
             $this->result->attached++;
         }
-        if ($plan->price_cents !== $data->price->cents || $plan->regional_prices !== $data->price->regionalPrices) {
+        $current = $plan->regional_prices ?? [];
+        $incoming = $data->price->regionalPrices ?? [];
+        ksort($current);
+        ksort($incoming);
+        if ($plan->price_cents !== $data->price->cents || $current !== $incoming) {
             $this->result->changed++;
         }
 

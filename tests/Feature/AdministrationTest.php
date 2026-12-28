@@ -162,8 +162,9 @@ class AdministrationTest extends TestCase
         ])->assertCreated();
 
         $this->assertDatabaseHas('plan_terms', [
-            'name' => 'Plus', 'product_id' => $product->id, 'source_id' => $source->id, 'price_cents' => 905, 'is_published' => true,
+            'name' => 'Plus', 'product_id' => $product->id, 'source_id' => $source->id, 'is_published' => true,
         ]);
+        Assert::same($product->plans()->sole()->price_cents, 905);
     }
 
     #[Test]
@@ -181,6 +182,8 @@ class AdministrationTest extends TestCase
     public function test_an_editor_can_remove_an_outdated_price_without_deleting_the_plan(): void
     {
         $plan = ProductPlan::factory()->create(['verified_on' => '2025-01-03']);
+        $plan->regional_prices = ['EUR' => 900];
+        $plan->save();
 
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
             ->putJson('/admin/resource/product-plan-resource/crud/'.$plan->id, [
@@ -189,6 +192,8 @@ class AdministrationTest extends TestCase
             ])->assertOk();
 
         Assert::null($plan->refresh()->price_cents);
+        Assert::null($plan->regional_prices);
+        $this->assertDatabaseMissing('plan_prices', ['term_id' => $plan->id, 'currency' => 'EUR', 'closed_at' => null]);
         Assert::null($plan->verified_on);
         Assert::true($plan->is_published);
     }

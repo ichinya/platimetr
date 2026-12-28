@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domains\Merchants\MerchantCatalog;
+use App\Domains\Merchants\MerchantSynchronizer;
 use App\Domains\Merchants\OfferVisibility;
 use App\Domains\Merchants\Providers\Boloto;
 use App\Models\ProductPlan;
 use App\Parsers\Merchants\BolotoStore;
 use App\Parsers\ParserRunner;
 use Database\Seeders\Examples\ExampleCatalogSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
 use Testo\Assert;
@@ -34,12 +36,24 @@ class IntermediaryPageTest extends TestCase
     }
 
     #[Test]
+    public function test_unpublished_shop_is_hidden_even_after_a_new_sync(): void
+    {
+        $sync = app(MerchantSynchronizer::class);
+        $sync->sync('boloto');
+        DB::table('merchants')->where('slug', 'boloto')->update(['is_published' => false]);
+        $sync->sync('boloto');
+        $this->page(self::STORE)->assertNotFound();
+        $this->page(self::PRO)->assertNotFound();
+        Assert::false(isset($this->page('/tools')->assertOk()->merchants()['boloto']));
+    }
+
+    #[Test]
     public function test_only_available_offers_are_listed_and_sold_out_bookmarks_still_open(): void
     {
         $this->page('/shops')->assertRedirect(route('tools').'#shops');
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»')
             ->assertSee('href="https://t.me/BolotoAI?start=r_402650940"', false);
-        $items = app(MerchantCatalog::class)->get(app(Boloto::class), OfferVisibility::AllPublished)['items'];
+        $items = app(MerchantCatalog::class)->get(app(Boloto::class), OfferVisibility::AllPublished)['items'] ?? [];
         Assert::count(array_unique(array_column($items, 'path')), 41);
         Assert::same($this->page('/tools')->assertOk()->merchants()['boloto']['items'], array_values(array_filter($items, static fn (array $item): bool => $item['stock'] > 0)));
         $store->assertDontSeeText('Muse AI')->assertDontSeeText('Нет в наличии');

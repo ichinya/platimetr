@@ -311,14 +311,6 @@ p {
     color: #087049;
     background: #e5f7ee;
 }
-.visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
 .service-offers {
     margin: 32px 0 24px;
 }
