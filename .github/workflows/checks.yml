@@ -52,3 +52,69 @@ jobs:
           trap 'kill "$!"' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$APP_URL/" -o /dev/null
           node --test tests/Browser/payments.cjs
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ichinya/platimetr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: production
+      url: https://platimetr.ru
+    concurrency:
+      group: platimetr-production
+      cancel-in-progress: false
+    steps:
+      - name: Check that the tested commit is still at the tip of main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping superseded revision $GITHUB_SHA"
+          fi
+      - name: Deploy the tested commit via PushHard
+        if: steps.revision.outputs.current == 'true'
+        env:
+          WEBHOOK_URL: ${{ secrets.PUSHHARD_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.PUSHHARD_WEBHOOK_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHmac } from 'node:crypto';
+          const env = process.env;
+          if (!env.WEBHOOK_SECRET || !env.WEBHOOK_URL) throw new Error('Missing PushHard webhook configuration');
+          const body = JSON.stringify({ ref: env.GITHUB_REF, after: env.GITHUB_SHA });
+          const signature = createHmac('sha256', env.WEBHOOK_SECRET).update(body).digest('hex');
+          const response = await fetch(env.WEBHOOK_URL, {
+            method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(30000),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-GitHub-Event': 'push',
+              'X-GitHub-Delivery': `platimetr-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`,
+              'X-Hub-Signature-256': `sha256=${signature}`,
+            },
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok || !result.deployment_id) {
+            throw new Error(`PushHard did not queue a release (HTTP ${response.status}, ${result.skipped ?? 'rejected'})`);
+          }
+          console.log(`PushHard deployment ${result.deployment_id} for ${env.GITHUB_SHA}`);
+          JS
+      - name: Verify the production revision and health
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          site=https://platimetr.ru
+          for attempt in {1..60}; do
+            if revision=$(curl -fs --max-time 5 "$site/build/revision.txt?sha=$GITHUB_SHA&try=$attempt") &&
+              [[ "$revision" == "$GITHUB_SHA" ]] &&
+              [[ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$site/up")" == 200 ]]; then
+              echo "Production is healthy at $revision"
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "::error::Production did not become healthy at $GITHUB_SHA"
+          exit 1
