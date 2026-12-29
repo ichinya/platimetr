@@ -1,11 +1,12 @@
-<x-card-layout
+<x-card-layout :seo="$seo"
     title="Карты для зарубежных платежей"
     description="Сравните карты Алтына, Kartli, Zarub и Пипла по стоимости выпуска, курсу доллара, способам пополнения и поддержке Apple Pay и Google Pay."
 >
     <div class="card-intro">
         <p class="eyebrow">СПОСОБЫ ОПЛАТЫ</p>
-        <h1>Карты для зарубежных платежей</h1>
+        <h1>{{ $seo->heading ?? 'Карты для зарубежных платежей' }}</h1>
         <p>Выберите сервис, чтобы сравнить комиссии, узнать, как пополнить карту и где найти платёжный адрес.</p>
+        <a class="profile-link" href="{{ route('profiles.providers') }}">Обзоры поставщиков →</a>
     </div>
 
     <x-card-verification-filter :verification="$verification" />

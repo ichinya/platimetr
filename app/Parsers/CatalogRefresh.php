@@ -61,25 +61,42 @@ final class CatalogRefresh
         }
 
         $onInfo?->__invoke('Сервисы');
-        $this->services->initialize();
-        $failed = ! $this->batch->checkAll($services, $onError, $onInfo) || $failed;
+        $initialized = $this->synchronize($this->services->initialize(...), 'подготовить каталог сервисов', $onError);
+        $failed = ! $initialized || ! $this->batch->checkAll($services, $onError, $onInfo) || $failed;
 
         $onInfo?->__invoke('Посредники');
         $failed = ! $this->batch->checkAll($merchants, $onError, $onInfo) || $failed;
-        try {
-            $this->merchants->sync(except: $shopsWithParser);
-        } catch (Throwable $exception) {
-            report($exception);
-            $onError('Не удалось сохранить встроенные предложения посредников. Подробности в журнале приложения.');
-            $failed = true;
-        }
+        $failed = ! $this->synchronize(
+            function () use ($shopsWithParser): void {
+                $this->merchants->sync(except: $shopsWithParser);
+            },
+            'сохранить встроенные предложения посредников', $onError,
+        ) || $failed;
 
         if ($scope === RefreshScope::Full) {
             $onInfo?->__invoke('Карты и курсы');
             $failed = ! $this->batch->checkAll($cards, $onError, $onInfo) || $failed;
-            $this->cards->sync();
+            $failed = ! $this->synchronize($this->cards->sync(...), 'сохранить карты и курсы', $onError) || $failed;
         }
 
         return ! $failed;
+    }
+
+    /**
+     * @param  Closure():void  $step
+     * @param  Closure(string):void  $onError
+     */
+    private function synchronize(Closure $step, string $action, Closure $onError): bool
+    {
+        try {
+            $step();
+
+            return true;
+        } catch (Throwable $exception) {
+            report($exception);
+            $onError("Не удалось {$action}. Подробности в журнале приложения.");
+
+            return false;
+        }
     }
 }

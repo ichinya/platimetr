@@ -2410,12 +2410,12 @@ small {
     padding: 120px 20px;
     text-align: center;
 }
-.initial-loading img { margin-bottom: 14px }
+.initial-loading a { color: var(--blue); text-decoration: underline }
 .initial-loading h1 {
     font-size: 30px;
 }
 .initial-loading p {
-    color: #92a1b7;
+    color: var(--muted);
     margin-top: 15px;
 }
 /* Comfortable reading sizes for forms and operational content. */

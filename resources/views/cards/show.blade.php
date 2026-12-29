@@ -1,4 +1,4 @@
-<x-card-layout :title="$service['name'].' — тарифы, курс и пополнение карты'" :description="$service['description']">
+<x-card-layout :seo="$seo" :title="$service['name'].' — тарифы, курс и пополнение карты'" :description="$service['description']" :crumb="$service['name']">
     <nav class="card-crumbs" aria-label="Навигация по картам">
         <a href="{{ route('cards.index', ['verification' => $verification]) }}">← Все карты</a>
         <span aria-hidden="true">/</span>
@@ -7,7 +7,7 @@
 
     @if ($noMatchingPlans)
         <section class="card-intro">
-            <h1>{{ $service['name'] }}</h1>
+            <h1>{{ $seo->heading ?? $service['name'] }}</h1>
             <x-card-verification-filter :verification="$verification" :service="$service['slug']" />
             <p>Нет карт с выбранным условием.</p>
         </section>
@@ -15,8 +15,9 @@
     <section class="service-hero" aria-labelledby="service-name">
         <div class="service-info">
             <p class="service-check">{{ $service['checked'] }}</p>
-            <h1 id="service-name">{{ $service['name'] }}</h1>
+            <h1 id="service-name">{{ $seo->heading ?? 'Карты '.$service['name'] }}</h1>
             <p>{{ $service['description'] }}</p>
+            <a class="profile-link" href="{{ route('profiles.provider', $service['slug']) }}">О провайдере {{ $service['name'] }} →</a>
             <div class="hero-figures">
                 <div>
                     <span>Страна выпуска</span>
@@ -58,7 +59,7 @@
                 <div class="plan-list {{ count($service['plans']) > 1 ? 'plan-list-multiple' : '' }}">
                     @foreach ($service['plans'] as $plan)
                         <article id="{{ $plan['id'] }}" class="plan-panel">
-                            <h3>{{ $plan['name'] }}</h3>
+                            <h3><a class="profile-link" href="{{ App\Domains\Seo\PublicPages::cardPath($service['slug'], $plan['id']) }}">{{ $plan['name'] }} →</a></h3>
                             <div class="plan-price"><strong>{{ $plan['issue'] }}</strong> за выпуск</div>
                             <dl class="term-list">
                                 @foreach ($plan['rows'] as $label => $value)

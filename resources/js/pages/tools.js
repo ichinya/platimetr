@@ -1,4 +1,4 @@
-import { paymentTitle, readScenarios, scenarioKey } from '../scenarios.js';
+import { paymentCount, paymentTitle, readScenarios, restoreCalculator, savedKey, savedScenarios, scenarioKey } from '../scenarios.js';
 import { cardLabels, planCount } from '../cards/labels.js';
 import { esc } from '../escape.js';
 import '../../css/tools.css';
@@ -9,7 +9,7 @@ import {
 } from '../cards/providers.js';
 import { fmt, rub, usd } from '../pricing/money.js';
 import { taxFields as taxControls, taxRegionByCode } from '../pricing/taxes.js';
-import { renderExplore, bindExplore } from './explore.js';
+import { renderExplore, bindExplore, restoreExplore } from './explore.js';
 import { cardLinks, sourceLink } from './affiliate-links.js';
 
 const PATHS = {
@@ -95,18 +95,33 @@ const DEFAULT = {
     renewalAssumption: false,
     timelineIndex: 0,
 };
-const stored = readScenarios();
-const state = { ...structuredClone(DEFAULT), ...stored };
-if (!Array.isArray(state.basket)) state.basket = structuredClone(DEFAULT.basket);
-if (!Array.isArray(state.pins)) state.pins = [...DEFAULT.pins];
-if (!PROVIDERS.some((card) => card.id === state.balanceCard)) state.balanceCard = DEFAULT.balanceCard;
-state.balances = state.balances || {};
+const pages = Object.keys(labels);
+const cardIds = PROVIDERS.map((card) => card.id);
+function restore(input) {
+    const restored = restoreCalculator(input, DEFAULT, cardIds, pages);
+    if (restored.currency !== 'USD' && !Object.hasOwn(exchangeRates, restored.currency)) {
+        restored.currency = 'USD';
+        restored.amount = '';
+    }
+    return { ...restored, ...restoreExplore(input) };
+}
+const state = restore(readScenarios());
+const { page: defaultPage, shopsUrl, toolsUrl } = document.getElementById('main').dataset;
+const pageTitle = document.title;
 const initialHash = location.hash.slice(1);
-const requestedVerification = new URLSearchParams(location.search).get('verification');
+const params = new URLSearchParams(location.search);
+const requestedVerification = params.get('verification');
 if (initialHash === 'topup' && ['with', 'without'].includes(requestedVerification)) {
     state.verification = requestedVerification;
 }
-state.page = Object.hasOwn(labels, initialHash) ? initialHash : 'home';
+state.page = defaultPage === 'shops' || !Object.hasOwn(labels, initialHash) ? defaultPage : initialHash;
+const requestedCard = params.get('card');
+if (state.page === 'topup' && PROVIDERS.some(card => card.id === requestedCard)) selectTopupCard(requestedCard);
+function selectTopupCard(id) {
+    if (!state.pins.includes(id)) state.pins.push(id);
+    if (!cardsByVerification(state.verification).some(card => card.id === id)) state.verification = 'all';
+    state.balanceCard = id;
+}
 let toastTimer,
     lastResults = [],
     lastHorizons = [];
@@ -124,6 +139,10 @@ function toast(message) {
 }
 function navigate(page) {
     if (!Object.hasOwn(labels, page)) return;
+    if (page === 'shops' || defaultPage === 'shops') {
+        location.assign(page === 'shops' ? shopsUrl : toolsUrl + '#' + page);
+        return;
+    }
     state.page = page;
     history.replaceState(null, '', `#${page}`);
     save();
@@ -158,7 +177,7 @@ function quickModels() {
 function shell() {
     const bar = document.getElementById('tool-bar');
     const shops = state.page === 'shops';
-    document.title = `${state.page === 'home' ? 'Калькуляторы' : labels[state.page]} — Платиметр`;
+    document.title = state.page === defaultPage ? pageTitle : `${labels[state.page]} — Платиметр`;
     document.querySelectorAll('a[href$="/shops"]').forEach(link => {
         if (shops) link.setAttribute('aria-current', 'location');
         else link.removeAttribute('aria-current');
@@ -231,7 +250,7 @@ function topup() {
     const cards = cardsByVerification(state.verification);
     if (!cards.some((card) => card.id === state.balanceCard)) state.balanceCard = cards[0]?.id ?? '';
     const b = state.balances[state.balanceCard] || {};
-    return `${pageHeading('КАЛЬКУЛЯТОР ПОПОЛНЕНИЯ', 'Сколько внести на карту?', 'От суммы в счёте — до точной суммы в форме пополнения.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить сценарий</button>`)}<div class="calc-layout"><aside><form id="topup-form" class="panel form-panel"><div class="form-heading"><span class="form-icon">${icon('calculator', 22)}</span><h2>Ваш платёж</h2></div><div class="segmented"><button type="button" data-action="tax-mode" data-value="included" class="${state.taxMode === 'included' ? 'active' : ''}">Итог из счёта</button><button type="button" data-action="tax-mode" data-value="add" class="${state.taxMode === 'add' ? 'active' : ''}">Цена без налога</button></div><label class="field amount-field"><span>Нужно оплатить</span><div class="input-unit big-input"><input type="text" inputmode="decimal" name="amount" value="${esc(state.amount)}" aria-label="Сумма к оплате">${state.taxMode === 'included' ? `<select name="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<b>USD</b>'}</div></label><div class="preset-row">${[25, 100, 200].map((v) => `<button type="button" class="chip" data-action="amount" data-value="${v}">$${v}</button>`).join('')}<button type="button" class="chip" data-action="devin">Devin + GST</button></div>${taxFields()}<div class="grid-2"><label class="field"><span>Платежей</span><input class="field-input" type="number" min="1" max="1000" name="purchaseCount" value="${state.purchaseCount}"></label><label class="field"><span>Пополнение</span><select class="select" name="method"><option value="sbp" ${state.method === 'sbp' ? 'selected' : ''}>СБП · ₽</option><option value="usdt" ${state.method === 'usdt' ? 'selected' : ''}>USDT</option><option value="bank" ${state.method === 'bank' ? 'selected' : ''}>Карта</option></select></label></div><span class="field-label standalone">Учитывать выпуск карты?</span><div class="segmented"><button type="button" data-action="new-card" data-value="false" class="${!state.newCard ? 'active' : ''}">Карта уже есть</button><button type="button" data-action="new-card" data-value="true" class="${state.newCard ? 'active' : ''}">Нужна новая</button></div><label class="field"><span>Верификация карты</span><select class="select" name="verification">${verificationOptions(state.verification)}</select></label><details class="advanced"><summary>Остатки и требования ${icon('chevron', 16)}</summary><label class="field"><span>Остаток конкретной карты</span><select class="select" name="balanceCard">${cards.map((p) => `<option value="${p.id}" ${state.balanceCard === p.id ? 'selected' : ''}>${esc(p.provider)} · ${esc(p.plan)}</option>`).join('')}</select></label><div class="grid-2"><label class="field"><span>На карте, $</span><input class="field-input" type="number" min="0" step="0.01" name="cardBalance" value="${esc(b.card || 0)}"></label><label class="field"><span>На счёте, $</span><input class="field-input" type="number" min="0" step="0.01" name="walletBalance" value="${esc(b.wallet || 0)}"></label></div><label class="field"><span>Свой курс, ₽/$</span><input class="field-input" name="rateOverride" type="number" min="0.01" step="0.01" value="${esc(state.rateOverride)}" placeholder="Из условий провайдера"></label><label class="check-line"><input type="checkbox" name="onlyWallet" ${state.onlyWallet ? 'checked' : ''}> Нужны Apple Pay / Google Pay</label><label class="check-line"><input type="checkbox" name="includeMaintenance" ${state.includeMaintenance ? 'checked' : ''}> Учесть обслуживание за месяц</label></details><button type="submit" class="btn btn-primary btn-full">Рассчитать пополнение</button></form><div class="quiet-tip">${icon('shield', 21)}<p>Остаток после пополнения остаётся вашим. Мы показываем его отдельно от расходов.</p></div></aside><section class="topup-output"><div id="topup-results" aria-live="polite">${topupResults(cards)}</div></section></div>`;
+    return `${pageHeading('КАЛЬКУЛЯТОР ПОПОЛНЕНИЯ', 'Сколько внести на карту?', 'От суммы в счёте — до точной суммы в форме пополнения.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить сценарий</button>`)}<div class="calc-layout"><aside><form id="topup-form" class="panel form-panel"><div class="form-heading"><span class="form-icon">${icon('calculator', 22)}</span><h2>Ваш платёж</h2></div><div class="segmented"><button type="button" data-action="tax-mode" data-value="included" class="${state.taxMode === 'included' ? 'active' : ''}">Итог из счёта</button><button type="button" data-action="tax-mode" data-value="add" class="${state.taxMode === 'add' ? 'active' : ''}">Цена без налога</button></div><label class="field amount-field"><span>Нужно оплатить</span><div class="input-unit big-input"><input type="text" inputmode="decimal" name="amount" value="${esc(state.amount)}" aria-label="Сумма к оплате">${state.taxMode === 'included' ? `<select name="currency" aria-label="Валюта счёта">${invoiceCurrencies(state.currency)}</select>` : '<b>USD</b>'}</div></label><div class="preset-row">${[25, 100, 200].map((v) => `<button type="button" class="chip" data-action="amount" data-value="${v}">$${v}</button>`).join('')}<button type="button" class="chip" data-action="devin">Devin + GST</button></div>${taxFields()}<div class="grid-2"><label class="field"><span>Платежей</span><input class="field-input" type="number" min="1" max="1000" name="purchaseCount" value="${esc(state.purchaseCount)}"></label><label class="field"><span>Пополнение</span><select class="select" name="method"><option value="sbp" ${state.method === 'sbp' ? 'selected' : ''}>СБП · ₽</option><option value="usdt" ${state.method === 'usdt' ? 'selected' : ''}>USDT</option><option value="bank" ${state.method === 'bank' ? 'selected' : ''}>Карта</option></select></label></div><span class="field-label standalone">Учитывать выпуск карты?</span><div class="segmented"><button type="button" data-action="new-card" data-value="false" class="${!state.newCard ? 'active' : ''}">Карта уже есть</button><button type="button" data-action="new-card" data-value="true" class="${state.newCard ? 'active' : ''}">Нужна новая</button></div><label class="field"><span>Верификация карты</span><select class="select" name="verification">${verificationOptions(state.verification)}</select></label><details class="advanced"><summary>Остатки и требования ${icon('chevron', 16)}</summary><label class="field"><span>Остаток конкретной карты</span><select class="select" name="balanceCard">${cards.map((p) => `<option value="${p.id}" ${state.balanceCard === p.id ? 'selected' : ''}>${esc(p.provider)} · ${esc(p.plan)}</option>`).join('')}</select></label><div class="grid-2"><label class="field"><span>На карте, $</span><input class="field-input" type="number" min="0" step="0.01" name="cardBalance" value="${esc(b.card || 0)}"></label><label class="field"><span>На счёте, $</span><input class="field-input" type="number" min="0" step="0.01" name="walletBalance" value="${esc(b.wallet || 0)}"></label></div><label class="field"><span>Свой курс, ₽/$</span><input class="field-input" name="rateOverride" type="number" min="0.01" step="0.01" value="${esc(state.rateOverride)}" placeholder="Из условий провайдера"></label><label class="check-line"><input type="checkbox" name="onlyWallet" ${state.onlyWallet ? 'checked' : ''}> Нужны Apple Pay / Google Pay</label><label class="check-line"><input type="checkbox" name="includeMaintenance" ${state.includeMaintenance ? 'checked' : ''}> Учесть обслуживание за месяц</label></details><button type="submit" class="btn btn-primary btn-full">Рассчитать пополнение</button></form><div class="quiet-tip">${icon('shield', 21)}<p>Остаток после пополнения остаётся вашим. Мы показываем его отдельно от расходов.</p></div></aside><section class="topup-output"><div id="topup-results" aria-live="polite">${topupResults(cards)}</div></section></div>`;
 }
 function getTopups(cards) {
     return cards.map((p) => {
@@ -303,7 +322,7 @@ function fundingRow({ p, r, filtered }, rank) {
     return `<article class="funding-row panel"><div class="funding-provider">${badge(p)}<div><h3>${esc(p.provider)} <small>#${rank}</small></h3><span>${esc(p.plan)}</span>${r.estimatedTax ? `<span>${esc(taxLabel)} ${esc(p.taxEstimateNote ?? '')}</span>` : ''}${conversion}${r.requiresPhone ? '<small class="min-label">Нужно подтвердить телефон</small>' : ''}${r.minApplied ? `<small class="min-label">${minimumLabel}</small>` : ''}</div></div><div class="funding-number"><small>Спишется из банка</small><strong>${rub(r.bankTotalKop)}</strong>${r.issueSeparateRubKop > 0 ? `<span>+ ${rub(r.issueSeparateRubKop)} выпуск</span>` : `<span>все комиссии пополнения</span>`}</div><div class="funding-number field-value"><small>Введите в форме</small><strong>${rub(r.fieldRubKop)}</strong><span>остаток карты ${usd(r.cardRemainderCents)}</span></div><div class="funding-actions">${pinButton(p)}<button class="text-button" data-action="topup-details" data-id="${p.id}">Как рассчитано</button></div></article>`;
 }
 function subscriptions() {
-    return `${pageHeading('КАЛЬКУЛЯТОР ПОДПИСОК', 'Все подписки. Один понятный бюджет.', 'Добавьте сервисы и посмотрите, как меняется стоимость карты со временем.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить</button>`)}<div class="basket-layout"><aside><div class="panel basket-panel"><div class="section-head"><h2>Мой набор</h2><span class="count-tag">${state.basket.length}</span></div><div class="basket-items">${state.basket.map((s, i) => `<div class="basket-item"><div class="basket-item-head"><span class="service-avatar service-${i % 4}">${esc(s.name.slice(0, 1).toUpperCase())}</span><input data-basket="${esc(s.id)}" name="name" value="${esc(s.name)}" aria-label="Название подписки ${i + 1}"><button class="icon-btn" data-action="remove-sub" data-id="${esc(s.id)}" aria-label="Удалить ${esc(s.name)}">${icon('close', 16)}</button></div><div class="basket-item-fields"><label class="field"><span>Сумма, $</span><input class="field-input" data-basket="${esc(s.id)}" name="amount" type="number" min="0" step="0.01" value="${esc(s.amount)}"></label><label class="field"><span>Период</span><select class="select" data-basket="${esc(s.id)}" name="period"><option value="monthly" ${s.period === 'monthly' ? 'selected' : ''}>Месяц</option><option value="yearly" ${s.period === 'yearly' ? 'selected' : ''}>Год</option></select></label></div><label class="basket-count">Платежей на эту сумму <input type="number" min="1" max="1000" data-basket="${esc(s.id)}" name="count" value="${s.count}"></label></div>`).join('')}</div><button class="btn btn-dashed btn-full" data-action="add-sub">${icon('plus', 17)} Добавить подписку</button><div class="basket-total"><span>В среднем в месяц</span><strong>${usd(basketMonthly())}</strong></div><label class="check-line"><input type="checkbox" name="basketNew" ${state.basketNew ? 'checked' : ''}> Учесть выпуск новой карты</label><details class="advanced"><summary>Допущения и начало ${icon('chevron', 15)}</summary><label class="field"><span>Дата начала</span><input class="field-input" name="startDate" type="date" value="${esc(state.startDate)}"></label><label class="check-line"><input type="checkbox" name="renewalAssumption" ${state.renewalAssumption ? 'checked' : ''}> Перевыпуск по цене выпуска</label><p class="field-hint">Для карт с известным сроком. Будущая цена — допущение.</p></details></div><div class="basket-presets"><span>Попробовать сценарий</span>${[25, 100, 200, 500].map((v) => `<button class="chip" data-action="basket-preset" data-value="${v}">$${v}</button>`).join('')}</div></aside><section id="subscription-results">${subscriptionResults()}</section></div>`;
+    return `${pageHeading('КАЛЬКУЛЯТОР ПОДПИСОК', 'Все подписки. Один понятный бюджет.', 'Добавьте сервисы и посмотрите, как меняется стоимость карты со временем.', `<button class="btn btn-secondary" data-action="save">${icon('save', 18)} Сохранить</button>`)}<div class="basket-layout"><aside><div class="panel basket-panel"><div class="section-head"><h2>Мой набор</h2><span class="count-tag">${state.basket.length}</span></div><div class="basket-items">${state.basket.map((s, i) => `<div class="basket-item"><div class="basket-item-head"><span class="service-avatar service-${i % 4}">${esc(s.name.slice(0, 1).toUpperCase())}</span><input data-basket="${esc(s.id)}" name="name" value="${esc(s.name)}" aria-label="Название подписки ${i + 1}"><button class="icon-btn" data-action="remove-sub" data-id="${esc(s.id)}" aria-label="Удалить ${esc(s.name)}">${icon('close', 16)}</button></div><div class="basket-item-fields"><label class="field"><span>Сумма, $</span><input class="field-input" data-basket="${esc(s.id)}" name="amount" type="number" min="0" step="0.01" value="${esc(s.amount)}"></label><label class="field"><span>Период</span><select class="select" data-basket="${esc(s.id)}" name="period"><option value="monthly" ${s.period === 'monthly' ? 'selected' : ''}>Месяц</option><option value="yearly" ${s.period === 'yearly' ? 'selected' : ''}>Год</option></select></label></div><label class="basket-count">Платежей на эту сумму <input type="number" min="1" max="1000" data-basket="${esc(s.id)}" name="count" value="${esc(s.count)}"></label></div>`).join('')}</div><button class="btn btn-dashed btn-full" data-action="add-sub">${icon('plus', 17)} Добавить подписку</button><div class="basket-total"><span>В среднем в месяц</span><strong>${usd(basketMonthly())}</strong></div><label class="check-line"><input type="checkbox" name="basketNew" ${state.basketNew ? 'checked' : ''}> Учесть выпуск новой карты</label><details class="advanced"><summary>Допущения и начало ${icon('chevron', 15)}</summary><label class="field"><span>Дата начала</span><input class="field-input" name="startDate" type="date" value="${esc(state.startDate)}"></label><label class="check-line"><input type="checkbox" name="renewalAssumption" ${state.renewalAssumption ? 'checked' : ''}> Перевыпуск по цене выпуска</label><p class="field-hint">Для карт с известным сроком. Будущая цена — допущение.</p></details></div><div class="basket-presets"><span>Попробовать сценарий</span>${[25, 100, 200, 500].map((v) => `<button class="chip" data-action="basket-preset" data-value="${v}">$${v}</button>`).join('')}</div></aside><section id="subscription-results">${subscriptionResults()}</section></div>`;
 }
 function basketMonthly() {
     return Math.round(
@@ -452,23 +471,17 @@ function snapshot() {
     };
 }
 function saveScenario() {
-    let list = [];
-    try {
-        list = JSON.parse(localStorage.getItem('payment-scenarios') || '[]');
-    } catch {}
+    const list = savedScenarios(pages);
     list.unshift(snapshot());
     try {
-        localStorage.setItem('payment-scenarios', JSON.stringify(list.slice(0, 12)));
+        localStorage.setItem(savedKey, JSON.stringify(list.slice(0, 12)));
         toast('Сценарий сохранён в этом браузере');
     } catch {
         toast('В браузере недоступно сохранение');
     }
 }
 function saved() {
-    let list = [];
-    try {
-        list = JSON.parse(localStorage.getItem('payment-scenarios') || '[]');
-    } catch {}
+    const list = savedScenarios(pages);
     openModal(
         'Мои сценарии',
         list.length
@@ -490,6 +503,8 @@ function render() {
                 ? subscriptions()
                 : renderExplore(state.page, state, ui);
     if (['receive', 'travel', 'cards', 'shops'].includes(state.page)) bindExplore(state.page, state, ui);
+    if (state.page === defaultPage && main.dataset.heading) main.querySelector('h1').textContent = main.dataset.heading;
+    document.getElementById('page-extras').hidden = state.page !== defaultPage;
 }
 document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-action]');
@@ -613,19 +628,15 @@ document.addEventListener('click', (e) => {
             .then(() => toast('Сумма скопирована'))
             .catch(() => toast(`Сумма для ввода: ${v}`));
     } else if (a === 'use-card') {
-        if (!state.pins.includes(id)) state.pins.push(id);
-        if (!cardsByVerification(state.verification).some((card) => card.id === id)) state.verification = 'all';
-        state.balanceCard = id;
+        selectTopupCard(id);
         document.getElementById('detail-dialog').close();
         navigate('topup');
     } else if (a === 'restore') {
-        let list = [];
-        try {
-            list = JSON.parse(localStorage.getItem('payment-scenarios') || '[]');
-        } catch {}
-        if (list[Number(v)]) {
-            Object.assign(state, { productSlug: null }, list[Number(v)]);
+        const scenario = savedScenarios(pages)[Number(v)];
+        if (scenario) {
+            Object.assign(state, restore(scenario));
             document.getElementById('detail-dialog').close();
+            save();
             navigate(state.page);
             toast('Сценарий восстановлен');
         }
@@ -642,7 +653,7 @@ document.addEventListener('change', (e) => {
     if (el.dataset.basket) {
         const s = state.basket.find((s) => s.id === el.dataset.basket);
         if (s) {
-            s[el.name] = el.name === 'count' ? Math.max(1, Math.floor(number(el.value))) : el.value;
+            s[el.name] = el.name === 'count' ? paymentCount(number(el.value)) : el.value;
             save();
             render();
         }
@@ -665,9 +676,9 @@ document.addEventListener('change', (e) => {
         state[key] =
             el.type === 'checkbox'
                 ? el.checked
-                : ['quickAmount', 'quickCount', 'purchaseCount'].includes(key)
-                  ? number(el.value)
-                  : el.value;
+                : ['quickCount', 'purchaseCount'].includes(key)
+                  ? paymentCount(number(el.value))
+                  : key === 'quickAmount' ? number(el.value) : el.value;
     } else return;
     save();
     render();
@@ -699,7 +710,7 @@ document.getElementById('detail-dialog').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.close();
 });
 window.addEventListener('hashchange', () => {
-    const p = location.hash.slice(1);
+    const p = location.hash.slice(1) || defaultPage;
     if (Object.hasOwn(labels, p)) {
         state.page = p;
         render();

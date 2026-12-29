@@ -47,7 +47,7 @@ class ProductPlan extends Model
     /** @var array<string,int>|null */
     private ?array $pendingRegionalPrices = null;
 
-    private bool $editingUsd = false;
+    private bool $manualPrice = false;
 
     private bool $restoreFeed = false;
 
@@ -96,13 +96,11 @@ class ProductPlan extends Model
                 $this->pendingPrices += ['USD' => null];
             }
             $history = app(PriceHistory::class);
-            $changed = false;
-            if ($previous === 'feed' && ($this->editingUsd || $this->restoreFeed)) {
-                $changed = $this->saveManualPrice($history);
-            }
-            if (! $creating && ($this->pendingPrices !== [] || $this->pendingRegionalPrices !== null)) {
-                $changed = $this->writePrices($history, $previous);
-            }
+            $changed = match (true) {
+                $previous === 'feed' && ($this->manualPrice || $this->restoreFeed) => $this->saveManualPrice($history),
+                ! $creating && ($this->pendingPrices !== [] || $this->pendingRegionalPrices !== null) => $this->writePrices($history, $previous),
+                default => false,
+            };
             $this->prepareTerm();
             if ($changed) {
                 $this->updated_at = now();
@@ -114,7 +112,7 @@ class ProductPlan extends Model
             if ($creating) {
                 $this->writePrices($history, null);
             }
-            $this->editingUsd = false;
+            $this->manualPrice = false;
             $this->restoreFeed = false;
 
             return true;
@@ -148,6 +146,7 @@ class ProductPlan extends Model
         $this->verified_on = $verified;
         $this->unsetRelation('source');
         $this->pendingPrices = [];
+        $this->pendingRegionalPrices = null;
         $this->unsetRelation('currentPrices');
         if ($this->restoreFeed) {
             return $history->close(DB::table('plan_prices')->where($key));
@@ -228,9 +227,17 @@ class ProductPlan extends Model
             ? $this->pendingPrices['USD'] : $this->usdPrice()?->amount_minor;
     }
 
+    /** Updates the term's own channel, including when replaying a parser snapshot. */
     public function setPriceCentsAttribute(?int $cents): void
     {
+        $this->manualPrice = false;
         $this->pendingPrices['USD'] = $cents;
+    }
+
+    public function setManualPriceCents(?int $cents): void
+    {
+        $this->price_cents = $cents;
+        $this->manualPrice = true;
     }
 
     public function getPriceTypeAttribute(): string
@@ -297,8 +304,7 @@ class ProductPlan extends Model
                 ? null
                 : sprintf('%d.%02d', intdiv($this->price_cents, 100), $this->price_cents % 100),
             set: function (?string $value): array {
-                $this->price_cents = PriceValues::usdCents($value);
-                $this->editingUsd = true;
+                $this->setManualPriceCents(PriceValues::usdCents($value));
 
                 return [];
             }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ProductPlan;
 use Database\Seeders\Examples\ExamplePlanSeeder;
 use Laratesto\Attribute\RefreshDatabase;
+use Testo\Assert;
 use Testo\Test;
 use Tests\TestCase;
 
@@ -14,6 +15,21 @@ class HomePageTest extends TestCase
     protected function setUpLaravel(): void
     {
         $this->seed(ExamplePlanSeeder::class);
+    }
+
+    #[Test]
+    public function test_home_page_identifies_the_site_in_structured_data(): void
+    {
+        config(['app.url' => 'https://platimetr.ru']);
+        $html = (string) $this->withoutVite()->page('/')->assertOk()->getContent();
+        $json = str($html)->after('<script type="application/ld+json">')->before('</script>')->toString();
+
+        Assert::same(json_decode($json, true, flags: JSON_THROW_ON_ERROR), [
+            '@context' => 'https://schema.org',
+            '@type' => 'WebSite',
+            'name' => config('app.name'),
+            'url' => 'https://platimetr.ru/',
+        ]);
     }
 
     #[Test]
@@ -69,8 +85,10 @@ class HomePageTest extends TestCase
             ->assertSee(url('/tools#topup'))
             ->assertSee(url('/tools#travel'));
 
+        config(['app.url' => 'https://platimetr.ru']);
         $this->page('/tools')
             ->assertOk()
+            ->assertSee('<link rel="canonical" href="https://platimetr.ru/tools">', false)
             ->assertSeeText('Калькуляторы')
             ->assertSeeText('Источники данных');
     }

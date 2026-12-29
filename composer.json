@@ -65,6 +65,7 @@
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",
             "docker compose up -d --wait mysql-test @no_additional_args",
+            "Composer\\Config::disableProcessTimeout",
             "@php vendor/bin/testo run"
         ],
         "post-autoload-dump": [

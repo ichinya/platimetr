@@ -50,7 +50,8 @@ class IntermediaryPageTest extends TestCase
     #[Test]
     public function test_only_available_offers_are_listed_and_sold_out_bookmarks_still_open(): void
     {
-        $this->page('/shops')->assertRedirect(route('tools').'#shops');
+        $this->page('/shops')->assertOk()->assertSee('data-page="shops"', false)
+            ->assertSee('href="/shops/boloto"', false)->assertSeeText('Витрина «Болота»');
         $store = $this->page(self::STORE)->assertOk()->assertSeeText('Витрина «Болота»')
             ->assertSee('href="https://t.me/BolotoAI?start=r_402650940"', false);
         $items = app(MerchantCatalog::class)->get(app(Boloto::class), OfferVisibility::AllPublished)['items'] ?? [];
@@ -126,7 +127,7 @@ class IntermediaryPageTest extends TestCase
         Assert::blank($month->terms());
 
         $page = $this->page(self::STORE.'/gemini-pro-3-mes?months=12')->assertOk()
-            ->assertSee('<h1>Gemini Pro</h1>', false)->assertDontSee('data-packages')
+            ->assertSee('<h1>Gemini Pro 3 мес в «Болоте»</h1>', false)->assertDontSee('data-packages')
             ->assertSeeText('Нет в наличии')->assertSeeText('Последняя цена до комиссии — 399 ₽')
             ->assertSeeText('CDK-код')->assertSeeText('2FA')->assertSeeText('только на активацию')
             ->assertDontSeeText('Сколько к оплате')->assertDontSee('t.me/');

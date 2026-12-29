@@ -22,11 +22,12 @@ final class CardCatalog
 {
     public function __construct(private readonly CardRegistry $registry) {}
 
-    /** @return array<string, array<string, mixed>> */
+    /** @return array<string, array{slug:string,name:string,plans:list<array{id:string,name:string,...}>,...}> */
     public function services(?bool $verificationRequired = null): array
     {
         $services = [];
         foreach ($this->providers() as $slug => $provider) {
+            /** @var array{slug:string,name:string,plans:list<array{id:string,name:string,...}>,...}|null $page */
             $page = $provider->page($verificationRequired);
             if ($page !== null) {
                 $services[$slug] = $page;

@@ -29,7 +29,7 @@ class Product extends Model
     /** @return list<string> */
     public static function reservedSlugs(): array
     {
-        return ['find', 'tools', 'cards', 'shops', 'up', 'storage', 'build', 'custom', (string) config('moonshine.prefix')];
+        return ['find', 'tools', 'cards', 'shops', 'services', 'providers', 'up', 'storage', 'build', 'custom', (string) config('moonshine.prefix')];
     }
 
     protected function casts(): array

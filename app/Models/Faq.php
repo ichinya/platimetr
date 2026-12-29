@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['question', 'answer', 'sort_order', 'is_published'])]
+#[Fillable(['page_path', 'question', 'answer', 'sort_order', 'is_published'])]
 class Faq extends Model
 {
     /** @use HasFactory<FaqFactory> */

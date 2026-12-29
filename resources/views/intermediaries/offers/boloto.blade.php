@@ -1,11 +1,13 @@
-<x-layout
+<x-layout :seo="$seo"
+    :parents="[route('intermediaries.index') => 'Посредники', route('intermediaries.store', $shop) => $name]"
+    :crumb="$item['title']"
     :title="$item['title'].' в «Болоте» — цена и способы оплаты'"
-    :description="'Цена и наличие '.$item['title'].' в Boloto Store на '.$date.'. Итог при оплате через СБП, картой, SberPay или криптовалютой.'"
+    :description="'Цена и наличие '.$item['title'].' в Boloto Store'.($date ? ' на '.$date : '').'. Итог при оплате через СБП, картой, SberPay или криптовалютой.'"
     :entry="$terms->isEmpty() ? 'resources/css/find.css' : ['resources/css/find.css', 'resources/js/pricing/renewals.js']"
 >
     <main id="main" class="shop-offer" tabindex="-1">
         <a class="back-link" href="{{ route('intermediaries.store', 'boloto') }}#{{ str($item['category'])->slug() }}">← Витрина «Болота» · {{ $item['category'] }}</a>
-        <h1>{{ $item['baseTitle'] }}</h1>
+        <h1>{{ $seo->heading ?? $item['title'].' в «Болоте»' }}</h1>
         @include('intermediaries.catalog-links')
         @if ($terms->isNotEmpty())
             <section id="renewals" class="renewals" data-packages="{{ $terms->toJson() }}"

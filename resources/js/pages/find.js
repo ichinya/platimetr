@@ -29,6 +29,12 @@ import {
 const main = document.getElementById('main');
 const dialog = document.getElementById('calculation-dialog');
 const catalog = JSON.parse(main.dataset.catalog);
+const planPages = JSON.parse(main.dataset.planPages);
+const extras = document.getElementById('page-extras');
+const planSections = new Map([...document.querySelectorAll('template[data-plan-path]')].map(t => [t.dataset.planPath, t.content]));
+if (planPages[main.dataset.plan] && extras.firstElementChild) {
+    planSections.set(planPages[main.dataset.plan].path, extras.firstElementChild.cloneNode(true));
+}
 const relatedOffers = JSON.parse(main.dataset.related ?? '{}');
 const query = new URLSearchParams(location.search);
 const custom = { slug: 'custom', name: 'Ваш сервис', mark: '+', plans: [] };
@@ -125,30 +131,16 @@ function chooseProduct(value) {
     location.replace(path);
 }
 
-function renderChooser() {
-    main.innerHTML = `
-        <section class="chooser">
-            <h1>Все сервисы</h1>
-            <p class="lead">Выберите сервис, чтобы посмотреть тарифы и способы оплаты.</p>
-            <form class="catalog-search" id="choose-product" role="search">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
-                </svg>
-                <input name="product" required maxlength="100" aria-label="Название сервиса" placeholder="Поиск по сервисам" autocomplete="off">
-                <button class="button button-primary" type="submit">Найти</button>
-            </form>
-            <div class="product-choices" aria-live="polite"></div>
-            <a class="own-invoice" href="${esc(main.dataset.findUrl)}?product=custom">Рассчитать оплату по своему счёту →</a>
-        </section>`;
+function bindChooser() {
+    const form = main.querySelector('#choose-product');
     const list = main.querySelector('.product-choices');
-    function showItems(value) {
-        const items = matches(catalog, value);
-        list.innerHTML = items.map((item) =>
-            `<a href="${esc(item.path)}">${serviceIcon(item)}${esc(item.name)}<span aria-hidden="true">↗</span></a>`
-        ).join('') || '<p>Нет совпадений. Можно рассчитать оплату по своему счёту.</p>';
-    }
-    showItems('');
-    main.querySelector('#choose-product input').addEventListener('input', event => showItems(event.target.value));
+    const links = new Map([...list.children].map(link => [link.dataset.slug, link]));
+    form.hidden = false;
+    form.elements.q.addEventListener('input', event => {
+        const items = matches(catalog, event.target.value);
+        list.replaceChildren(...items.map(item => links.get(item.slug)));
+        if (!items.length) list.textContent = 'Нет совпадений. Можно рассчитать оплату по своему счёту.';
+    });
 }
 
 function taxFields() {
@@ -227,7 +219,7 @@ function renderAmount() {
 function amountContent(p) {
     if (state.plan?.amount === '0.00') {
         return `
-            <h1>Оплата не требуется</h1>
+            <h1>${esc(main.dataset.heading || `${p.name} ${p.plan} — оплата не требуется`)}</h1>
             <p class="lead">Этот тариф бесплатный. Чтобы сравнить способы оплаты, выберите платный тариф.</p>
             <div class="question-card">
                 ${planSelector()}
@@ -239,7 +231,7 @@ function amountContent(p) {
 
     const listing = storeListing(state.product.slug, state.plan);
     return `
-            <h1>Сколько стоит подписка?</h1>
+            <h1>${esc(main.dataset.heading || 'Сколько стоит подписка?')}</h1>
             <p class="lead">Укажите цену до налога в USD или выберите «Итог из счёта» и валюту платежа.</p>
             <form id="amount-form" class="question-card" novalidate>
                 ${planSelector()}
@@ -414,7 +406,7 @@ function renderResults() {
     main.innerHTML = `${stepLine()}
     <div class="result-header">
         ${serviceIcon(state.product)}
-        <div><h1>${esc(p.name)} ${esc(p.plan)}</h1>
+        <div><h1>${esc(main.dataset.heading || `${p.name} ${p.plan}`)}</h1>
             <p class="scenario">${price}${terms?.length ? '' : ' · СБП'}</p>
             ${productLink()}
             ${catalogPrice ? sourceLine() : state.plan ? '<p class="field-note">Сумма отличается от тарифа. Предложения магазинов скрыты.</p>' : ''}
@@ -443,11 +435,26 @@ function renderResults() {
 }
 
 function render() {
-    if (!state.product) renderChooser();
-    else if (state.screen === 'results') renderResults();
+    if (state.screen === 'results') renderResults();
     else renderAmount();
-    const title = state.product ? [product().name, state.plan?.name].filter(Boolean).join(' ') : 'Все сервисы';
-    document.title = `${title} — Платиметр`;
+}
+
+function updatePlanMetadata() {
+    const page = planPages[state.plan?.id];
+    if (!page) return;
+    main.dataset.heading = page.customHeading ?? '';
+    const section = planSections.get(page.path);
+    extras.replaceChildren(...(section ? [section.cloneNode(true)] : []));
+    const canonical = document.querySelector('link[rel="canonical"]');
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    const title = page.title + ' — ' + document.querySelector('meta[property="og:site_name"]').content;
+    document.title = title;
+    document.querySelector('meta[property="og:title"]').content = title;
+    document.querySelector('meta[name="description"]').content = page.description;
+    document.querySelector('meta[property="og:description"]').content = page.description;
+    ogUrl.content = new URL(page.path, ogUrl.content).href;
+    if (canonical) canonical.href = ogUrl.content;
+    document.querySelector('.breadcrumbs [aria-current="page"] [itemprop="name"]').textContent = page.heading;
 }
 
 function openDialog(title, content) {
@@ -587,7 +594,7 @@ function advanced(id, newCard = !state.excludeIssue) {
 document.addEventListener('submit', (e) => {
     if (e.target.id === 'choose-product') {
         e.preventDefault();
-        chooseProduct(new FormData(e.target).get('product') || '');
+        chooseProduct(new FormData(e.target).get('q') || '');
     }
     if (e.target.id === 'amount-form') {
         e.preventDefault();
@@ -669,6 +676,7 @@ document.addEventListener('change', (e) => {
         const keepTax = taxPathSegment(state.tax, state.taxValue);
         selectPlan(e.target.value, keepTax ? state.tax : '', state.taxValue);
         updatePlanUrl();
+        updatePlanMetadata();
         renderAmount();
         document.getElementById('plan').focus();
     }
@@ -688,6 +696,8 @@ dialog.addEventListener('click', (e) => {
 });
 if (!key && state.customName) {
     chooseProduct(state.customName);
+} else if (!key) {
+    bindChooser();
 } else {
     render();
 }

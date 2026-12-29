@@ -168,13 +168,38 @@ class AdministrationTest extends TestCase
     }
 
     #[Test]
+    public function test_admin_can_create_a_free_plan_and_switch_between_free_and_paid_prices(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $product = Product::factory()->create();
+        $form = [
+            'product_id' => $product->id, 'name' => 'Starter', 'period' => 'месяц',
+            'source_id' => Source::factory()->create()->id, 'is_published' => 1,
+        ];
+        $endpoint = '/admin/resource/product-plan-resource/crud';
+
+        $this->postJson($endpoint, $form + ['price_usd' => '0'])->assertCreated();
+        $plan = $product->plans()->sole();
+        Assert::same($plan->price_type, 'free');
+        Assert::same($plan->months, 0);
+
+        $this->putJson($endpoint.'/'.$plan->id, $form + ['price_usd' => '0,01'])->assertOk();
+        Assert::same($plan->refresh()->price_cents, 1);
+        Assert::same($plan->months, 1);
+
+        $this->putJson($endpoint.'/'.$plan->id, $form + ['price_usd' => '0.00'])->assertOk();
+        Assert::same($plan->refresh()->price_type, 'free');
+        Assert::same($plan->months, 0);
+    }
+
+    #[Test]
     public function test_invalid_and_unsourced_prices_are_rejected(): void
     {
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->postJson('/admin/resource/product-plan-resource/crud', [
             'name' => 'Plus', 'period' => 'месяц', 'product_id' => 123, 'price_usd' => '9.999',
             'verified_on' => now()->addDay()->toDateString(),
         ])->assertUnprocessable()->assertJsonValidationErrors(['product_id', 'source_id', 'price_usd', 'verified_on'])
-            ->assertJsonPath('errors.price_usd.0', 'Введите цену от 0,01 до 999 999,99 USD или оставьте поле пустым.');
+            ->assertJsonPath('errors.price_usd.0', 'Введите цену от 0 до 999 999,99 USD или оставьте поле пустым.');
         $this->assertDatabaseCount('product_plans', 0);
     }
 

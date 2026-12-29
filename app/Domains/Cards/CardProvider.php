@@ -62,7 +62,7 @@ abstract class CardProvider implements CardContract
         $rate = $this->rate($first);
         if ($first->options->source->termsCheckedOn !== null) {
             $profile['checked'] = 'Автопроверка · '.$first->options->source->termsCheckedOn;
-            $profile['rate_label'] = 'Примерный курс · '.($first->quote->effective_at ?? 'нет данных');
+            $profile['rate_label'] = 'Примерный курс · '.self::rateDate($first->quote?->effective_at);
         }
         $estimatedOn = self::estimatedOn($first);
         if ($estimatedOn !== null) {
@@ -93,7 +93,7 @@ abstract class CardProvider implements CardContract
         ] + $profile + [
             'description' => $this->provider->name,
             'checked' => 'Условия на '.$first->checked_at,
-            'rate_label' => $first->quote->effective_at ?? 'Курс не указан',
+            'rate_label' => $first->quote ? self::rateDate($first->quote->effective_at) : 'Курс не указан',
             'rate_note' => 'Перед оплатой уточните курс у провайдера.',
             'bank' => $first->issuer ?? 'Не указан',
             'billing' => 'Уточните реквизиты у провайдера.',
@@ -134,7 +134,7 @@ abstract class CardProvider implements CardContract
         ];
 
         if ($plan->options->source->termsCheckedOn !== null) {
-            $data['rateLabel'] = 'примерный курс · '.($plan->quote->effective_at ?? 'нет данных');
+            $data['rateLabel'] = 'примерный курс · '.self::rateDate($plan->quote?->effective_at);
         }
         $estimatedOn = self::estimatedOn($plan);
         if ($estimatedOn !== null) {
@@ -190,7 +190,17 @@ abstract class CardProvider implements CardContract
 
         $date = $plan->quote->effective_at;
 
-        return Carbon::hasFormat($date, 'Y-m') ? null : $date;
+        return Carbon::hasFormat($date, 'Y-m') ? null : self::rateDate($date);
+    }
+
+    private static function rateDate(?string $date): string
+    {
+        if ($date === null) {
+            return 'нет данных';
+        }
+
+        return Carbon::hasFormat($date, 'Y-m-d H:i:s') || Carbon::hasFormat($date, 'Y-m-d')
+            ? Carbon::parse($date)->format('d.m.Y') : $date;
     }
 
     /**
@@ -239,7 +249,7 @@ abstract class CardProvider implements CardContract
 
     /**
      * @param  Plan  $plan
-     * @return array{id:string,name:string,issue:string,purchase:string,wallet:?bool,rows:array<string,string>}
+     * @return array{id:string,name:string,issue:string,purchase:string,wallet:?bool,rows:array<string,string>,checked:string,source:string}
      */
     protected function tariff(object $plan): array
     {
@@ -273,6 +283,8 @@ abstract class CardProvider implements CardContract
 
         return [
             'id' => $plan->slug, 'name' => $plan->name,
+            'checked' => $plan->options->source->termsCheckedOn ?? $plan->checked_at,
+            'source' => $plan->source_url,
             'issue' => $this->charge($plan->fees['issue'] ?? null),
             'purchase' => $rows['За покупку'], 'wallet' => $wallet, 'rows' => $rows,
         ];

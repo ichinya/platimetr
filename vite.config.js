@@ -9,6 +9,7 @@ export default defineConfig({
             input: [
                 'resources/js/app.js',
                 'resources/css/cards.css',
+                'resources/css/profiles.css',
                 'resources/css/find.css',
                 'resources/js/pages/find.js',
                 'resources/js/pricing/renewals.js',

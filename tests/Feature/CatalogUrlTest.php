@@ -26,6 +26,39 @@ class CatalogUrlTest extends TestCase
     }
 
     #[Test]
+    public function test_catalog_and_plan_content_is_available_before_javascript_runs(): void
+    {
+        config(['app.url' => 'https://platimetr.ru']);
+        $this->page('/find')->assertOk()
+            ->assertSee('<link rel="canonical" href="https://platimetr.ru/find">', false)
+            ->assertSee('href="/find/suno"', false)->assertSee('href="/find/claude"', false);
+
+        $this->page('/find/suno/pro?utm_source=search')->assertOk()
+            ->assertSee('<title>Suno Pro на месяц — цена и способы оплаты', false)
+            ->assertSee('<h1>Suno Pro на месяц</h1>', false)
+            ->assertSee('<meta name="description" content="Suno Pro на месяц стоит $10', false)
+            ->assertSee('<link rel="canonical" href="https://platimetr.ru/find/suno/pro">', false)
+            ->assertSee('property="og:url" content="https://platimetr.ru/find/suno/pro"', false)
+            ->assertSee('itemtype="https://schema.org/BreadcrumbList"', false)
+            ->assertDontSee('noindex');
+    }
+
+    #[Test]
+    public function test_calculation_variants_keep_their_settings_without_creating_search_duplicates(): void
+    {
+        config(['app.url' => 'https://platimetr.ru']);
+        $this->page('/find/chatgpt/pro/sg?months=9&pay=card')->assertOk()
+            ->assertSee('data-tax="SG"', false)
+            ->assertSee('<link rel="canonical" href="https://platimetr.ru/find/chatgpt/pro-200">', false);
+        $this->page('/find/suno/pro/?months=9&pay=card')->assertMovedPermanently()
+            ->assertRedirect('/find/suno/pro?months=9&pay=card');
+        $this->page('/find/suno?invoice=1')->assertOk()
+            ->assertSee('<meta name="robots" content="noindex, follow">', false);
+        $this->page('/find?product=custom&q=PrivateName')->assertOk()
+            ->assertSee('noindex, follow')->assertDontSee('PrivateName');
+    }
+
+    #[Test]
     public function test_a_plan_address_opens_the_exact_period_and_includes_links_to_other_periods(): void
     {
         $suno = Product::query()->where('slug', 'suno')->firstOrFail();
@@ -38,12 +71,14 @@ class CatalogUrlTest extends TestCase
 
         $response = $this->page('/find/suno/pro-1y')->assertOk()
             ->assertViewHas('service', 'suno')->assertViewHas('selectedPlan', $annual->id)
-            ->assertSee('data-service="suno"', false)->assertSee('data-plan="'.$annual->id.'"', false);
+            ->assertSee('data-service="suno"', false)->assertSee('data-plan="'.$annual->id.'"', false)
+            ->assertSee('<h1>Suno Pro на год</h1>', false)->assertSeeText('стоит $96');
         $plans = $response->products()->firstOrFail('slug', 'suno')['plans'];
         Assert::same($plans->firstOrFail('id', $annual->id)['path'], '/find/suno/pro-1y');
         Assert::same($plans->firstOrFail('name', 'Pro')['path'], '/find/suno/pro');
         Assert::same($plans->firstOrFail('id', $free->id)['path'], '/find/suno/free');
-        $this->page('/find/suno/free')->assertOk()->assertViewHas('selectedPlan', $free->id);
+        $this->page('/find/suno/free')->assertOk()->assertViewHas('selectedPlan', $free->id)
+            ->assertSee('<title>Suno Free — бесплатный тариф', false);
         $this->page('/find/suno')->assertOk()->assertViewIs('plans')
             ->assertSee('href="https://suno.com/invite/@t6635377"', false)
             ->assertSee('rel="sponsored noopener noreferrer"', false)
@@ -158,7 +193,7 @@ class CatalogUrlTest extends TestCase
     #[Test]
     public function test_old_paths_redirect_to_the_prefixed_service_or_explicit_plan(): void
     {
-        $this->page('/suno')->assertRedirect('/find/suno');
+        $this->page('/suno')->assertMovedPermanently()->assertRedirect('/find/suno');
         $this->page('/suno/pro-1m')->assertRedirect('/find/suno/pro');
         $this->page('/chatgpt/pro-200-1m?example=boloto')->assertRedirect('/find/chatgpt/pro-200?example=boloto');
         $this->page('/claude/max-5x-1m?example=1')->assertRedirect('/find/claude/max');

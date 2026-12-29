@@ -1,11 +1,13 @@
-<x-layout
+<x-layout :seo="$seo"
+    :parents="[route('intermediaries.index') => 'Посредники', route('intermediaries.store', $shop) => $name]"
+    :crumb="$item['title']"
     :title="$item['label'].' в «Лачуге» — цена и условия'"
     :description="'Стоимость и доступность '.$item['title'].' в «Лачуге». Срок, формат доступа и способы оплаты.'"
     entry="resources/css/find.css"
 >
     <main id="main" class="shop-offer" tabindex="-1">
         <a class="back-link" href="{{ route('intermediaries.store', 'lachuga') }}#{{ str($item['category'])->slug() }}">← Витрина «Лачуги» · {{ $item['category'] }}</a>
-        <h1>{{ $item['label'] }}</h1>
+        <h1>{{ $seo->heading ?? $item['label'].' в «Лачуге»' }}</h1>
         @include('intermediaries.catalog-links')
         @if (count($variants) > 1)
             <nav class="shop-nav" aria-label="Варианты ChatGPT Pro">

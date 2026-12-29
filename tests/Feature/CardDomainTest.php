@@ -10,6 +10,7 @@ use App\Parsers\Cards\Altyn;
 use App\Parsers\Cards\Zarub;
 use App\Parsers\ParserRunner;
 use Database\Seeders\CardSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
@@ -67,6 +68,7 @@ class CardDomainTest extends TestCase
             'rate' => '92.3456', 'issueRub' => '199.99', 'monthlyUsd' => '0', 'purchasePercent' => '1.05',
             'paymentLimitUsd' => '100', 'dailyLimitUsd' => '250', 'monthlyLimitUsd' => '600',
         ];
+        Carbon::setTestNow('2026-12-29 12:34:56');
         $this->post($action, $update)->assertRedirect('/admin/page/card-plans');
         $this->page('/admin/page/card-plans')->assertOk()->assertSeeText('Изменения сохранены.')->assertSee('92.3456');
         $this->post($action, $update)->assertRedirect();
@@ -79,6 +81,7 @@ class CardDomainTest extends TestCase
             Assert::same($card['issueRub'], 990.0);
             Assert::same($card['monthlyUsd'], 1.0);
             Assert::same($card['rate'], 92.3456);
+            Assert::same($card['rateLabel'], '29.12.2026');
             Assert::same($card['purchasePercent'], 0.0);
             Assert::same($card['purchaseFeeUsd'], 0.25);
             Assert::null($card['paymentLimitUsd']);
@@ -86,7 +89,7 @@ class CardDomainTest extends TestCase
             Assert::same($card['monthlyLimitUsd'], 10_000.0);
         }
         $this->page('/cards/kartli')->assertOk()->assertSeeText('92,3456 ₽/$')->assertDontSeeText('Пример · октябрь 2026')
-            ->assertSeeText('990 ₽')
+            ->assertSeeText('Новые условия · 29.12.2026')->assertDontSee('12:34:56')->assertSeeText('990 ₽')
             ->assertSeeText('0,25 $')->assertSeeText('до 10 000 $');
         $this->post($action, ['is_published' => '0'] + $data)->assertRedirect();
         $this->page('/cards/kartli')->assertOk()->assertDontSeeText('Новые условия');

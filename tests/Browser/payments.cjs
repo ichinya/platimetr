@@ -46,5 +46,51 @@ test('Payment comparison and travel budget work on a mobile screen', async (t) =
     await page.locator('[data-explore-field="travelV2.budget"]').fill('300');
     await page.locator('[data-explore-field="travelV2.phone"]').uncheck();
     await page.locator('.e-travel-price strong').first().waitFor();
+
+    await page.goto('/providers/kartli');
+    await page.locator('a[href="/cards/kartli/travel"]').click();
+    assert.match(await page.locator('h1').innerText(), /Для путешествий/);
+    await page.locator('a.profile-cta').click();
+    assert.equal(await page.locator('select[name="balanceCard"]').inputValue(), 'kartli-travel');
+    assert.deepEqual(errors, []);
+});
+
+test('Invalid saved fields cannot change the calculator markup or hide valid scenarios', async (t) => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ baseURL });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === new URL(baseURL).origin
+        ? route.continue() : route.abort());
+    await page.goto('/tools');
+    await page.evaluate(() => {
+        const broken = '1" data-corrupt="yes';
+        localStorage.setItem('platimetr-v2', JSON.stringify({
+            purchaseCount: broken, balances: true, pins: [null], amount: '15.50', catalogV2: { search: 5 },
+        }));
+        const entry = {
+            title: 'Пробный расчёт', savedAt: '2026-12-01T10:00:00Z', page: 'subscriptions',
+            startDate: 'invalid', years: 100000, unexpected: 'ignore',
+            basket: [null, { id: 's1', name: 'Suno', amount: '10', count: broken, period: 'monthly' }],
+        };
+        localStorage.setItem('payment-scenarios', JSON.stringify([
+            null, { ...entry, page: 'unknown' }, { ...entry, savedAt: 'invalid' }, entry,
+        ]));
+    });
+    await page.goto('/tools#topup');
+    await page.reload();
+    assert.equal(await page.locator('[name="purchaseCount"]').inputValue(), '1');
+    assert.equal(await page.locator('[name="amount"]').inputValue(), '15.50');
+    assert.equal(await page.locator('[data-corrupt]').count(), 0);
+    await page.locator('[data-action="saved"]').first().click();
+    await page.locator('[data-action="restore"]').click();
+    assert.equal(await page.locator('[data-basket][name="count"]').inputValue(), '1');
+    assert.equal(await page.locator('[data-basket][name="name"]').inputValue(), 'Suno');
+    assert.equal(await page.locator('[data-corrupt]').count(), 0);
+    const state = await page.evaluate(() => JSON.parse(localStorage.getItem('platimetr-v2')));
+    assert.equal(state.years, 1);
+    assert.equal(Object.hasOwn(state, 'unexpected'), false);
     assert.deepEqual(errors, []);
 });

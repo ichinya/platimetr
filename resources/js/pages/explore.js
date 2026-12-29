@@ -1,5 +1,6 @@
 import { cardLabels, planCount } from '../cards/labels.js';
 import { travelQuote } from '../pricing/travel.js';
+import { restoreFields } from '../scenarios.js';
 import { PROVIDERS, cardsByVerification, cardUrl, verificationOptions } from '../cards/providers.js';
 import { affiliateLink, cardLinks } from './affiliate-links.js';
 import {
@@ -49,8 +50,8 @@ const sources = {
     payoneerRegions: 'https://investor.payoneer.com/static-files/2c966bd4-74a3-4fcc-8a3e-651da4d00ed1',
 };
 
-function initial(state) {
-    state.receive = {
+export function restoreExplore(data) {
+    const receive = restoreFields(data.receive, {
         source: 'stripe',
         residence: 'ru',
         platformCountry: 'ru',
@@ -62,9 +63,15 @@ function initial(state) {
         feeFixed: 0,
         monthlyFee: 0,
         calcOpen: false,
-        ...state.receive,
-    };
-    state.travelV2 = {
+    });
+    if (!Object.hasOwn(platformNames, receive.source)) receive.source = 'stripe';
+    if (!Object.hasOwn(countries, receive.residence)) receive.residence = 'ru';
+    if (!Object.hasOwn(countries, receive.platformCountry)) receive.platformCountry = 'ru';
+    if (!['personal', 'business'].includes(receive.entity)) receive.entity = 'personal';
+    if (!['USD', 'EUR', 'GBP'].includes(receive.currency)) receive.currency = 'USD';
+    receive.payouts = Math.round(clamp(receive.payouts, 1, 10000));
+    receive.feePercent = clamp(receive.feePercent, 0, 100);
+    const travelV2 = restoreFields(data.travelV2, {
         countries: ['tr'],
         months: 1,
         budget: 1500,
@@ -74,12 +81,20 @@ function initial(state) {
         cash: 0,
         deposit: 0,
         advancedOpen: false,
-        ...state.travelV2,
-    };
-    if (!Array.isArray(state.travelV2.countries)) state.travelV2.countries = ['tr'];
-    state.catalogV2 = { filter: 'all', search: '', country: 'all', verification: 'all', ...state.catalogV2 };
-    state.shopsV2 = { filter: 'all', method: 'sbp', category: '', ...state.shopsV2 };
-    if (!Array.isArray(state.pins)) state.pins = [];
+    });
+    if (![1, 3, 6].includes(travelV2.months)) travelV2.months = 1;
+    travelV2.purchases = Math.max(1, Math.round(travelV2.purchases));
+    if (Array.isArray(data.travelV2?.countries)) {
+        const valid = tripCountries.map((c) => c.id).filter((id) => data.travelV2.countries.includes(id));
+        if (valid.length) travelV2.countries = valid;
+    }
+    const catalogV2 = restoreFields(data.catalogV2, { filter: 'all', search: '', country: 'all', verification: 'all' });
+    if (!['all', 'phone', 'nofee'].includes(catalogV2.filter)) catalogV2.filter = 'all';
+    if (!['all', 'known', 'unknown'].includes(catalogV2.country)) catalogV2.country = 'all';
+    if (!['all', 'with', 'without'].includes(catalogV2.verification)) catalogV2.verification = 'all';
+    const shopsV2 = restoreFields(data.shopsV2, { filter: 'all', method: 'sbp', category: '' });
+    if (!['sbp', 'crypto'].includes(shopsV2.method)) shopsV2.method = 'sbp';
+    return { receive, travelV2, catalogV2, shopsV2 };
 }
 
 const field = (
@@ -418,7 +433,9 @@ function renderShops(state, ui) {
     const showKnown = ['all', 'own'].includes(s.filter) && !s.category;
     return `<section class="e-page e-shops" data-explore-page="shops">
     <div class="page-heading">
-        <div><h1>Посредники</h1><p>Сравните цены на подписки, готовые аккаунты и верификацию.</p></div>
+        <div><h1>Посредники</h1><p>Сравните цены на подписки, готовые аккаунты и верификацию.</p>
+            <a class="profile-link" href="${ui.esc(document.getElementById('main').dataset.providersUrl)}">Обзоры поставщиков →</a>
+        </div>
         <button type="button" class="btn btn-secondary" data-explore-action="access-types">Сравнить форматы</button>
     </div>
     <div class="store-links">${stores.map(({ store, url, rows }) =>
@@ -502,7 +519,6 @@ function shopDetail(ui, id) {
 }
 
 export function renderExplore(page, state, ui) {
-    initial(state);
     if (page === 'receive') return renderReceive(state, ui);
     if (page === 'travel') return renderTravel(state, ui);
     if (page === 'cards') return renderCards(state, ui);

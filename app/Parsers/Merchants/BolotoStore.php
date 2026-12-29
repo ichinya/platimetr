@@ -185,11 +185,6 @@ final class BolotoStore implements LocalParser, MerchantParser
         return BolotoSlug::offerSlug($category, $title);
     }
 
-    public static function legacyOfferSlug(string $category, string $title): string
-    {
-        return BolotoSlug::legacyOfferSlug($category, $title);
-    }
-
     public function editableSnapshot(): string
     {
         $catalog = $this->catalog();

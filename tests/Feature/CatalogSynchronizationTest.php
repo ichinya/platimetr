@@ -87,6 +87,33 @@ class CatalogSynchronizationTest extends TestCase
     }
 
     #[Test]
+    public function test_editing_cents_preserves_the_feed_and_restores_its_latest_regional_prices(): void
+    {
+        $plan = ProductPlan::factory()->create(['channel' => 'feed', 'price_cents' => 2000]);
+        $plan->regional_prices = ['EUR' => 1800];
+        $plan->save();
+        $plan->setManualPriceCents(0);
+        $plan->regional_prices = ['EUR' => 999];
+        $plan->save();
+        Assert::same($plan->refresh()->price_type, 'free');
+        $this->assertDatabaseHas('plan_prices', [
+            'term_id' => $plan->id, 'channel' => 'feed', 'currency' => 'EUR', 'amount_minor' => 1800, 'closed_at' => null,
+        ]);
+        $plan->price_cents = 2200;
+        $plan->regional_prices = ['EUR' => 1950];
+        $plan->save();
+        Assert::same($plan->refresh()->price_cents, 0);
+        Assert::same($plan->months, 0);
+
+        $plan->use_feed_price = true;
+        $plan->save();
+
+        Assert::same($plan->refresh()->price_cents, 2200);
+        Assert::same($plan->regional_prices, ['EUR' => 1950]);
+        Assert::same($plan->months, 1);
+    }
+
+    #[Test]
     public function test_editor_override_survives_parser_updates_and_can_be_released_with_the_original_source(): void
     {
         Carbon::setTestNow('2026-12-10 10:00:00');

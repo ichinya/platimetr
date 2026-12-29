@@ -1,4 +1,4 @@
-<x-layout
+<x-layout :seo="$seo"
     title="Сравнение цен на зарубежные подписки"
     description="Выберите сервис и сравните оплату картой и через посредников. Платиметр покажет стоимость в рублях с учётом курса, налогов и комиссий."
     entry="resources/js/app.js"
@@ -15,7 +15,7 @@
                 <i></i><i></i><i></i><i></i>
             </div>
             <div class="hero-copy wrap">
-                <h1 id="hero-title">Нужная подписка.<br><span>Понятная цена.</span></h1>
+                <h1 id="hero-title">@if ($seo->heading){{ $seo->heading }}@else Нужная подписка.<br><span>Понятная цена.</span>@endif</h1>
                 <p>Сравните стоимость оплаты зарубежных сервисов<br> с учётом курса, налогов и комиссий.</p>
                 <form id="search-form" role="search" class="catalog-search" action="{{ route('find') }}" method="get"
                       data-url="{{ route('catalog.suggestions', [], false) }}">
@@ -108,18 +108,5 @@
             </a>
         </section>
 
-        @if ($faqs->isNotEmpty())
-            <section class="faq wrap" aria-labelledby="faq-title">
-                <h2 id="faq-title">Частые вопросы</h2>
-                <div>
-                    @foreach ($faqs as $faq)
-                        <details>
-                            <summary>{{ $faq->question }}</summary>
-                            <p>{{ $faq->answer }}</p>
-                        </details>
-                    @endforeach
-                </div>
-            </section>
-        @endif
     </main>
 </x-layout>

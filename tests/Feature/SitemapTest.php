@@ -36,11 +36,12 @@ final class SitemapTest extends TestCase
         $urls = array_map(strval(...), $xml->xpath('/sm:urlset/sm:url/sm:loc') ?: []);
 
         Assert::same($urls, array_values(array_unique($urls)));
-        foreach (['/', '/find', '/tools', '/cards', '/cards/kartli', '/find/music', '/find/music/plus',
-            '/find/claude/account', '/shops/boloto', '/shops/boloto/chatgpt-pro'] as $path) {
+        foreach (['/', '/find', '/tools', '/shops', '/cards', '/cards/kartli', '/find/music', '/find/music/plus',
+            '/find/claude/account', '/shops/boloto', '/shops/boloto/chatgpt-pro', '/services', '/providers',
+            '/providers/boloto', '/providers/kartli', '/services/music', '/cards/kartli/basic'] as $path) {
             Assert::contains($urls, 'https://platimetr.ru'.$path);
         }
-        $canonical = '~^https://platimetr\.ru/(?:find(?:/[a-z0-9-]+){0,2}|cards(?:/[a-z0-9-]+)?|tools|shops(?:/[a-z0-9-]+){1,2})?$~D';
+        $canonical = '~^https://platimetr\.ru/(?:(?:find|cards|shops)(?:/[a-z0-9-]+){0,2}|(?:services|providers)(?:/[a-z0-9-]+)?|tools)?$~D';
         Assert::same(preg_grep($canonical, $urls, PREG_GREP_INVERT), []);
         $response->assertDontSee('/find/music/private')->assertDontSee('/find/muse-ai/kyc')->assertDontSee('<lastmod>', false);
 
@@ -48,6 +49,7 @@ final class SitemapTest extends TestCase
         DB::table('merchants')->where('slug', 'boloto')->update(['is_published' => false]);
         DB::table('card_providers')->where('slug', 'kartli')->update(['is_published' => false]);
         $this->page('/sitemap.xml')->assertOk()
-            ->assertDontSee('/find/music')->assertDontSee('/shops/boloto')->assertDontSee('/cards/kartli');
+            ->assertDontSee('/find/music')->assertDontSee('/shops/boloto')->assertDontSee('/cards/kartli')
+            ->assertDontSee('/services/music')->assertDontSee('/providers/boloto')->assertDontSee('/providers/kartli');
     }
 }

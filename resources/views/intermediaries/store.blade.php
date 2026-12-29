@@ -1,11 +1,13 @@
-<x-layout
+<x-layout :seo="$seo"
+    :parents="[route('intermediaries.index') => 'Посредники']" :crumb="'Витрина «'.$name.'»'" :indexable="$activeType === null"
     :title="'Витрина «'.$name.'» — цены и наличие'"
     :description="'Предложения «'.$name.'» по категориям. Подписки, аккаунты и услуги верификации.'"
     entry="resources/css/find.css"
 >
     <main id="main" class="shop-index" tabindex="-1">
         <a class="back-link" href="{{ route('intermediaries.index') }}">← Посредники</a>
-        <h1>Витрина «{{ $name }}»</h1>
+        <h1>{{ $seo->heading ?? 'Витрина «'.$name.'»' }}</h1>
+        <a class="profile-link" href="{{ route('profiles.provider', $shop) }}">Как работает магазин →</a>
         @if ($counts->isEmpty())
             <p class="lead">{{ $date ? 'Сейчас нет доступных предложений.' : 'Пока нет проверенных данных о предложениях.' }}</p>
         @elseif (! $estimated)

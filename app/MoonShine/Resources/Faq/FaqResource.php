@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Resources\Faq;
 
+use App\Domains\Seo\PageContent;
 use App\Models\Faq;
 use App\MoonShine\Resources\Faq\Pages\FaqDetailPage;
 use App\MoonShine\Resources\Faq\Pages\FaqFormPage;
@@ -28,6 +29,7 @@ final class FaqResource extends ModelResource
     {
         return [
             Text::make('Вопрос', 'question')->sortable(),
+            ...PageContent::available() ? [Text::make('Страница', 'page_path')->sortable()] : [],
             Number::make('Порядок', 'sort_order')->sortable(),
             Checkbox::make('На сайте', 'is_published')->sortable(),
         ];

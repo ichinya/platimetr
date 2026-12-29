@@ -43,7 +43,7 @@ final class CatalogRedirect
                 'service' => $product->slug,
                 'tariff' => $selected?->slug,
                 'tax' => $tax,
-            ] + $query, $legacyMonthly ? 301 : 302);
+            ] + $query, $legacyMonthly || $request->routeIs('catalog.legacy') ? 301 : 302);
         }
 
         return $selected;

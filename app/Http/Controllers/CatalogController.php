@@ -6,7 +6,6 @@ use App\Domains\Merchants\MerchantCatalog;
 use App\Domains\Merchants\MerchantService;
 use App\Domains\Merchants\ProductOffers;
 use App\Domains\Pricing\TaxRegions;
-use App\Models\Faq;
 use App\Models\Product;
 use App\Models\ProductPlan;
 use Illuminate\Contracts\View\View;
@@ -34,7 +33,6 @@ final class CatalogController extends Controller
         return view('home', [
             'products' => $products,
             'featuredPlan' => $claude?->plans->where('price_cents', '>', 0)->firstWhere('slug', 'max'),
-            'faqs' => Faq::query()->where('is_published', true)->orderBy('sort_order')->orderBy('id')->get(),
         ]);
     }
 
@@ -93,37 +91,46 @@ final class CatalogController extends Controller
         $regions = TaxRegions::all();
 
         return view('find', [
+            'catalogProduct' => $product,
+            'plan' => $selected,
+            'planPages' => $product && $selected ? PlanOptions::pages($product) : [],
             'taxRegions' => $regions,
             ...ProductOffers::group($product, $catalogs),
             'service' => $service,
             'selectedPlan' => $selected?->id,
             'tax' => $tax === null ? null : CatalogSelection::resolveTax($tax, $regions),
-            'products' => $products->map(static fn (Product $product): array => [
-                'slug' => $product->slug,
-                'path' => route('catalog.plan', ['service' => $product->slug], false),
-                'name' => $product->name,
-                'mark' => $product->mark,
-                'aliases' => $product->aliases,
-                'plans' => $product->plans->map(static fn (ProductPlan $plan): array => [
-                    'id' => $plan->id,
-                    'planId' => $plan->plan_id,
-                    'months' => $plan->billingMonths(),
-                    'path' => route('catalog.plan', [
-                        'service' => $product->slug,
-                        'tariff' => $plan->id === $selected?->id ? $tariff : $plan->slug,
-                    ], false),
-                    'name' => $plan->name,
-                    'legacyName' => $plan->legacy_name,
-                    'amount' => $plan->price_usd,
-                    'regionalPrices' => $plan->regional_prices,
-                    'period' => $plan->period,
-                    'note' => $plan->note,
-                    'verified' => $plan->usdPrice()?->verified_on?->format('d.m.Y'),
-                    'source' => $plan->usdPrice()?->source->name,
-                    'url' => $plan->usdPrice()?->source->url,
-                ]),
-            ]),
+            'products' => $products->map(static fn (Product $item): array => self::calculatorProduct($item, $selected, $tariff)),
         ]);
+    }
+
+    /** @return array{slug:string,path:string,name:string,mark:?string,aliases:?string,plans:Collection<int,array<string,mixed>>} */
+    private static function calculatorProduct(Product $product, ?ProductPlan $selected, ?string $tariff): array
+    {
+        return [
+            'slug' => $product->slug,
+            'path' => route('catalog.plan', ['service' => $product->slug], false),
+            'name' => $product->name,
+            'mark' => $product->mark,
+            'aliases' => $product->aliases,
+            'plans' => $product->plans->map(static fn (ProductPlan $plan): array => [
+                'id' => $plan->id,
+                'planId' => $plan->plan_id,
+                'months' => $plan->billingMonths(),
+                'path' => route('catalog.plan', [
+                    'service' => $product->slug,
+                    'tariff' => $plan->id === $selected?->id ? $tariff : $plan->slug,
+                ], false),
+                'name' => $plan->name,
+                'legacyName' => $plan->legacy_name,
+                'amount' => $plan->price_usd,
+                'regionalPrices' => $plan->regional_prices,
+                'period' => $plan->period,
+                'note' => $plan->note,
+                'verified' => $plan->usdPrice()?->verified_on?->format('d.m.Y'),
+                'source' => $plan->usdPrice()?->source->name,
+                'url' => $plan->usdPrice()?->source->url,
+            ]),
+        ];
     }
 
     public function compareService(string $service, MerchantService $kind): View

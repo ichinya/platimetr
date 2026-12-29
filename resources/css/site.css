@@ -26,6 +26,30 @@ button:disabled { cursor: not-allowed }
 :focus-visible { outline: 3px solid #377ef2; outline-offset: 4px }
 main:focus { outline: none }
 .wrap { width: min(1192px, calc(100% - 112px)); margin-inline: auto }
+.profile-link { display: inline-block; color: var(--blue); font-weight: 700; margin-block: 6px }
+.profile-link:hover { text-decoration: underline; text-underline-offset: 4px }
+.page-content { display: grid; gap: 36px; padding-block: 36px 56px; overflow-wrap: anywhere }
+.page-content h2 { font-size: clamp(24px, 3vw, 36px); letter-spacing: -.04em; line-height: 1.2; margin-bottom: 20px }
+.page-content p { max-width: 76ch; font-size: 17px; color: var(--muted); line-height: 1.8; white-space: pre-line }
+.page-content .profile-link { display: block }
+.page-questions details { padding-block: 18px; border-top: 1px solid var(--line) }
+.page-questions summary { font-size: 18px; font-weight: 700 }
+.page-questions p { margin-top: 12px }
+.breadcrumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    padding: 18px 0;
+    margin: 0;
+    list-style: none;
+    font-size: 14px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.breadcrumbs li + li::before { content: '›'; margin-right: 12px }
+.breadcrumbs a { color: var(--blue) }
+.breadcrumbs a:hover { text-decoration: underline }
 .sr-only,
 .visually-hidden {
     position: absolute;

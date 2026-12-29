@@ -178,10 +178,6 @@ final class Pipl extends CardProvider
             return $page;
         }
 
-        /** @var array{lifetime_cents:int,usd_cents:int,usdt_hundredths:int} $details */
-        $details = json_decode($plan->details ?? '{}', true, flags: JSON_THROW_ON_ERROR);
-        /** @var array{restricted_countries:list<string>} $rules */
-        $rules = json_decode($plan->rules ?? '{}', true, flags: JSON_THROW_ON_ERROR);
         $page['description'] = 'Виртуальная Visa в долларах США. Для выпуска используем цену в рублях из формы заказа универсальной карты.';
         $page['source_note'] = 'Проверяем форму выпуска, комиссии виртуальных карт и ограничения для универсальной Visa. Точная стоимость зависит от способа оплаты.';
         $sources = ['Тарифы и выпуск' => $plan->source_url];
@@ -189,18 +185,39 @@ final class Pipl extends CardProvider
             $sources['Условия Visa'] = $plan->options->source->referenceUrl;
         }
         $page['sources'] = $sources + $page['sources'];
-        $page['details'] = [
-            'Выпуск по тарифу' => $this->number($details['usd_cents'] / 100).' $',
-            'Срок действия по справке Пипл' => $plan->validity_months.' мес.',
-            'Выпуск за криптовалюту' => $this->number($details['usdt_hundredths'] / 100).' USDT',
-            'Первое пополнение при выпуске' => 'от '.$this->number($plan->limits['first_deposit.operation']->minimum_minor / 100).' $',
-            'Повторное пополнение через USDT' => 'от '.$this->number($plan->limits['topup_usdt.operation']->minimum_minor / 100).' $',
-            'Комиссия за пополнение' => 'от '.$this->charge($plan->fees['topup.published_minimum']).' в зависимости от способа. Учтена в курсе',
-            'За весь срок действия' => 'до '.$this->number($details['lifetime_cents'] / 100).' $',
-            'Страны с ограничениями' => implode(', ', $rules['restricted_countries']),
-        ] + $this->depositDetails($plan) + $page['details'];
+        $page['details'] = $this->publishedDetails($plan) + $this->depositDetails($plan) + $page['details'];
 
         return $page;
+    }
+
+    /**
+     * @param  Plan  $plan
+     * @return array<string,string>
+     */
+    private function publishedDetails(object $plan): array
+    {
+        /** @var array{lifetime_cents?:int,usd_cents?:int,usdt_hundredths?:int} $details */
+        $details = json_decode($plan->details ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+        /** @var array{restricted_countries?:list<string>} $rules */
+        $rules = json_decode($plan->rules ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+        $minimumFee = $plan->fees['topup.published_minimum'] ?? null;
+        $countries = $rules['restricted_countries'] ?? [];
+
+        return array_filter([
+            'Выпуск по тарифу' => $this->amount($details['usd_cents'] ?? null),
+            'Срок действия по справке Пипл' => $plan->validity_months ? $plan->validity_months.' мес.' : null,
+            'Выпуск за криптовалюту' => $this->amount($details['usdt_hundredths'] ?? null, currency: 'USDT'),
+            'Первое пополнение при выпуске' => $this->amount($plan->limits['first_deposit.operation']->minimum_minor ?? null, 'от '),
+            'Повторное пополнение через USDT' => $this->amount($plan->limits['topup_usdt.operation']->minimum_minor ?? null, 'от '),
+            'Комиссия за пополнение' => $minimumFee ? 'от '.$this->charge($minimumFee).' в зависимости от способа. Учтена в курсе' : null,
+            'За весь срок действия' => $this->amount($details['lifetime_cents'] ?? null, 'до '),
+            'Страны с ограничениями' => implode(', ', $countries),
+        ]);
+    }
+
+    private function amount(?int $minor, string $prefix = '', string $currency = '$'): ?string
+    {
+        return $minor === null ? null : $prefix.$this->number($minor / 100).' '.$currency;
     }
 
     /**
@@ -250,6 +267,8 @@ final class Pipl extends CardProvider
         $minimum = $plan->limits['first_deposit.operation']->minimum_minor ?? null;
         if ($minimum !== null) {
             $data['firstDepositUsd'] = $minimum / 100;
+        }
+        if (isset($plan->fees['topup.published_minimum'])) {
             $data['topupFromPercent'] = $plan->fees['topup.published_minimum']->percent();
         }
 
@@ -258,7 +277,9 @@ final class Pipl extends CardProvider
             $data['notes'][] = $warning;
         }
 
-        return ['purchaseFrom' => true, 'availableForCalculator' => $plan->options->source->termsCheckedOn !== null] + $data;
+        $available = $plan->options->source->termsCheckedOn !== null && isset($data['firstDepositUsd'], $data['topupFromPercent']);
+
+        return ['purchaseFrom' => true, 'availableForCalculator' => $available] + $data;
     }
 
     /** @param Plan $plan */

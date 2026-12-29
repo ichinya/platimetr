@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AllowMetrikaFraming;
+use App\Http\Middleware\RedirectTrailingSlash;
 use App\Http\Middleware\RestoreProxyHost;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -19,7 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
             headers: Request::HEADER_X_FORWARDED_PROTO,
         );
         $middleware->append(RestoreProxyHost::class);
-        $middleware->web(append: AllowMetrikaFraming::class);
+        $middleware->web(append: [RedirectTrailingSlash::class, AllowMetrikaFraming::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

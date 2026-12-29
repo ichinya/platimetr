@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\MoonShine\Pages\CardPlans;
 use App\MoonShine\Pages\Parsers;
+use App\MoonShine\Pages\SeoPages;
 use App\MoonShine\Resources\Faq\FaqResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\Product\ProductResource;
@@ -34,6 +35,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 ...$core->getConfig()->getPages(),
                 Parsers::class,
                 CardPlans::class,
+                SeoPages::class,
             ]);
     }
 }

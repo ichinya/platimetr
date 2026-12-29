@@ -13,6 +13,7 @@ use App\Parsers\Cards\AltynRules;
 use App\Parsers\Cards\Kartli;
 use App\Parsers\Cards\Pipl;
 use App\Parsers\Cards\Zarub;
+use App\Parsers\CatalogRefresh;
 use App\Parsers\Contracts\CatalogParser;
 use App\Parsers\Contracts\LocalParser;
 use App\Parsers\Contracts\MerchantParser;
@@ -30,9 +31,12 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Laratesto\Attribute\RefreshDatabase;
 use MoonShine\Laravel\Models\MoonshineUser;
+use RuntimeException;
 use Testo\Assert;
 use Testo\Test;
 
@@ -309,6 +313,33 @@ class ParsersTest extends ParserTestCase
             $extension = $parser::ACCEPT === 'application/json' ? 'json' : 'html';
             Http::fakeSequence($parser->sourceUrl())->pushFile(__DIR__.'/../Fixtures/pricing-'.$parser->productSlug().'.'.$extension);
         }
+    }
+
+    #[Test]
+    public function test_refresh_reports_service_and_card_failures_and_continues_independent_steps(): void
+    {
+        Exceptions::fake();
+        File::partialMock()->shouldReceive('allFiles')->with(app_path('Parsers'))->andReturn([]);
+        DB::connection()->beforeExecuting(static function (string $sql): void {
+            foreach (['products', 'card_providers'] as $table) {
+                if (str_starts_with($sql, "insert into `{$table}`")) {
+                    throw new RuntimeException($table);
+                }
+            }
+        });
+        $errors = [];
+        $success = app(CatalogRefresh::class)->run(static function (string $error) use (&$errors): void {
+            $errors[] = $error;
+        });
+
+        Assert::false($success);
+        Assert::same($errors, [
+            'Не удалось подготовить каталог сервисов. Подробности в журнале приложения.',
+            'Не удалось сохранить карты и курсы. Подробности в журнале приложения.',
+        ]);
+        $this->assertDatabaseHas('merchants', ['slug' => 'boloto']);
+        Exceptions::assertReported(static fn (RuntimeException $error): bool => $error->getMessage() === 'products');
+        Exceptions::assertReported(static fn (RuntimeException $error): bool => $error->getMessage() === 'card_providers');
     }
 
     #[Test]

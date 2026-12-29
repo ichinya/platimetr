@@ -1,5 +1,6 @@
-<x-layout
-    :title="($periods ? 'Тарифы ' : 'Предложения ').$product->name"
+<x-layout :seo="$seo"
+    :parents="[route('find') => 'Подписки']" :crumb="$product->name"
+    :title="($periods ? 'Тарифы ' : 'Предложения ').$product->name.' — цены и способы оплаты'"
     :description="'Сравните варианты оплаты '.$product->name.' и итоговую стоимость в рублях.'"
     entry="resources/css/find.css"
 >
@@ -7,8 +8,9 @@
         <a class="back-link" href="{{ route('find') }}">← Все сервисы</a>
         <h1>
             <x-service-icon :slug="$product->slug" :mark="$product->mark" />
-            {{ $periods ? 'Тарифы '.$product->name : $product->name }}
+            {{ $seo->heading ?? ($periods ? 'Тарифы '.$product->name : $product->name) }}
         </h1>
+        <a class="profile-link" href="{{ route('profiles.service', $product->slug) }}">О сервисе {{ $product->name }} →</a>
         @if ($periods)
             @if ($product->slug === 'kimi')
                 <p class="lead">Цены новых подписок в USD. Выберите тариф для расчёта в рублях.</p>
@@ -49,13 +51,7 @@
                                             @if ($compare)
                                                 <small class="term-label">{{ $product->slug === 'kling' ? 'Продление на месяц' : 'На месяц' }}</small>
                                             @endif
-                                            @if ($plan->price_cents === null)
-                                                Своя сумма
-                                            @elseif ($plan->price_cents === 0)
-                                                Бесплатно
-                                            @else
-                                                ${{ number_format($plan->price_cents / 100, $plan->price_cents % 100 ? 2 : 0, ',', ' ') }}
-                                            @endif
+                                            {{ App\Http\Controllers\PlanOptions::price($plan) }}
                                         </strong>
                                         <span class="shop-arrow" aria-hidden="true">→</span>
                                     </a>
@@ -71,7 +67,7 @@
                                                 @if (($annualVerified = $annual->usdPrice()?->verified_on) && $annualVerified->toDateString() !== $verified?->toDateString())
                                                     <small class="shop-note">Проверено {{ $annualVerified->format('d.m.Y') }}</small>
                                                 @endif
-                                                ${{ number_format($annual->price_cents / 100, $annual->price_cents % 100 ? 2 : 0, ',', ' ') }}
+                                                {{ App\Http\Controllers\PlanOptions::price($annual) }}
                                             </strong>
                                             <span class="shop-arrow" aria-hidden="true">→</span>
                                         </a>

@@ -7,8 +7,52 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductPlan;
 
+/** @phpstan-type PlanPage array{title:string,description:string,heading:string,path:string} */
 final class PlanOptions
 {
+    /** @return array<int, PlanPage> */
+    public static function pages(Product $product): array
+    {
+        return $product->plans->mapWithKeys(
+            static fn (ProductPlan $term): array => [$term->id => self::page($product, $term)],
+        )->all();
+    }
+
+    public static function price(ProductPlan $plan): string
+    {
+        $cents = $plan->price_cents;
+
+        return match ($cents) {
+            null => 'Своя сумма',
+            0 => 'Бесплатно',
+            default => '$'.number_format($cents / 100, $cents % 100 ? 2 : 0, ',', ' '),
+        };
+    }
+
+    /** @return PlanPage */
+    private static function page(Product $product, ProductPlan $plan): array
+    {
+        $name = $product->name.' '.str($plan->name)->chopEnd(' ('.$plan->period.')')->toString();
+        $period = match ($plan->billingMonths()) {
+            1 => 'на месяц',
+            12 => 'на год',
+            default => $plan->period,
+        };
+        $heading = trim($name.' '.$period);
+        [$title, $description] = match ($plan->price_cents) {
+            null => [$name.' — расчёт оплаты', 'Укажите сумму счёта '.$name.', чтобы сравнить способы оплаты и комиссии в рублях.'],
+            0 => [$name.' — бесплатный тариф', 'Подписка '.$name.' бесплатна. Посмотрите другие тарифы '.$product->name.' и сравните стоимость платных подписок.'],
+            default => [$heading.' — цена и способы оплаты', $heading.' стоит '.self::price($plan).' до налога. Сравните оплату картой и через посредников в рублях с учётом курса и комиссий.'],
+        };
+
+        return [
+            'title' => $title,
+            'description' => $description,
+            'heading' => $plan->price_cents ? $heading : $name,
+            'path' => route('catalog.plan', ['service' => $product->slug, 'tariff' => $plan->slug], false),
+        ];
+    }
+
     /**
      * @return array{
      *     periods:array<string,list<array{plan:ProductPlan,annual:?ProductPlan,savings:?string}>>,

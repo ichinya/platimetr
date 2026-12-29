@@ -219,6 +219,7 @@ p {
 }
 .chooser .lead { margin: 0 auto 28px }
 .chooser .catalog-search { margin: 0 auto 38px }
+.chooser .catalog-search[hidden] { display: none }
 .product-choices {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));

@@ -9,9 +9,7 @@ use App\Domains\Merchants\MerchantContract;
 use App\Domains\Merchants\MerchantRegistry;
 use App\Domains\Merchants\OfferType;
 use App\Domains\Merchants\OfferVisibility;
-use App\Parsers\Merchants\BolotoStore;
 use Illuminate\Contracts\View\View;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 final class IntermediaryController extends Controller
@@ -21,9 +19,9 @@ final class IntermediaryController extends Controller
         private readonly MerchantCatalog $catalog,
     ) {}
 
-    public function index(): RedirectResponse
+    public function index(): View
     {
-        return redirect()->to(route('tools').'#shops');
+        return view('tools', ['shopsPage' => true]);
     }
 
     private function provider(string $shop): MerchantContract
@@ -70,21 +68,6 @@ final class IntermediaryController extends Controller
             'source' => $catalog['source'],
             'rub' => $this->rubles(...),
         ]);
-    }
-
-    public function legacyOffer(BolotoStore $store, string $offer): RedirectResponse
-    {
-        abort_if($this->catalog->get($this->provider('boloto'), OfferVisibility::AllPublished) === null, 404);
-        foreach ($store->catalog()['items'] as $item) {
-            if (BolotoStore::legacyOfferSlug($item['category'], $item['title']) === $offer) {
-                return redirect()->route('intermediaries.offer', [
-                    'shop' => 'boloto',
-                    'offer' => BolotoStore::offerSlug($item['category'], $item['title']),
-                ], 301);
-            }
-        }
-
-        abort(404);
     }
 
     private function rubles(int $kopecks): string

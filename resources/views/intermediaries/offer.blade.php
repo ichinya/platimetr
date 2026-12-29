@@ -1,11 +1,13 @@
-<x-layout
+<x-layout :seo="$seo"
+    :parents="[route('intermediaries.index') => 'Посредники', route('intermediaries.store', $shop) => $name]"
+    :crumb="$item['title']"
     :title="$item['title'].' · '.$name"
     :description="'Условия предложения '.$item['title'].' в магазине «'.$name.'».'"
     entry="resources/css/find.css"
 >
     <main id="main" class="shop-offer" tabindex="-1">
         <a class="back-link" href="{{ route('intermediaries.store', $shop) }}">← {{ $name }}</a>
-        <h1>{{ $item['title'] }}</h1>
+        <h1>{{ $seo->heading ?? $item['title'].' · '.$name }}</h1>
         @include('intermediaries.catalog-links')
         @include('intermediaries.format')
         @if ($item['quote'])

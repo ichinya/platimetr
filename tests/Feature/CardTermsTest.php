@@ -140,6 +140,29 @@ class CardTermsTest extends ParserTestCase
     }
 
     #[Test]
+    public function test_incomplete_pipl_terms_hide_unknown_limits_and_prevent_unreliable_calculations(): void
+    {
+        $this->withoutVite();
+        Http::fake([
+            Pipl::SOURCE => Http::response($this->fixture('pipl-cards.html')),
+            Pipl::REFERENCE => Http::response($this->fixture('pipl-visa.html')),
+        ]);
+        app(ParserRunner::class)->check(app(Pipl::class), 'schedule');
+        $id = DB::table('card_plans')->where('slug', 'pipl')->soleValue('id');
+        DB::table('card_plans')->where('id', $id)->update(['details' => '{}', 'rules' => '{}']);
+        DB::table('card_fees')->where(['card_plan_id' => $id, 'condition_code' => 'published_minimum'])->delete();
+        DB::table('card_limits')->where(['card_plan_id' => $id, 'operation' => 'topup_usdt'])->delete();
+
+        $this->page('/cards/pipl')->assertOk()->assertSeeText('от 25 $')
+            ->assertDontSeeText('За весь срок действия')->assertDontSeeText('Страны с ограничениями')
+            ->assertDontSeeText('Повторное пополнение через USDT');
+        $plan = collect($this->page('/tools')->assertOk()->cardPlans())->sole('id', 'pipl');
+        Assert::false($plan['availableForCalculator']);
+        Assert::same($plan['firstDepositUsd'], 25);
+        Assert::array($plan)->doesNotHaveKeys('topupFromPercent');
+    }
+
+    #[Test]
     public function test_pipl_uses_the_selected_virtual_card_and_requires_matching_rules_before_publishing(): void
     {
         $this->withoutVite();
