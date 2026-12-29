@@ -31,7 +31,7 @@ final readonly class PageContent
         return $this->blocks !== [] || $this->related !== [] || $this->faqs->isNotEmpty();
     }
 
-    /** PushHard activates the release before the manual migration creates this table. */
+    /** Public pages and homepage FAQs remain available before the SEO migration runs. */
     public static function available(): bool
     {
         return Schema::hasTable('seo_pages');
